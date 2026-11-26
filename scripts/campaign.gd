@@ -314,7 +314,7 @@ func _malo_demand(day: int) -> void:
 		demands["malo"] = {"qty": B.MALO_ORDER_QTY, "unit": B.MALO_ORDER_UNIT, "state": "new", "accepted_at": 0.0, "special": "malo_order",
 			"deadline": abs_time(day, B.MALO_DEADLINE_HOUR * 60.0), "min_quality": B.MALO_MIN_QUALITY}
 		add_notif("malo_commande_%d" % day, "Malo", "Malo",
-			"Grosse commande aujourd'hui : %d unités, qualité %d ou plus, livrées avant %d h. Je note l'heure." % [B.MALO_ORDER_QTY, B.MALO_MIN_QUALITY, B.MALO_DEADLINE_HOUR])
+			"Grosse commande de weed aujourd'hui : %d unités, qualité %d ou plus, livrées avant %d h. Je note l'heure." % [B.MALO_ORDER_QTY, B.MALO_MIN_QUALITY, B.MALO_DEADLINE_HOUR])
 		_friend_requests(day)
 		return
 	var regular: bool = day >= B.MALO_FIRST_DAY and (day - B.MALO_FIRST_DAY) % B.MALO_PERIOD == 0
@@ -324,7 +324,7 @@ func _malo_demand(day: int) -> void:
 			"deadline": 0.0, "min_quality": 0}
 		if int(m["deliveries"]) == 0:
 			add_notif("malo_premier", "Malo", "Malo",
-				"Bonjour. On m'a donné ton numéro. Parvis de la gare, %d unités, %d € l'unité. Je note tout, ne le prends pas mal." % [c["qty"], c["unit"]])
+				"Bonjour. On m'a donné ton numéro. Parvis de la gare, %d unités de weed, %d € l'unité. Je note tout, ne le prends pas mal." % [c["qty"], c["unit"]])
 
 
 func has_decision_any(ids: Array) -> bool:
@@ -383,7 +383,7 @@ func _review(id: String, ev: Array, stars: int, wait: int, q: int, ings: Array) 
 			if ev.has("promise"):
 				parts.append("Promesse tenue. C'est noté.")
 		"laverie":
-			parts.append("Merci frérot !" if stars >= 3 else "Bof, aujourd'hui.")
+			parts.append("Merci frérot, belle weed !" if stars >= 3 else "Bof, ta beuh aujourd'hui.")
 			if ev.has("bad_lot"):
 				parts.append("Un peu faible, non ?")
 			if ev.has("wait"):
@@ -1122,8 +1122,8 @@ func from_dict(d: Dictionary) -> void:
 		notifs = []
 		for n in nt:
 			if typeof(n) == TYPE_DICTIONARY and n.has("id"):
-				notifs.append({"id": str(n["id"]), "from": str(n.get("from", "")), "title": str(n.get("title", "")),
-					"text": str(n.get("text", "")), "read": bool(n.get("read", false)),
+				notifs.append({"id": str(n["id"]), "from": str(n.get("from", "")), "title": V.migrate_text(str(n.get("title", ""))),
+					"text": V.migrate_text(str(n.get("text", ""))), "read": bool(n.get("read", false)),
 					"choices": Array(n.get("choices", [])), "answered": bool(n.get("answered", false))})
 	yanis_debt = int(d.get("yanis_debt", 0))
 	yanis_friendship = int(d.get("yanis_friendship", 3))
@@ -1144,6 +1144,9 @@ func from_dict(d: Dictionary) -> void:
 			if V.INGREDIENTS.has(k):
 				ingredients[k] = int(ig[k])
 	_merge(customers, d.get("customers", {}))
+	for k in customers:
+		for rv in customers[k].get("reviews", []):
+			rv["text"] = V.migrate_text(str(rv.get("text", "")))
 	_merge(malo, d.get("malo", {}))
 	_merge(friends, d.get("friends", {}))
 	_merge(nourrices, d.get("nourrices", {}))

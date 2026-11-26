@@ -86,3 +86,10 @@
 - Tests : mode `acte3` ; tous les anciens modes passent.
 - À faire : jalon 5 (acte 4, proposition de Yanis, dernière soirée, Montpellier, trois fins), jalon 6 (économie, outils de test).
 - Non vérifié : ressenti des scènes de police, équilibrage des amendes, performance GTX 1050.
+
+## 2026-11-26 — Le produit s'appelle « Weed »
+- Source des textes du stock : `scripts/variants.gd` (`PRODUCT`, `name_of`, `describe`), calculés à partir des données réelles du lot (ingrédients, quantité, qualité, jour). La sauvegarde ne contient aucun nom de produit pour les lots : ils prennent le nouveau nom dès le chargement.
+- Les textes déjà enregistrés dans les sauvegardes (messages, avis) sont migrés au chargement (`Variants.migrate_text`) : « Brume … » devient « Weed — … ».
+- Nom affiché : « Weed » (nature) et « Weed — Poussière de comète » (variante) dans le stock, la récolte, les commandes, la vente, l'inventaire et le résumé des emplacements. Les personnages disent « weed » ou « beuh » dans leurs messages.
+- Inchangé : l'identifiant interne `brume` (compatibilité des sauvegardes) et le titre du jeu « Kerdalu – Brume ».
+- Test : mode `weed` (lot d'ancien format, textes migrés, carte du Stock) et capture de l'écran Stock.

@@ -9,7 +9,7 @@ var selected := 0
 
 static func defs() -> Dictionary:
 	return {
-		"brume": {"name": "Brume", "max": 10, "letter": "B", "color": Color(0.3, 0.85, 0.8)},
+		"brume": {"name": "Weed", "max": 10, "letter": "W", "color": Color(0.3, 0.85, 0.8)},
 		"cles": {"name": "Clés du studio", "max": 1, "letter": "C", "color": Color(0.85, 0.7, 0.3)},
 	}
 

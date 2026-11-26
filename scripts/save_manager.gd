@@ -133,7 +133,7 @@ func progress_text(data: Dictionary) -> String:
 func summary(data: Dictionary) -> String:
 	var st: Dictionary = data.get("state", {})
 	var m := int(st.get("money", st.get("credits", -50)))
-	return "%s%d €  ·  Brume ×%d  ·  %s" % ["−" if m < 0 else "", absi(m), int(st.get("stock", 0)), progress_text(data)]
+	return "%s%d €  ·  Weed ×%d  ·  %s" % ["−" if m < 0 else "", absi(m), int(st.get("stock", 0)), progress_text(data)]
 
 
 func format_date(unix: float) -> String:

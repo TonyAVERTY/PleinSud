@@ -11,6 +11,7 @@ const Campaign := preload("res://scripts/campaign.gd")
 const Transit := preload("res://scripts/transit.gd")
 const Variants := preload("res://scripts/variants.gd")
 const Balance := preload("res://scripts/balance.gd")
+const Inventory := preload("res://scripts/inventory.gd")
 
 var failures := 0
 var _game: Node = null
@@ -85,6 +86,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_acte3(game)
 		"videocheck":
 			await _videocheck()
+		"weed":
+			await _test_weed(game)
+		"weedshot":
+			await _weedshot(game)
 		"zones":
 			await _shots_zones(game)
 		"pause":
@@ -187,7 +192,7 @@ func _test_intro(game: Node) -> void:
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(3)
 	_check(game.interaction_text.begins_with("Récolter"), "HUD : « %s »" % game.interaction_text)
-	_check(game.interact() == "harvest" and game.inventory.count("brume") == 10, "première récolte : 10 unités de Brume")
+	_check(game.interact() == "harvest" and game.inventory.count("brume") == 10, "première récolte : 10 unités de Weed")
 	_check(game.camp.pot["state"] == "empty", "bac vide après récolte")
 	await _frames(2)
 	_check(game.interaction_text.begins_with("Replanter"), "HUD : « %s »" % game.interaction_text)
@@ -330,7 +335,7 @@ func _test_inventory(game: Node) -> void:
 	_aim(game, "laverie")
 	await _frames(2)
 	_check(not game.try_sell() and game.camp.demands["laverie"]["state"] == "accepted" and game.credits == m0, "sans Brume : vente refusée, aucun gain")
-	_check(game.interact() == "nosale" and "Brume" in game.interaction_text, "HUD : « il te faut de la Brume »")
+	_check(game.interact() == "nosale" and "weed" in game.interaction_text, "HUD : « il te faut de la Brume »")
 	inv.add("brume", 2)
 	_check(game.try_sell() and game.credits == m0 + 60, "avec Brume : vente conclue")
 	_check(inv.count("brume") == 0 and inv.is_empty(0), "la Brume est consommée de l'inventaire")
@@ -685,8 +690,8 @@ func _test_acte2(game: Node) -> void:
 	var C := Campaign
 	var V := Variants
 	# ---- lots et mélanges
-	_check(V.quality([], 0) == 60 and V.price_mult([], 60) == 1.0, "Brume nature : qualité 60, prix de base")
-	_check(V.quality(["phare", "mouette"], 0) == 60 + 5 + 5 + 10 and V.name_of(["phare", "mouette"]) == "Brume « Chant du phare »", "mélange fictif Mouette + Phare : « Chant du phare »")
+	_check(V.quality([], 0) == 60 and V.price_mult([], 60) == 1.0, "Weed nature : qualité 60, prix de base")
+	_check(V.quality(["phare", "mouette"], 0) == 60 + 5 + 5 + 10 and V.name_of(["phare", "mouette"]) == "Weed — Chant du phare", "mélange fictif Mouette + Phare : « Chant du phare »")
 	_check(V.quality(["comete", "orage"], 0) < V.quality(["comete"], 0) + 8 and "Tonnerre" in V.name_of(["orage", "comete"]), "mélange instable : « Tonnerre d'étoiles »")
 	_check(V.quality([], 3) == 90 and V.quality(["orage"], 3) == 98, "arrosages : +10 chacun, plafonné à 100")
 	var a := C.new()
@@ -1282,6 +1287,60 @@ func _videocheck() -> void:
 	GameSettings.reset_video()
 
 
+func _test_weed(game: Node) -> void:
+	await _frames(3)
+	var V := Variants
+	_check(V.name_of([]) == "Weed" and V.describe([]) == "Weed nature.", "nom du produit : Weed, description « Weed nature. »")
+	_check(V.name_of(["comete"]) == "Weed — Poussière de comète", "variante : « %s »" % V.name_of(["comete"]))
+	_check(V.name_of(["comete", "mouette"]) == "Weed — Migration céleste" and V.name_of(["orage", "phare"]) == "Weed — Éclair de veille", "mélanges nommés : « Weed — … »")
+	_check(Inventory.defs()["brume"]["name"] == "Weed", "inventaire : l'objet s'appelle Weed")
+	# lot issu de l'ancien format : quantité 6, qualité 60, récolté jour 1, lot prioritaire 4, anciens textes en « Brume »
+	var old := {
+		"lots": [{"id": 4, "ings": [], "quality": 60, "qty": 6, "day": 1, "name": "Brume", "desc": "Brume nature."},
+			{"id": 5, "ings": ["comete"], "quality": 66, "qty": 2, "day": 1}],
+		"selected_lot": 4, "next_lot": 6,
+		"notifs": [{"id": "x", "from": "Loïc", "title": "Loïc", "text": "★★★ Brume « Migration céleste » : la mouette, j'adore. Brume nature aussi. Brume Comète-Mouette.", "read": true}],
+		"customers": {"laverie": {"reviews": [{"stars": 4, "text": "Merci frérot ! Brume Orage : top.", "day": 2}]}},
+	}
+	game._apply_save({"camp": old, "day": 3, "minutes": 700.0, "inventory": [{"id": "brume", "qty": 8}], "selected": 0})
+	var c = game.camp
+	_check(c.lots.size() == 2 and int(c.lots[0]["qty"]) == 6 and int(c.lots[0]["quality"]) == 60 and int(c.lots[0]["day"]) == 1 and c.selected_lot == 4, "ancien lot chargé : quantité, qualité, jour et lot prioritaire conservés")
+	_check(c.lots[1]["ings"] == ["comete"] and int(c.lots[1]["quality"]) == 66, "effets (ingrédients) conservés")
+	_check("Weed" in str(c.notifs[0]["text"]) and not "Brume" in str(c.notifs[0]["text"]) and "Weed — Migration céleste" in str(c.notifs[0]["text"]) and "Weed — Poussière de comète + Écho de mouette" in str(c.notifs[0]["text"]), "anciens messages migrés : « %s »" % c.notifs[0]["text"])
+	_check("Weed — Sucre d'orage" in str(c.customers["laverie"]["reviews"][0]["text"]), "anciens avis migrés : « %s »" % c.customers["laverie"]["reviews"][0]["text"])
+	game.toggle_phone()
+	game.ui.show_tab("stock")
+	var titles: Array = []
+	var descs: Array = []
+	_collect_labels(game.ui.phone_body, titles)
+	for t in titles:
+		descs.append(t)
+	_check("Weed ×6" in titles, "Téléphone → Stock : carte « Weed ×6 »")
+	_check("Qualité 60/100 · récolté jour 1. Weed nature." in titles, "Téléphone → Stock : « Qualité 60/100 · récolté jour 1. Weed nature. »")
+	_check("Weed — Poussière de comète ×2" in titles, "variante affichée : « Weed — Poussière de comète ×2 »")
+	_check(not titles.any(func(t): return "Brume" in str(t)), "plus aucun « Brume » sur l'écran Stock")
+	game.toggle_phone()
+
+
+func _weedshot(game: Node) -> void:
+	_size_from_args()
+	var old := {"lots": [{"id": 4, "ings": [], "quality": 60, "qty": 6, "day": 1}, {"id": 5, "ings": ["comete"], "quality": 66, "qty": 2, "day": 1}], "selected_lot": 4, "next_lot": 6}
+	game._apply_save({"camp": old, "day": 1, "minutes": 700.0, "inventory": [{"id": "brume", "qty": 8}], "selected": 0})
+	game._refresh()
+	if game.pause_open:
+		game.close_pause()
+	game.toggle_phone()
+	game.ui.show_tab("stock")
+	await _shot("weed_stock")
+
+
+func _collect_labels(n: Node, out: Array) -> void:
+	if n is Label:
+		out.append((n as Label).text)
+	for ch in n.get_children():
+		_collect_labels(ch, out)
+
+
 func _test_jump(game: Node) -> void:
 	await _frames(10)
 	_check(InputMap.has_action("jump") and GameSettings.key_text("jump") == "Espace", "action « Sauter » = Espace par défaut")
@@ -1405,6 +1464,7 @@ func _test_settings(game: Node) -> void:
 	_check(is_equal_approx(game.player.cam.fov, 100.0), "FOV appliqué à la caméra en direct")
 	GameSettings.set_fov(75.0)
 	# changement de mode avec confirmation, puis retour automatique
+	GameSettings.reset_video()      # état connu, même si une exécution précédente a laissé d'autres réglages
 	panel._video_change(func(): GameSettings.set_resolution(Vector2i(1600, 900)))
 	_check(panel.confirm_box.visible, "confirmation demandée après changement de résolution")
 	panel.confirm_time = 0.01

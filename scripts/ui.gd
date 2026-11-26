@@ -732,7 +732,7 @@ func _build_phone_content(st: Dictionary) -> void:
 			_stock_view(st)
 		_:
 			_offers_view(st)
-	phone_body.add_child(Style.label("Solde : %s   ·   Brume : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], 15, Style.DIM))
+	phone_body.add_child(Style.label("Solde : %s   ·   Weed : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], 15, Style.DIM))
 	phone_body.add_child(Style.label("[%s] pour fermer" % GameSettings.key_text("toggle_phone"), 13, Style.FAINT))
 
 

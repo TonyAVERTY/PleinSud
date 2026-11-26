@@ -22,6 +22,7 @@ const PAIRS := {
 	"orage+phare": {"name": "Éclair de veille", "quality": 6, "text": "Des éclairs lents, comme un phare qui hésite."},
 }
 
+const PRODUCT := "Weed"            # nom du produit affiché partout
 const BASE_QUALITY := 60
 const CARE_BONUS := 10          # par arrosage
 const MAX_CARE := 3
@@ -35,15 +36,44 @@ static func key(ings: Array) -> String:
 
 
 static func name_of(ings: Array) -> String:
+	# « Weed » pour la nature, « Weed — Poussière de comète » pour une variante.
 	if ings.is_empty():
-		return "Brume"
+		return PRODUCT
 	var k := key(ings)
 	if PAIRS.has(k):
-		return "Brume « %s »" % PAIRS[k]["name"]
+		return "%s — %s" % [PRODUCT, PAIRS[k]["name"]]
 	var parts: Array = []
 	for i in ings:
-		parts.append(INGREDIENTS[i]["short"])
-	return "Brume %s" % "-".join(parts)
+		parts.append(INGREDIENTS[i]["name"])
+	return "%s — %s" % [PRODUCT, " + ".join(parts)]
+
+
+static func migrate_text(t: String) -> String:
+	# Anciennes sauvegardes : les textes déjà enregistrés (messages, avis) parlaient de « Brume ».
+	if not t.contains("Brume"):
+		return t
+	var out := t
+	var r1 := RegEx.new()
+	r1.compile("Brume « ([^»]+?) »")
+	out = r1.sub(out, PRODUCT + " — $1", true)
+	out = out.replace("Brume nature", PRODUCT + " nature")
+	var by_short := {}
+	for i in INGREDIENTS:
+		by_short[INGREDIENTS[i]["short"]] = INGREDIENTS[i]["name"]
+	var r2 := RegEx.new()
+	r2.compile("Brume ([A-ZÉ][a-zéèêàç]+)(?:-([A-ZÉ][a-zéèêàç]+))?")
+	var guard := 0
+	var m := r2.search(out)
+	while m != null and guard < 20:
+		guard += 1
+		var names: Array = []
+		for gi in [1, 2]:
+			var g := m.get_string(gi)
+			if g != "":
+				names.append(by_short.get(g, g))
+		out = out.substr(0, m.get_start()) + PRODUCT + " — " + " + ".join(names) + out.substr(m.get_end())
+		m = r2.search(out)
+	return out.replace("Brume", PRODUCT)
 
 
 static func quality(ings: Array, care: int) -> int:
@@ -57,7 +87,7 @@ static func quality(ings: Array, care: int) -> int:
 
 
 static func price_mult(ings: Array, q: int) -> float:
-	# prix : ingrédients (valeur ajoutée) et qualité. Brume nature de qualité 60 = 1,0.
+	# prix : ingrédients (valeur ajoutée) et qualité. Weed nature de qualité 60 = 1,0.
 	var m := 1.0
 	for i in ings:
 		m += float(INGREDIENTS[i]["mult"])
@@ -70,7 +100,7 @@ static func effects(ings: Array) -> Array:
 
 static func describe(ings: Array) -> String:
 	if ings.is_empty():
-		return "Brume nature."
+		return PRODUCT + " nature."
 	var out: Array = []
 	for i in ings:
 		out.append(str(INGREDIENTS[i]["effect"]))

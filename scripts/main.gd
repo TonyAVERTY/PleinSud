@@ -54,8 +54,8 @@ var offers := {
 		"portrait": "res://assets/portraits/loic.jpg",
 		"letter": "L",
 		"color": Color(0.95, 0.78, 0.15),
-		"ask": "Salut, c'est Loïc. Je suis devant la laverie, comme d'hab. Tu peux me dépanner ?",
-		"reply": "Nickel, merci. T'es réglo, toi. Je suis là tous les jours devant Ker Écume si t'as autre chose.",
+		"ask": "Salut, c'est Loïc. Je suis devant la laverie, comme d'hab. Tu peux me dépanner en weed ?",
+		"reply": "Nickel, merci. Ta beuh est top, t'es réglo, toi. Je suis là tous les jours devant Ker Écume si t'as autre chose.",
 		"talk": "Loïc : « Ça va ? Je suis là si t'as quelque chose pour moi. »",
 		"hit": "Loïc : « Eh ! Ça va pas la tête ? »",
 		"angry": "Loïc : « Ça suffit, je vais t'apprendre à vivre ! »",
@@ -67,8 +67,8 @@ var offers := {
 		"portrait": "res://assets/portraits/nora.jpg",
 		"letter": "N",
 		"color": Color(0.85, 0.35, 0.55),
-		"ask": "Salut, c'est Nora. On m'a dit que tu fais du beau travail. Quais de République, ce soir ?",
-		"reply": "Impeccable, merci. Je dirai à des amis que tu existes. Enfin… pas trop fort.",
+		"ask": "Salut, c'est Nora. On m'a dit que ta weed est bonne. Quais de République, ce soir ?",
+		"reply": "Impeccable, merci, belle beuh. Je dirai à des amis que tu existes. Enfin… pas trop fort.",
 		"talk": "Nora : « Je suis là, fais ton affaire. »",
 		"hit": "Nora : « Hé ! Tu t'es cru où ? »",
 		"angry": "Nora hurle et se jette sur toi !",
@@ -80,8 +80,8 @@ var offers := {
 		"portrait": "res://assets/portraits/theo.jpg",
 		"letter": "T",
 		"color": Color(0.3, 0.55, 0.85),
-		"ask": "Théo. Esplanade Charles-de-Gaulle, près de la fontaine. Quatre unités, qualité correcte, c'est pour une soirée.",
-		"reply": "Livraison reçue. Pas mal. J'espère que tu n'as pas pris de photos, hein.",
+		"ask": "Théo. Esplanade Charles-de-Gaulle, près de la fontaine. Quatre unités de weed, qualité correcte, c'est pour une soirée.",
+		"reply": "Livraison de beuh reçue. Pas mal. J'espère que tu n'as pas pris de photos, hein.",
 		"talk": "Théo : « Vite, il y a du monde. »",
 		"hit": "Théo : « Eh, tout le monde regarde ! »",
 		"angry": "Théo serre les poings et fonce sur toi !",
@@ -93,8 +93,8 @@ var offers := {
 		"portrait": "res://assets/portraits/malo.jpg",
 		"letter": "M",
 		"color": Color(0.3, 0.7, 0.4),
-		"ask": "Bonjour. Parvis de la gare. Je note tout, ne le prends pas mal.",
-		"reply": "Reçu et noté. Je te laisse un avis dans mon carnet.",
+		"ask": "Bonjour. Parvis de la gare. Je commande de la weed. Je note tout, ne le prends pas mal.",
+		"reply": "Weed reçue et notée. Je te laisse un avis dans mon carnet.",
 		"talk": "Malo : « Un instant, je note l'heure. »",
 		"hit": "Malo : « Voilà, c'est noté. Dans mon carnet. »",
 		"angry": "Malo serre son carnet et se jette sur toi !",
@@ -106,8 +106,8 @@ var offers := {
 		"portrait": "res://assets/portraits/inconnu.jpg",
 		"letter": "?",
 		"color": Color(0.6, 0.65, 0.75),
-		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. Viens seul.",
-		"reply": "Bien reçu. Je te recontacte quand j'aurai besoin de plus. Ne cherche pas à me rappeler.",
+		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. De la weed, viens seul.",
+		"reply": "Bien reçu. Je te recontacte quand j'aurai besoin de plus de beuh. Ne cherche pas à me rappeler.",
 		"talk": "L'inconnu te dévisage sans un mot.",
 		"hit": "L'inconnu recule d'un pas et te fixe, sans rien dire.",
 		"angry": "L'inconnu serre les poings et fonce sur toi !",
@@ -1309,7 +1309,7 @@ func _plant_menu() -> void:
 		ui.toast("Il te faut %s pour replanter." % Campaign.fmt(Balance.REPLANT_COST), 4.0)
 		GameSettings.play_sfx("nope")
 		return
-	var ch: Array = [{"label": "Brume nature (−%s)" % Campaign.fmt(Balance.REPLANT_COST), "do": "plant_go:"}]
+	var ch: Array = [{"label": "Weed nature (−%s)" % Campaign.fmt(Balance.REPLANT_COST), "do": "plant_go:"}]
 	for i in Variants.INGREDIENTS:
 		if int(camp.ingredients.get(i, 0)) > 0:
 			ch.append({"label": "Avec %s (×%d) : %s" % [Variants.INGREDIENTS[i]["name"], camp.ingredients[i], Variants.INGREDIENTS[i]["effect"]], "do": "plant_one:" + i})
@@ -1505,7 +1505,7 @@ func try_sell() -> bool:
 	camp.reconcile(inventory.count("brume"), day)
 	var qty := int(camp.demands[k]["qty"])
 	if camp.total_qty() < qty:
-		ui.toast("Il t'en faut %d unité(s) de Brume (tu en as %d)." % [qty, inventory.count("brume")], 4.0)
+		ui.toast("Il t'en faut %d unité(s) de weed (tu en as %d)." % [qty, inventory.count("brume")], 4.0)
 		GameSettings.play_sfx("nope")
 		return false
 	if zone == "gares" and camp.police_event1_pending(day):
@@ -1601,7 +1601,7 @@ func _interaction_now() -> Array:
 	var k: String = th["id"]
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
 		var qty := int(camp.demands[k]["qty"])
-		return ["interact", ("Vendre %d unités" % qty) if inventory.count("brume") >= qty else ("Vendre (il te faut %d Brume)" % qty)]
+		return ["interact", ("Vendre %d unités" % qty) if inventory.count("brume") >= qty else ("Vendre (il te faut %d weed)" % qty)]
 	return ["interact", "Parler"]
 
 
