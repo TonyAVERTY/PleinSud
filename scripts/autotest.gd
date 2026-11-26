@@ -83,6 +83,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_acte2(game)
 		"acte3":
 			await _test_acte3(game)
+		"videocheck":
+			await _videocheck()
 		"zones":
 			await _shots_zones(game)
 		"pause":
@@ -1262,6 +1264,22 @@ func _test_acte3_game(game: Node) -> void:
 	var snap: Dictionary = c.to_dict()
 	game._apply_save({"camp": snap, "day": game.day, "minutes": 700.0})
 	_check(game.camp.owns_car and game.camp.has_crypto and int(game.camp.police["level"]) == 3 and game.camp.has_decision("police_incident"), "rechargement : achats et événements policiers conservés")
+
+
+func _videocheck() -> void:
+	var w := get_window()
+	print("départ : mode=%d taille=%s écran=%s" % [w.mode, w.size, DisplayServer.screen_get_size()])
+	GameSettings.set_display_mode(1)
+	await _frames(20)
+	print("plein écran : mode=%d (3=plein écran exclusif, 4=plein écran) taille=%s échelle3D=%.2f" % [w.mode, w.size, get_viewport().scaling_3d_scale])
+	GameSettings.set_resolution(Vector2i(1280, 720))
+	await _frames(20)
+	print("rendu 1280x720 : échelle3D=%.2f" % get_viewport().scaling_3d_scale)
+	GameSettings.set_display_mode(0)
+	GameSettings.set_resolution(Vector2i(1600, 900))
+	await _frames(20)
+	print("fenêtré 1600x900 : mode=%d taille=%s" % [w.mode, w.size])
+	GameSettings.reset_video()
 
 
 func _test_jump(game: Node) -> void:
