@@ -132,6 +132,8 @@ func run(game: Node, mode: String) -> void:
 			await _shots_game(game)
 		"refonte":
 			await _shots_refonte(game)
+		"fenetre":
+			await _test_window(game)
 	_finish(mode)
 
 
@@ -2358,15 +2360,31 @@ func _shot(name: String) -> void:
 	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
 
 
+func _test_window(game: Node) -> void:
+	await _frames(3)
+	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
+	for wx in [-1.9, 1.9]:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(wx, 1.75, -3.0), Vector3(wx, 1.75, 2.0))
+		var hit := space.intersect_ray(q)
+		_check(not hit.is_empty() and absf(hit["position"].z + 1.1) < 0.1, "fenêtre x=%.1f : la vitre bloque le passage (collision)" % wx)
+		var q2 := PhysicsRayQueryParameters3D.create(Vector3(wx, 0.5, -3.0), Vector3(wx, 0.5, 2.0))
+		_check(not space.intersect_ray(q2).is_empty(), "sous la fenêtre : le mur est plein")
+	var q3 := PhysicsRayQueryParameters3D.create(Vector3(0.0, 2.85, -3.0), Vector3(0.0, 2.85, 2.0))
+	_check(not space.intersect_ray(q3).is_empty(), "linteau de la porte plein")
+
+
 func _shots_refonte(game: Node) -> void:
 	# Trois vues de référence du parcours (même position avant/après) : --prefix=avant|apres
 	var pre := "avant"
+	var hour := 10.0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--prefix="):
 			pre = a.get_slice("=", 1)
+		if a.begins_with("--hour="):
+			hour = float(a.get_slice("=", 1))
 	_items(game)
 	game._sync_world()
-	game.minutes = 10.0 * 60.0
+	game.minutes = hour * 60.0
 	game.world.set_time(game.minutes)
 	# 1. la fenêtre côté rue, vue depuis le lit
 	game.player.global_position = Vector3(-2.0, 0.05, -5.2)

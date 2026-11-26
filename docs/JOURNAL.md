@@ -141,3 +141,11 @@
 - Poursuite : musique rapide pendant que des agents te courent après (retour à la nappe quand ils lâchent). Le joueur court plus vite (4,2 contre 3,2) : on peut fuir. Un agent collé à toi (2 m) pendant 3 s t'arrête (garde à vue, amende, plant détruit si c'est lui qu'il a vu) ; la prise se relâche si tu t'éloignes. Vaut aussi pour la weed en main.
 - Tests : `violence` étendu (rideaux, volets, vue par la fenêtre, 3 s, fuite).
 - À faire : régler à l'oreille la musique et la distance de contact.
+
+## 2026-11-26 — Refonte graphique, jalons A et B (fenêtres)
+- Cause des fenêtres opaques (confirmée par captures) : le mur de façade du studio était deux grands blocs pleins sans ouverture, la « fenêtre » était un cadre plein collé dessus, et un panneau bleu émissif opaque était posé derrière la vitre.
+- Correction : façade percée de vraies ouvertures (jambages, allèges, linteaux), fenêtre en pièces séparées (cadre, croisillon, vitrage, appui extérieur, tablette intérieure), verre transparent légèrement teinté avec une collision fine qui empêche de traverser. Le panneau bleu est supprimé. Volets et rideaux restent fonctionnels.
+- Vérifié : captures jour et nuit (`docs/captures/`, mêmes positions avant/après), test `fenetre` (collision de la vitre, mur plein sous l'appui et sur le linteau), tests intro/survie/porte/violence/arret/view verts.
+- Mode de capture : `--autotest=refonte --prefix=... --hour=... --shots-dir=...` (fenêtre réelle, pas headless).
+- Machine de test : GPU Intel Iris Xe, pas une GTX 1050 : aucune mesure FPS fiable pour l'instant.
+- Reste à faire : jalon C (personnages), intérieur du studio vu de la rue encore sombre, vitrines des autres bâtiments (jalon E).

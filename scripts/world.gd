@@ -568,6 +568,35 @@ func _window(x: float, y: float, face_z: float, normal: float, lit: bool, shutte
 		box(self, Vector3(x + 0.95, y, z + normal * 0.04), Vector3(0.52, 1.6, 0.06), sc, false)
 
 
+func glass_material(alpha := 0.12) -> StandardMaterial3D:
+	# Verre : teinte légère, reflet discret, on lit ce qu'il y a derrière.
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.72, 0.86, 0.94, alpha)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.05
+	m.metallic_specular = 0.9
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _studio_window(sx: float) -> void:
+	# Fenêtre du studio : cadre, croisillon, vitrage séparé, appui extérieur et tablette intérieure.
+	var frame := Color(0.9, 0.88, 0.82)
+	var y := 1.75
+	box(self, Vector3(sx - 0.6, y, -1.1), Vector3(0.05, 1.4, 0.14), frame, false)
+	box(self, Vector3(sx + 0.6, y, -1.1), Vector3(0.05, 1.4, 0.14), frame, false)
+	box(self, Vector3(sx, 2.43, -1.1), Vector3(1.24, 0.05, 0.14), frame, false)
+	box(self, Vector3(sx, 1.07, -1.1), Vector3(1.24, 0.05, 0.14), frame, false)
+	box(self, Vector3(sx, y, -1.1), Vector3(0.04, 1.4, 0.1), frame, false)
+	box(self, Vector3(sx, y + 0.2, -1.1), Vector3(1.24, 0.04, 0.1), frame, false)
+	var pane := box(self, Vector3(sx, y, -1.1), Vector3(1.18, 1.34, 0.05), Color.WHITE, true, 0.0, 1.0, glass_material())
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box(self, Vector3(sx, 1.02, -0.9), Vector3(1.5, 0.06, 0.3), Color(0.58, 0.58, 0.6), false)
+	box(self, Vector3(sx, 1.06, -1.27), Vector3(1.4, 0.04, 0.24), Color(0.45, 0.32, 0.2), false)
+	for k in [-1.0, 1.0]:
+		box(self, Vector3(sx + k * 0.95, y, -0.95), Vector3(0.52, 1.6, 0.05), Color(0.17, 0.32, 0.46), false)
+
+
 func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color: Color, face_z: float, normal: float, door_slot := 2) -> void:
 	box(self, Vector3(cx, h * 0.5, cz), Vector3(w, h, d), Color.WHITE, true, 0.0, 1.0, surf(kind, color, 0.9, 0.95, 0.4))
 	# soubassement et corniche
@@ -630,8 +659,12 @@ func _studio() -> void:
 	box(self, Vector3(-3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(0, 1.6, -7.0), Vector3(6.4, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
-	box(self, Vector3(-1.9, 1.6, -1.1), Vector3(2.6, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
-	box(self, Vector3(1.9, 1.6, -1.1), Vector3(2.6, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	# Mur de façade percé de vraies ouvertures (fenêtres à x = ±1,9, de 1,05 m à 2,45 m) : jambages, allèges et linteaux.
+	for jx in [-2.86, -0.94, 0.94, 2.86]:
+		box(self, Vector3(jx, 1.6, -1.1), Vector3(0.68, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	for wx in [-1.9, 1.9]:
+		box(self, Vector3(wx, 0.525, -1.1), Vector3(1.24, 1.05, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+		box(self, Vector3(wx, 2.825, -1.1), Vector3(1.24, 0.75, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(0, 2.75, -1.1), Vector3(1.2, 0.9, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 	# porte d'entrée du studio (fermée au départ ; les clés la verrouillent)
 	door_pivot = Node3D.new()
@@ -664,8 +697,7 @@ func _studio() -> void:
 	front_shutters = Node3D.new()
 	add_child(front_shutters)
 	for sx in [-1.9, 1.9]:
-		_window(sx, 1.7, -1.0, 1.0, true, true)
-		front_glows.append(box(self, Vector3(sx, 1.7, -1.23), Vector3(1.2, 1.0, 0.05), Color(0.15, 0.25, 0.5), false, 0.6))
+		_studio_window(sx)
 		_front_shutter(sx)
 		_curtain_panel(Vector3(0, 1.65, -1.32), sx - 0.8, sx - 0.33, 0.3, 0.66, 1.5, Color(0.6, 0.25, 0.25))
 		_curtain_panel(Vector3(0, 1.65, -1.32), sx + 0.8, sx + 0.33, 0.3, 0.66, 1.5, Color(0.6, 0.25, 0.25))
