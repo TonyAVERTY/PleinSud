@@ -306,7 +306,7 @@ func _build_video_tab() -> void:
 		var r: Vector2i = GameSettings.available_resolutions()[i]
 		_video_change(func(): GameSettings.set_resolution(r)))
 	ctl["res"] = res
-	_row(t, "Résolution (mode fenêtré)", res)
+	_row(t, "Résolution (fenêtre ou rendu 3D en plein écran)", res)
 	var vs := _check("Activée", func(v: bool):
 		GameSettings.set_vsync(v)
 		_sync_fps_note())
@@ -444,7 +444,7 @@ func _sync_video() -> void:
 		res.add_item("%d × %d" % [list[i].x, list[i].y])
 		if list[i] == GameSettings.resolution:
 			res.select(i)
-	res.disabled = GameSettings.display_mode == 1
+	res.disabled = false
 	(ctl["vsync"] as CheckBox).set_pressed_no_signal(GameSettings.vsync)
 	(ctl["fps"] as OptionButton).select(maxi(0, GameSettings.FPS_OPTIONS.find(GameSettings.fps_limit)))
 	(ctl["quality"] as OptionButton).select(GameSettings.quality)

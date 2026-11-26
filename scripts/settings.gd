@@ -247,6 +247,8 @@ func available_resolutions() -> Array:
 	for r in RESOLUTIONS:
 		if screen.x <= 0 or (r.x <= screen.x and r.y <= screen.y):
 			out.append(r)
+	if screen.x > 0 and not out.has(screen):
+		out.append(screen)          # résolution native de l'écran
 	if not out.has(resolution):
 		out.append(resolution)
 	return out
@@ -255,12 +257,19 @@ func available_resolutions() -> Array:
 func apply_video() -> void:
 	if DisplayServer.get_name() != "headless":
 		var w := get_window()
+		var scale3d := 1.0
 		if display_mode == 1:
 			w.mode = Window.MODE_FULLSCREEN
+			# plein écran : la résolution choisie est la résolution de rendu 3D (étirée à l'écran)
+			var screen := DisplayServer.screen_get_size()
+			if screen.y > 0:
+				scale3d = clampf(float(resolution.y) / float(screen.y), 0.25, 1.0)
 		else:
 			w.mode = Window.MODE_WINDOWED
 			w.size = resolution
 			w.move_to_center()
+		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		get_viewport().scaling_3d_scale = scale3d
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = fps_limit
 	apply_quality()
