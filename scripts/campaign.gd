@@ -389,7 +389,7 @@ func _review(id: String, ev: Array, stars: int, wait: int, q: int, ings: Array) 
 			if ev.has("wait"):
 				parts.append("J'ai poireauté devant la laverie.")
 			if ev.has("liked"):
-				parts.append("%s : la mouette qui répond, j'adore." % vn)
+				parts.append("%s : celle-là, j'adore." % vn)
 			elif ev.has("absurd"):
 				parts.append("Ton truc absurde me fait rire.")
 		_:
@@ -666,7 +666,7 @@ func new_day(day: int) -> Array:
 		if st["left"] == "respected" and int(st["favour_day"]) > 0 and day >= int(st["favour_day"]):
 			st["favour_day"] = 0
 			var nm: String = B.CUSTOMERS[k]["name"]
-			add_notif("faveur_%s" % k, nm, nm, "Hé. Je n'ai pas oublié que tu as respecté ma demande. Merci. Je t'ai laissé de quoi cultiver (un flacon d'écho de mouette devant ta porte).")
+			add_notif("faveur_%s" % k, nm, nm, "Hé. Je n'ai pas oublié que tu as respecté ma demande. Merci. Je t'ai laissé de quoi cultiver (un sachet de graines de Blue Dream devant ta porte).")
 			ingredients["mouette"] = int(ingredients.get("mouette", 0)) + 1
 			ev.append("%s te remercie d'avoir respecté sa demande." % nm)
 		if st["left"] == "ignored" and int(st["grudge_day"]) > 0 and day >= int(st["grudge_day"]):

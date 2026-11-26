@@ -868,7 +868,7 @@ func _stock_view(st: Dictionary) -> void:
 		v.add_child(b)
 		card.add_child(v)
 		phone_body.add_child(card)
-	phone_body.add_child(Style.label("Ingrédients imaginaires", 16, Style.TEXT))
+	phone_body.add_child(Style.label("Graines (variétés)", 16, Style.TEXT))
 	for i in Variants.INGREDIENTS:
 		var ing: Dictionary = Variants.INGREDIENTS[i]
 		var row := VBoxContainer.new()

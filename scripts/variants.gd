@@ -1,25 +1,26 @@
 extends RefCounted
-# Ingrédients imaginaires, mélanges et règles fictives. Tout est réglable ici.
+# Variétés (graines) de weed aux noms réels, croisements et effets. Tout est réglable ici.
+# Les identifiants internes (comete, mouette, orage, phare) restent ceux des anciennes sauvegardes.
 
 const INGREDIENTS := {
-	"comete": {"name": "Poussière de comète", "short": "Comète", "cost": 15, "bonus": 5, "mult": 0.15,
+	"comete": {"name": "Purple Haze", "short": "Purple Haze", "cost": 15, "bonus": 5, "mult": 0.15,
 		"effect": "Une traînée d'étoiles te suit pendant 20 minutes."},
-	"mouette": {"name": "Écho de mouette", "short": "Mouette", "cost": 12, "bonus": 5, "mult": 0.10,
+	"mouette": {"name": "Blue Dream", "short": "Blue Dream", "cost": 12, "bonus": 5, "mult": 0.10,
 		"effect": "Une mouette invisible répond à certaines répliques."},
-	"orage": {"name": "Sucre d'orage", "short": "Orage", "cost": 18, "bonus": 8, "mult": 0.20,
+	"orage": {"name": "Sour Diesel", "short": "Sour Diesel", "cost": 18, "bonus": 8, "mult": 0.20,
 		"effect": "De petits éclairs jaillissent de tes doigts."},
-	"phare": {"name": "Mousse de phare", "short": "Phare", "cost": 14, "bonus": 5, "mult": 0.12,
+	"phare": {"name": "Northern Lights", "short": "Northern Lights", "cost": 14, "bonus": 5, "mult": 0.12,
 		"effect": "Une lueur douce t'accompagne dans le noir."},
 }
 
 # règles fictives de mélange : paire triée "a+b" -> effet sur la qualité et nom de la variante
 const PAIRS := {
-	"mouette+phare": {"name": "Chant du phare", "quality": 10, "text": "La mouette et le phare s'accordent : un chant doux résonne."},
-	"comete+orage": {"name": "Tonnerre d'étoiles", "quality": -10, "text": "Instable : des étoiles explosent en petit tonnerre."},
-	"comete+mouette": {"name": "Migration céleste", "quality": 4, "text": "Les mouettes suivent la traînée d'étoiles."},
-	"comete+phare": {"name": "Aurore de poche", "quality": 8, "text": "Une aurore minuscule danse autour du flacon."},
-	"mouette+orage": {"name": "Orage de plage", "quality": -4, "text": "Les éclairs font crier les mouettes."},
-	"orage+phare": {"name": "Éclair de veille", "quality": 6, "text": "Des éclairs lents, comme un phare qui hésite."},
+	"mouette+phare": {"name": "White Widow", "quality": 10, "text": "Croisement très réussi : une weed douce et équilibrée."},
+	"comete+orage": {"name": "AK-47", "quality": -10, "text": "Croisement instable : puissant mais irrégulier."},
+	"comete+mouette": {"name": "Amnesia Haze", "quality": 4, "text": "Croisement correct : une weed rêveuse et brumeuse."},
+	"comete+phare": {"name": "Girl Scout Cookies", "quality": 8, "text": "Croisement apprécié : sucré et très aromatique."},
+	"mouette+orage": {"name": "Gorilla Glue", "quality": -4, "text": "Croisement collant, un peu trop fort."},
+	"orage+phare": {"name": "Wedding Cake", "quality": 6, "text": "Croisement fin : vanillé et régulier."},
 }
 
 const PRODUCT := "Weed"            # nom du produit affiché partout
@@ -36,7 +37,7 @@ static func key(ings: Array) -> String:
 
 
 static func name_of(ings: Array) -> String:
-	# « Weed » pour la nature, « Weed — Poussière de comète » pour une variante.
+	# « Weed » pour la nature, « Weed — Purple Haze » pour une variété.
 	if ings.is_empty():
 		return PRODUCT
 	var k := key(ings)
@@ -50,18 +51,22 @@ static func name_of(ings: Array) -> String:
 
 static func migrate_text(t: String) -> String:
 	# Anciennes sauvegardes : les textes déjà enregistrés (messages, avis) parlaient de « Brume ».
-	if not t.contains("Brume"):
-		return t
 	var out := t
+	# anciens noms inventés -> noms de variétés réelles
+	var legacy := {"Poussière de comète": "Purple Haze", "Écho de mouette": "Blue Dream", "Sucre d'orage": "Sour Diesel", "Mousse de phare": "Northern Lights",
+		"Chant du phare": "White Widow", "Tonnerre d'étoiles": "AK-47", "Migration céleste": "Amnesia Haze", "Aurore de poche": "Girl Scout Cookies",
+		"Orage de plage": "Gorilla Glue", "Éclair de veille": "Wedding Cake"}
+	for k in legacy:
+		out = out.replace(k, legacy[k])
+	if not out.contains("Brume"):
+		return out
 	var r1 := RegEx.new()
 	r1.compile("Brume « ([^»]+?) »")
 	out = r1.sub(out, PRODUCT + " — $1", true)
 	out = out.replace("Brume nature", PRODUCT + " nature")
-	var by_short := {}
-	for i in INGREDIENTS:
-		by_short[INGREDIENTS[i]["short"]] = INGREDIENTS[i]["name"]
+	var by_short := {"Comète": "Purple Haze", "Mouette": "Blue Dream", "Orage": "Sour Diesel", "Phare": "Northern Lights"}
 	var r2 := RegEx.new()
-	r2.compile("Brume ([A-ZÉ][a-zéèêàç]+)(?:-([A-ZÉ][a-zéèêàç]+))?")
+	r2.compile("Brume (Comète|Mouette|Orage|Phare)(?:-(Comète|Mouette|Orage|Phare))?")
 	var guard := 0
 	var m := r2.search(out)
 	while m != null and guard < 20:

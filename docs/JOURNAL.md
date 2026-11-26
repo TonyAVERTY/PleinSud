@@ -93,3 +93,8 @@
 - Nom affiché : « Weed » (nature) et « Weed — Poussière de comète » (variante) dans le stock, la récolte, les commandes, la vente, l'inventaire et le résumé des emplacements. Les personnages disent « weed » ou « beuh » dans leurs messages.
 - Inchangé : l'identifiant interne `brume` (compatibilité des sauvegardes) et le titre du jeu « Kerdalu – Brume ».
 - Test : mode `weed` (lot d'ancien format, textes migrés, carte du Stock) et capture de l'écran Stock.
+
+## 2026-11-26 — Variétés réelles
+- Les variantes portent des noms de variétés réels (`scripts/variants.gd`) : Purple Haze, Blue Dream, Sour Diesel, Northern Lights ; croisements : White Widow, AK-47, Amnesia Haze, Girl Scout Cookies, Gorilla Glue, Wedding Cake. Affichage « Weed — Purple Haze ». Les effets (traînée d'étoiles, mouette, étincelles, lueur) restent liés à la variété.
+- Anciennes sauvegardes : les noms inventés déjà enregistrés dans les messages et les avis sont migrés vers ces noms ; les lots n'enregistrent que leurs ingrédients, donc ils changent de nom au chargement.
+- Les effets sont fictifs : seuls les noms de variétés sont réels.

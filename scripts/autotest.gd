@@ -691,8 +691,8 @@ func _test_acte2(game: Node) -> void:
 	var V := Variants
 	# ---- lots et mélanges
 	_check(V.quality([], 0) == 60 and V.price_mult([], 60) == 1.0, "Weed nature : qualité 60, prix de base")
-	_check(V.quality(["phare", "mouette"], 0) == 60 + 5 + 5 + 10 and V.name_of(["phare", "mouette"]) == "Weed — Chant du phare", "mélange fictif Mouette + Phare : « Chant du phare »")
-	_check(V.quality(["comete", "orage"], 0) < V.quality(["comete"], 0) + 8 and "Tonnerre" in V.name_of(["orage", "comete"]), "mélange instable : « Tonnerre d'étoiles »")
+	_check(V.quality(["phare", "mouette"], 0) == 60 + 5 + 5 + 10 and V.name_of(["phare", "mouette"]) == "Weed — White Widow", "croisement Blue Dream + Northern Lights : « White Widow »")
+	_check(V.quality(["comete", "orage"], 0) < V.quality(["comete"], 0) + 8 and "AK-47" in V.name_of(["orage", "comete"]), "croisement instable : « AK-47 »")
 	_check(V.quality([], 3) == 90 and V.quality(["orage"], 3) == 98, "arrosages : +10 chacun, plafonné à 100")
 	var a := C.new()
 	a.add_lot([], 60, 6, 1)
@@ -891,7 +891,7 @@ func _test_acte2_game(game: Node) -> void:
 	game._update_fx()
 	_check(game._fx_trail.emitting, "traînée d'étoiles derrière le joueur")
 	_check("mouette invisible" in game._gull("Test") or "mouette invisible" in game._gull("Test"), "une mouette invisible répond")
-	_check(c.customers["laverie"]["reviews"].size() == 1 and "mouette" in c.customers["laverie"]["reviews"][0]["text"].to_lower(), "avis lié à ce qui s'est passé : « %s »" % c.customers["laverie"]["reviews"][0]["text"])
+	_check(c.customers["laverie"]["reviews"].size() == 1 and "Amnesia Haze" in c.customers["laverie"]["reviews"][0]["text"], "avis lié à ce qui s'est passé : « %s »" % c.customers["laverie"]["reviews"][0]["text"])
 	# téléphone : onglets Clients et Stock, notifications à choix
 	game.toggle_phone()
 	game.ui.show_tab("clients")
@@ -1291,8 +1291,8 @@ func _test_weed(game: Node) -> void:
 	await _frames(3)
 	var V := Variants
 	_check(V.name_of([]) == "Weed" and V.describe([]) == "Weed nature.", "nom du produit : Weed, description « Weed nature. »")
-	_check(V.name_of(["comete"]) == "Weed — Poussière de comète", "variante : « %s »" % V.name_of(["comete"]))
-	_check(V.name_of(["comete", "mouette"]) == "Weed — Migration céleste" and V.name_of(["orage", "phare"]) == "Weed — Éclair de veille", "mélanges nommés : « Weed — … »")
+	_check(V.name_of(["comete"]) == "Weed — Purple Haze", "variante : « %s »" % V.name_of(["comete"]))
+	_check(V.name_of(["comete", "mouette"]) == "Weed — Amnesia Haze" and V.name_of(["orage", "phare"]) == "Weed — Wedding Cake", "croisements nommés : « Weed — … »")
 	_check(Inventory.defs()["brume"]["name"] == "Weed", "inventaire : l'objet s'appelle Weed")
 	# lot issu de l'ancien format : quantité 6, qualité 60, récolté jour 1, lot prioritaire 4, anciens textes en « Brume »
 	var old := {
@@ -1306,8 +1306,8 @@ func _test_weed(game: Node) -> void:
 	var c = game.camp
 	_check(c.lots.size() == 2 and int(c.lots[0]["qty"]) == 6 and int(c.lots[0]["quality"]) == 60 and int(c.lots[0]["day"]) == 1 and c.selected_lot == 4, "ancien lot chargé : quantité, qualité, jour et lot prioritaire conservés")
 	_check(c.lots[1]["ings"] == ["comete"] and int(c.lots[1]["quality"]) == 66, "effets (ingrédients) conservés")
-	_check("Weed" in str(c.notifs[0]["text"]) and not "Brume" in str(c.notifs[0]["text"]) and "Weed — Migration céleste" in str(c.notifs[0]["text"]) and "Weed — Poussière de comète + Écho de mouette" in str(c.notifs[0]["text"]), "anciens messages migrés : « %s »" % c.notifs[0]["text"])
-	_check("Weed — Sucre d'orage" in str(c.customers["laverie"]["reviews"][0]["text"]), "anciens avis migrés : « %s »" % c.customers["laverie"]["reviews"][0]["text"])
+	_check("Weed" in str(c.notifs[0]["text"]) and not "Brume" in str(c.notifs[0]["text"]) and "Weed — Amnesia Haze" in str(c.notifs[0]["text"]) and "Weed — Purple Haze + Blue Dream" in str(c.notifs[0]["text"]), "anciens messages migrés : « %s »" % c.notifs[0]["text"])
+	_check("Weed — Sour Diesel" in str(c.customers["laverie"]["reviews"][0]["text"]), "anciens avis migrés : « %s »" % c.customers["laverie"]["reviews"][0]["text"])
 	game.toggle_phone()
 	game.ui.show_tab("stock")
 	var titles: Array = []
@@ -1317,7 +1317,7 @@ func _test_weed(game: Node) -> void:
 		descs.append(t)
 	_check("Weed ×6" in titles, "Téléphone → Stock : carte « Weed ×6 »")
 	_check("Qualité 60/100 · récolté jour 1. Weed nature." in titles, "Téléphone → Stock : « Qualité 60/100 · récolté jour 1. Weed nature. »")
-	_check("Weed — Poussière de comète ×2" in titles, "variante affichée : « Weed — Poussière de comète ×2 »")
+	_check("Weed — Purple Haze ×2" in titles, "variété affichée : « Weed — Purple Haze ×2 »")
 	_check(not titles.any(func(t): return "Brume" in str(t)), "plus aucun « Brume » sur l'écran Stock")
 	game.toggle_phone()
 

@@ -1293,7 +1293,7 @@ func _friend_help(who: String) -> void:
 			var res3 := camp.complete(k, now, day)
 			camp.money += 15
 			camp.ingredients["phare"] = int(camp.ingredients.get("phare", 0)) + 1
-			msg = "Nino livre pile à l'heure. Il t'a même rapporté un pourboire (+15 €) et un flacon de mousse de phare. « Tu vois ? Je gère ! »"
+			msg = "Nino livre pile à l'heure. Il t'a même rapporté un pourboire (+15 €) et un sachet de graines de Northern Lights. « Tu vois ? Je gère ! »"
 			camp.decide("nino_fiable", day, "Nino s'est montré étonnamment fiable.")
 			_deliver_effects(k, res3, false)
 		f["helps"] = int(f["helps"]) + 1
@@ -1314,7 +1314,7 @@ func _plant_menu() -> void:
 		if int(camp.ingredients.get(i, 0)) > 0:
 			ch.append({"label": "Avec %s (×%d) : %s" % [Variants.INGREDIENTS[i]["name"], camp.ingredients[i], Variants.INGREDIENTS[i]["effect"]], "do": "plant_one:" + i})
 	ch.append({"label": "Pas maintenant.", "do": "close"})
-	open_dialog("Bac de culture", "Replanter coûte %s de terreau. Un ingrédient imaginaire peut changer le lot. Prête dans %d jours." % [Campaign.fmt(Balance.REPLANT_COST), int(Balance.GROW_MINUTES / 1440.0)], ch)
+	open_dialog("Bac de culture", "Replanter coûte %s de terreau. Choisis une variété de graines pour changer le lot. Prête dans %d jours." % [Campaign.fmt(Balance.REPLANT_COST), int(Balance.GROW_MINUTES / 1440.0)], ch)
 	var _unused := now
 
 
@@ -1326,7 +1326,7 @@ func _plant_second(first: String) -> void:
 	if ch.size() == 1:
 		_plant_go(first)
 		return
-	open_dialog("Bac de culture", "Un second ingrédient ? Les règles de mélange sont… fictives, et capricieuses.", ch)
+	open_dialog("Bac de culture", "Un second croisement ? Les résultats sont imprévisibles, et capricieux.", ch)
 
 
 func _plant_go(csv: String) -> void:
