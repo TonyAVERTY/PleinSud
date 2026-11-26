@@ -37,6 +37,10 @@ var owns_car := false
 var car_zone := "gares"
 var has_crypto := false
 var police := {}
+var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, target}
+var earned_today := 0
+var visited_today: Array = []
+var daily_flags := {}
 
 
 func _init() -> void:
@@ -58,6 +62,7 @@ func _init() -> void:
 		nourrices[s] = {"hired": false, "stock": [], "trust": int(B.NOURRICES[s]["trust"]), "next_pay": 0, "suspended": false, "missed": 0}
 	police = _police_defaults()
 	_make_demands(1)
+	build_daily(1)
 
 
 static func _police_defaults() -> Dictionary:
@@ -478,6 +483,7 @@ func complete(k: String, now: float, day: int, prefer_lot := -1) -> Dictionary:
 	for p in parts:
 		gain += int(round(float(dm["unit"]) * float(p["qty"]) * V.price_mult(p["ings"], int(p["quality"]))))
 	money += gain
+	earned_today += gain
 	var res := {"ok": true, "gain": gain, "stars": stars, "review": text, "events": ev, "quality": q, "ings": ings,
 		"lot_name": V.name_of(ings), "wait": wait, "malo": "", "ask": false}
 	if k == "malo":
@@ -678,6 +684,9 @@ func new_day(day: int) -> Array:
 	_expire_promises(day, ev)
 	_nourrices_day(day, ev)
 	_make_demands(day)
+	earned_today = 0
+	visited_today = []
+	build_daily(day)
 	return ev
 
 
@@ -1064,6 +1073,121 @@ func malo_return_choice(option: String, day: int) -> Dictionary:
 	return {"ok": true, "text": ""}
 
 
+# ---------- objectifs du jour ----------
+
+func build_daily(day: int) -> void:
+	# Liste des choses à faire aujourd'hui, selon l'état réel de la partie.
+	var t: Array = []
+	if unread() > 0:
+		t.append({"id": "read", "text": "Lire tes nouveaux messages"})
+	if pending_choices() > 0:
+		t.append({"id": "answer", "text": "Répondre aux messages qui attendent une réponse"})
+	var end_of_day := abs_time(day, 1439.0)
+	if pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= end_of_day):
+		t.append({"id": "harvest", "text": "Récolter le bac du studio"})
+	if pot["state"] == "empty" or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= end_of_day):
+		t.append({"id": "plant", "text": "Replanter le bac du studio (20 €)"})
+	elif pot["state"] == "growing" and int(pot["care"]) < V.MAX_CARE and int(pot["care_day"]) != day:
+		t.append({"id": "water", "text": "Arroser la plante du studio"})
+	var total := 0
+	for k in demands:
+		if demands[k]["state"] == "new" or demands[k]["state"] == "accepted":
+			t.append({"id": "deliver:" + k, "text": "Livrer %s (%d unités)" % [B.CUSTOMERS[k]["name"], int(demands[k]["qty"])]})
+			total += demand_total(k)
+	if total > 0:
+		var goal := mini(int(B.DAILY_GOAL[clampi(act - 1, 0, 3)]), int(total * 0.8))
+		t.append({"id": "earn", "text": "Gagner %s de ventes aujourd'hui" % fmt(goal), "target": goal})
+	t.append({"id": "call_yanis", "text": "Appeler Yanis"})
+	if act >= 2:
+		var who := "ines" if day % 2 == 0 else "nino"
+		var nm := "Inès (République)" if who == "ines" else "Nino (Sainte-Anne)"
+		t.append({"id": "visit:" + who, "text": "Passer voir %s" % nm})
+	for site in nourrices:
+		var n: Dictionary = nourrices[site]
+		if n["hired"] and day >= int(n["next_pay"]) - 1:
+			t.append({"id": "nourrice:" + site, "text": "Passer chez %s (%s) : paiement de la semaine" % [B.NOURRICES[site]["keeper"], B.NOURRICES[site]["name"]]})
+	if bool(malo["meet_pending"]):
+		t.append({"id": "malo_meet", "text": "Retrouver Malo au parvis de la gare"})
+	if police["summon_status"] == "pending" and day == int(police["summon_day"]):
+		t.append({"id": "summon", "text": "Te rendre au commissariat de Gares (à partir de %d h)" % B.SUMMON_HOUR})
+	if act >= 2 and day >= 3:
+		var zid: String = B.ERRAND_ZONES[day % B.ERRAND_ZONES.size()]
+		t.append({"id": "errand:" + zid, "text": "Faire un tour à %s" % ["Charles-de-Gaulle" if zid == "cdg" else ("République" if zid == "republique" else ("Sainte-Anne" if zid == "sainte_anne" else "Gares"))]})
+	if act >= 2 and ingredients.is_empty() and day % 3 == 0:
+		t.append({"id": "seeds", "text": "Commander des graines d'une autre variété (Téléphone → Stock)"})
+	daily = {"day": day, "tasks": t}
+
+
+func ensure_daily(day: int) -> void:
+	if int(daily["day"]) != day:
+		earned_today = 0
+		visited_today = []
+		build_daily(day)
+
+
+func task_done(task: Dictionary, day: int) -> bool:
+	var id: String = task["id"]
+	var parts := id.split(":")
+	match parts[0]:
+		"read":
+			return unread() == 0
+		"answer":
+			return pending_choices() == 0
+		"harvest":
+			return not (pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0)))
+		"plant":
+			if pot["state"] == "empty" and money < B.REPLANT_COST:
+				return true
+			return pot["state"] == "growing" and float(pot["ready_at"]) > abs_time(day, 1439.0)
+		"water":
+			return int(pot["care_day"]) == day or int(pot["care"]) >= V.MAX_CARE or pot["state"] != "growing"
+		"deliver":
+			if not _can_supply(day):
+				return true
+			return not demands.has(parts[1]) or demands[parts[1]]["state"] == "done" or demands[parts[1]]["state"] == "interrupted"
+		"earn":
+			return earned_today >= int(task.get("target", 0)) or not _can_supply(day)
+		"call_yanis":
+			return yanis_called_day == day
+		"visit":
+			return int(friends[parts[1]].get("visit_day", 0)) == day
+		"nourrice":
+			return int(nourrices[parts[1]].get("visit_day", 0)) == day
+		"malo_meet":
+			return not bool(malo["meet_pending"])
+		"summon":
+			return police["summon_status"] != "pending"
+		"errand":
+			return visited_today.has(parts[1])
+		"seeds":
+			return int(daily_flags.get("seeds", 0)) == day or money < 12
+	return true
+
+
+func _can_supply(day: int) -> bool:
+	# Peut-on encore livrer aujourd'hui ? (du stock, ou un bac prêt à récolter)
+	return total_qty() > 0 or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0))
+
+
+func daily_progress(day: int) -> Array:
+	var done := 0
+	for t in daily["tasks"]:
+		if task_done(t, day):
+			done += 1
+	return [done, daily["tasks"].size()]
+
+
+func daily_next(day: int) -> Dictionary:
+	for t in daily["tasks"]:
+		if not task_done(t, day):
+			return t
+	return {}
+
+
+func daily_all_done(day: int) -> bool:
+	return daily_next(day).is_empty()
+
+
 # ---------- sauvegarde ----------
 
 func to_dict() -> Dictionary:
@@ -1076,6 +1200,7 @@ func to_dict() -> Dictionary:
 		"customers": customers.duplicate(true), "malo": malo.duplicate(true), "promises": promises.duplicate(true),
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
+		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
 		"owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 	}
 
@@ -1159,6 +1284,17 @@ func from_dict(d: Dictionary) -> void:
 			fx[k] = float(fd[k])
 	memories = Array(d.get("memories", []))
 	yanis_calls = int(d.get("yanis_calls", 0))
+	var dd: Variant = d.get("daily", null)
+	daily = {"day": 0, "tasks": []}
+	if typeof(dd) == TYPE_DICTIONARY:
+		daily = {"day": int(dd.get("day", 0)), "tasks": Array(dd.get("tasks", []))}
+	earned_today = int(d.get("earned_today", 0))
+	visited_today = Array(d.get("visited_today", []))
+	daily_flags = {}
+	var fl: Variant = d.get("daily_flags", {})
+	if typeof(fl) == TYPE_DICTIONARY:
+		for k in fl:
+			daily_flags[k] = fl[k]
 	owns_car = bool(d.get("owns_car", false))
 	car_zone = str(d.get("car_zone", "gares"))
 	has_crypto = bool(d.get("has_crypto", false))

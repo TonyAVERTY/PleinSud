@@ -88,6 +88,8 @@ func run(game: Node, mode: String) -> void:
 			await _videocheck()
 		"weed":
 			await _test_weed(game)
+		"journee":
+			await _test_journee(game)
 		"weedshot":
 			await _weedshot(game)
 		"zones":
@@ -1332,6 +1334,100 @@ func _weedshot(game: Node) -> void:
 	game.toggle_phone()
 	game.ui.show_tab("stock")
 	await _shot("weed_stock")
+
+
+func _test_journee(game: Node) -> void:
+	await _frames(3)
+	var C := Campaign
+	var a := C.new()
+	var ids: Array = []
+	for t in a.daily["tasks"]:
+		ids.append(t["id"])
+	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs (%s)" % [ids.size(), ", ".join(ids)])
+	_check(not a.daily_all_done(1), "jour 1 : il reste des choses à faire")
+	# tout accomplir
+	a.money = 100
+	for n in a.notifs:
+		n["read"] = true
+	var h: Dictionary = a.harvest(0.0)
+	a.add_lot(h["ings"], int(h["quality"]), int(h["qty"]), 1)
+	_check(a.plant(C.abs_time(1, 600.0), []), "replantation")
+	for k in ["laverie", "arret"]:
+		a.accept(k, 600.0)
+		a.complete(k, 610.0, 1)
+	_check(not a.daily_all_done(1), "livraisons faites, il reste l'appel à Yanis")
+	a.yanis_called_day = 1
+	_check(a.daily_all_done(1) and a.daily_progress(1)[0] == a.daily_progress(1)[1], "tout est fait : plus rien à faire")
+	# jamais bloqué : sans marchandise possible, on ne demande pas de livrer
+	var b := C.new()
+	b.money = 0
+	b.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(5, 0.0), "ingredients": [], "care": 3, "care_day": 1}
+	for n in b.notifs:
+		n["read"] = true
+	b.lots = []
+	b.build_daily(1)
+	b.yanis_called_day = 1
+	_check(b.daily_all_done(1), "sans stock ni récolte possible : aucune livraison exigée, on peut se coucher")
+	# acte 2 : amis, tour de quartier, nourrices
+	var c := C.new()
+	c.act = 2
+	c.rent_due_day = 999
+	c.new_day(4)
+	var tid: Array = []
+	for t in c.daily["tasks"]:
+		tid.append(t["id"])
+	_check(tid.has("visit:ines") and tid.has("errand:cdg"), "jour 4 : passer voir Inès et faire un tour à CDG (%s)" % ", ".join(tid))
+	var errand: Dictionary = {}
+	for t in c.daily["tasks"]:
+		if str(t["id"]).begins_with("errand"):
+			errand = t
+	_check(not c.task_done(errand, 4), "tour de quartier : pas encore fait")
+	c.visited_today.append("cdg")
+	_check(c.task_done(errand, 4), "tour de quartier : fait en y allant")
+	c.new_day(5)
+	var tid5: Array = []
+	for t in c.daily["tasks"]:
+		tid5.append(t["id"])
+	_check(tid5.has("visit:nino") and tid5.has("errand:republique") and c.visited_today.is_empty(), "jour 5 : autres objectifs, rien de reporté")
+	var d := C.new()
+	d.from_dict(c.to_dict())
+	_check(d.daily["tasks"].size() == c.daily["tasks"].size() and int(d.daily["day"]) == 5, "objectifs du jour sauvegardés")
+	# en jeu
+	var g = game.camp
+	g.shutters_open = true
+	for n in g.notifs:
+		n["read"] = true
+	game.day = 1
+	game.minutes = 12.0 * 60.0
+	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
+	g.build_daily(1)
+	game._refresh()
+	_check("journée" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	_check(game.interaction_text.begins_with("Dormir (à partir de 20 h)"), "il reste des choses : le lit dit « %s »" % game.interaction_text)
+	_check(game.interact() == "toosoon", "de jour avec des tâches : impossible de dormir")
+	game.toggle_phone()
+	game.ui.show_tab("daily")
+	var labels: Array = []
+	_collect_labels(game.ui.phone_body, labels)
+	_check(labels.any(func(t): return str(t).begins_with("Journée :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
+	game.toggle_phone()
+	# tout terminer
+	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
+	for k in g.demands:
+		g.demands[k]["state"] = "done"
+	g.yanis_called_day = 1
+	g.earned_today = 999
+	game._refresh()
+	_check(g.daily_all_done(1) and "va te coucher" in game.ui._objective, "tout est fait : « %s »" % game.ui._objective)
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	_check(game.interaction_text == "Dormir", "le lit est disponible avant 20 h : « %s »" % game.interaction_text)
+	var d1: int = game.day
+	_check(game.interact() == "sleep", "on peut dormir dès que la journée est finie")
+	_check(await _wait_signal(game.slept) and game.day == d1 + 1, "le lendemain commence avec de nouveaux objectifs (%d)" % g.daily["tasks"].size())
+	_check(int(g.daily["day"]) == game.day and g.daily["tasks"].size() >= 2, "nouvelle liste du jour")
 
 
 func _collect_labels(n: Node, out: Array) -> void:

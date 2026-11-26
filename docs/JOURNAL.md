@@ -98,3 +98,10 @@
 - Les variantes portent des noms de variétés réels (`scripts/variants.gd`) : Purple Haze, Blue Dream, Sour Diesel, Northern Lights ; croisements : White Widow, AK-47, Amnesia Haze, Girl Scout Cookies, Gorilla Glue, Wedding Cake. Affichage « Weed — Purple Haze ». Les effets (traînée d'étoiles, mouette, étincelles, lueur) restent liés à la variété.
 - Anciennes sauvegardes : les noms inventés déjà enregistrés dans les messages et les avis sont migrés vers ces noms ; les lots n'enregistrent que leurs ingrédients, donc ils changent de nom au chargement.
 - Les effets sont fictifs : seuls les noms de variétés sont réels.
+
+## 2026-11-26 — Objectifs du jour
+- Chaque jour, une liste d'objectifs est construite d'après l'état réel de la partie (`Campaign.build_daily`) : lire les messages, répondre à ceux qui attendent, récolter / replanter / arroser, livrer chaque demande, gagner un montant de ventes (`DAILY_GOAL` par acte), appeler Yanis, passer voir Inès ou Nino (acte 2), tour de quartier tournant (CDG, République, Sainte-Anne, Gares), passer chez une nourrice avant son paiement, retrouver Malo, aller au commissariat, commander des graines.
+- Affichage : l'objectif en haut à gauche montre la prochaine tâche et « journée x/y » ; Téléphone → Journée liste tout avec ✓ et ○.
+- Quand tout est fait : « Plus rien à faire aujourd'hui : va te coucher ». Le lit est alors utilisable même avant 20 h (sinon, uniquement la nuit). Une tâche impossible (pas de marchandise ni de récolte possible, pas d'argent pour replanter) n'est jamais exigée : le joueur n'est pas bloqué.
+- Sauvegarde : la liste, le gain du jour, les quartiers visités et les drapeaux sont enregistrés ; les anciennes sauvegardes reconstruisent la liste au chargement.
+- Test : mode `journee`.

@@ -712,6 +712,7 @@ func _build_phone_content(st: Dictionary) -> void:
 	tabs.add_theme_constant_override("v_separation", 6)
 	if st.get("crypto", false):
 		tabs.add_child(_tab_button("Tableau", "dash"))
+	tabs.add_child(_tab_button("Journée", "daily"))
 	tabs.add_child(_tab_button("Demandes", "demandes"))
 	tabs.add_child(_tab_button("Messages", "messages", int(st["unread"]) + int(st.get("pending", 0))))
 	tabs.add_child(_tab_button("Clients", "clients"))
@@ -724,6 +725,8 @@ func _build_phone_content(st: Dictionary) -> void:
 			_messages_view(st)
 		"bank":
 			_bank_view(st)
+		"daily":
+			_daily_view(st)
 		"dash":
 			_dash_view(st)
 		"clients":
@@ -760,6 +763,20 @@ func _gauge(label: String, value: float, color: Color) -> Control:
 	h.add_child(bar)
 	h.add_child(Style.label("%d" % int(value), 12, Style.TEXT))
 	return h
+
+
+func _daily_view(st: Dictionary) -> void:
+	var tasks: Array = st["daily"]
+	var done := 0
+	for t in tasks:
+		if t["done"]:
+			done += 1
+	phone_body.add_child(Style.label("Journée : %d/%d" % [done, tasks.size()], 24, Style.TEXT))
+	for t in tasks:
+		var row := Style.wrap_label(("✓  " if t["done"] else "○  ") + str(t["text"]), 15, Style.DIM if t["done"] else Style.TEXT, 300)
+		phone_body.add_child(row)
+	if st["daily_done"]:
+		phone_body.add_child(Style.wrap_label("Plus rien à faire aujourd'hui : va te coucher dans ton studio (le lit est disponible).", 15, Style.ACCENT, 300))
 
 
 func _dash_view(st: Dictionary) -> void:

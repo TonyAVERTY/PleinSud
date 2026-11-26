@@ -68,6 +68,10 @@ const NOURRICE_DAYS := 7
 const NOURRICE_LOW_TRUST := 30        # en dessous, des unités « disparaissent » chaque semaine
 const NOURRICE_LOSS := 2
 
+# objectif de ventes du jour, selon l'acte (1 à 4)
+const DAILY_GOAL := [100, 130, 250, 400]
+const ERRAND_ZONES := ["cdg", "republique", "sainte_anne", "gares"]
+
 # ---------- acte 3 : « Ça commence à faire du bruit » ----------
 const ACT3_DAY := 20
 const ACT_PRICE_MULT := [1.0, 1.0, 1.5, 2.2]     # selon l'acte (1 à 4)

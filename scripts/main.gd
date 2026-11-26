@@ -241,12 +241,21 @@ func _state() -> Dictionary:
 		"lots": camp.lots, "ingredients": camp.ingredients, "selected_lot": camp.selected_lot,
 		"customers": camp.customers, "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
 		"pending": camp.pending_choices(),
+		"daily": _daily_view(), "daily_done": camp.daily_all_done(day),
 		"car": camp.owns_car, "crypto": camp.has_crypto, "police": int(camp.police["level"]),
 		"car_price": Balance.CAR_PRICE, "phone_price": Balance.PHONE_PRICE,
 		"can_buy_car": camp.can_buy("car"), "can_buy_phone": camp.can_buy("phone"),
 		"police_log": camp.police["log"], "summon_day": int(camp.police["summon_day"]),
 		"summon_status": str(camp.police["summon_status"]), "decisions": camp.decisions,
 	}
+
+
+func _daily_view() -> Array:
+	camp.ensure_daily(day)
+	var out: Array = []
+	for t in camp.daily["tasks"]:
+		out.append({"text": str(t["text"]), "done": camp.task_done(t, day)})
+	return out
 
 
 func _save_state() -> Dictionary:
@@ -292,7 +301,12 @@ func _objective() -> String:
 	for k in camp.demands:
 		if camp.demands[k]["state"] == "new" and stock > 0:
 			return "Ouvre ton téléphone ([%s]) et accepte une demande. %s" % [tab, rent]
-	return rent
+	camp.ensure_daily(day)
+	var dp: Array = camp.daily_progress(day)
+	var nxt: Dictionary = camp.daily_next(day)
+	if nxt.is_empty():
+		return "Plus rien à faire aujourd'hui : va te coucher ([%s] sur le lit du studio). %s" % [use, rent]
+	return "%s  (journée : %d/%d). %s" % [nxt["text"], dp[0], dp[1], rent]
 
 
 func _refresh() -> void:
@@ -329,6 +343,7 @@ func _apply_save(d: Dictionary) -> void:
 		health = MAX_HEALTH
 	day = maxi(1, int(d.get("day", 1)))
 	minutes = fposmod(float(d.get("minutes", START_MINUTES)), 1440.0)
+	camp.ensure_daily(day)
 	playtime = float(d.get("playtime", 0.0))
 	var p: Dictionary = d.get("player", {})
 	var pos: Array = p.get("pos", [])
@@ -546,6 +561,7 @@ func select_lot(id: int) -> void:
 func buy_ingredient(id: String) -> void:
 	var before := camp.money
 	if camp.buy_ingredient(id):
+		camp.daily_flags["seeds"] = day
 		money_changed.emit(camp.money, camp.money - before)
 		ui.toast("Tu commandes : %s (−%s)." % [Variants.INGREDIENTS[id]["name"], Campaign.fmt(before - camp.money)], 3.5)
 		GameSettings.play_sfx("click")
@@ -601,6 +617,8 @@ func _update_zone() -> void:
 		zone_changed.emit(z, Transit.station_name(z))
 	elif z != "" and world.zone != z:
 		world.set_zone(z)
+	if z != "" and not camp.visited_today.has(z):
+		camp.visited_today.append(z)
 
 
 func open_metro(station: String) -> bool:
@@ -906,8 +924,8 @@ func _die() -> void:
 
 func sleep() -> String:
 	# Dormir dans le lit : on passe la nuit (nuit uniquement), vie restaurée, matin suivant.
-	if not _is_night():
-		ui.toast("Tu n'as pas sommeil : il fait encore jour. Reviens à partir de 20 h.", 4.0)
+	if not _is_night() and not camp.daily_all_done(day):
+		ui.toast("Tu n'as pas sommeil : il fait encore jour et il te reste des choses à faire (téléphone → Journée). Sinon, reviens à partir de 20 h.", 5.0)
 		GameSettings.play_sfx("nope")
 		return "toosoon"
 	_sleep_sequence()
@@ -1039,6 +1057,7 @@ func talk_extra(id: String) -> String:
 
 func _ines_talk() -> void:
 	var f: Dictionary = camp.friends["ines"]
+	f["visit_day"] = day
 	if not f["met"]:
 		open_dialog("Inès", "Salut ! Tu dois être celui dont on parle. Moi c'est Inès. Ici on s'entraide, mais je compte sur la parole donnée.",
 			[{"label": "Content de te rencontrer.", "do": "ines_met:warm"}, {"label": "On verra comment ça se passe.", "do": "ines_met:cool"}])
@@ -1063,6 +1082,7 @@ func _ines_talk() -> void:
 
 func _nino_talk() -> void:
 	var f: Dictionary = camp.friends["nino"]
+	f["visit_day"] = day
 	if not f["met"]:
 		open_dialog("Nino", "Yo ! Nino. Je connais tout le monde ici. Un besoin ? Dis, je gère. Toujours. Enfin… presque toujours.",
 			[{"label": "Ça me plaît, ton énergie.", "do": "nino_met:fun"}, {"label": "Tu promets beaucoup.", "do": "nino_met:careful"}])
@@ -1347,6 +1367,7 @@ func _plant_go(csv: String) -> void:
 func _nourrice_menu(site: String) -> void:
 	var cfg: Dictionary = Balance.NOURRICES[site]
 	var n: Dictionary = camp.nourrices[site]
+	n["visit_day"] = day
 	if camp.act < 2:
 		ui.toast("%s : « Reviens quand tu auras fait ton chemin dans le quartier. »" % cfg["keeper"], 4.0)
 		return
@@ -1566,7 +1587,7 @@ func _interaction_now() -> Array:
 		"spot":
 			match th["id"]:
 				"bed":
-					return ["interact", "Dormir" if _is_night() else "Dormir (à partir de 20 h)"]
+					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Dormir (à partir de 20 h)"]
 				"shutters":
 					return ["interact", "Ouvrir les volets"] if not camp.shutters_open else ["", ""]
 				"laptop":
