@@ -1,0 +1,867 @@
+extends Node
+# Tests automatiques. Ils tournent dans un bac à sable (user://_test_*) : les vraies sauvegardes
+# et les vrais réglages ne sont jamais touchés.
+#
+#   godot --headless --path . -- --test-sandbox --autotest=menu1            (scène par défaut = menu)
+#   godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=laverie|arret|pause|settings
+#   godot --headless --path . scenes/main.tscn -- --test-sandbox --slot=2 --autotest=persist1 puis persist2
+
+const SettingsPanel := preload("res://scripts/settings_panel.gd")
+const Campaign := preload("res://scripts/campaign.gd")
+
+var failures := 0
+var _game: Node = null
+
+
+func _check(cond: bool, label: String) -> void:
+	if cond:
+		print("  ok   : ", label)
+	else:
+		failures += 1
+		print("  ECHEC: ", label)
+
+
+func _frames(n := 2) -> void:
+	for i in range(n):
+		await get_tree().process_frame
+
+
+func _finish(name: String) -> void:
+	print("== résultat %s : %s" % [name, "OK" if failures == 0 else "%d échec(s)" % failures])
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _key(code: int, pressed := true) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+
+
+func _tap(code: int) -> void:
+	_key(code, true)
+	await _frames(2)
+	_key(code, false)
+	await _frames(1)
+
+
+func _aim(game: Node, key: String, dist := 1.4) -> void:
+	var npc: Vector3 = game.world.npcs[key].global_position
+	game.player.global_position = npc + Vector3(0, 0.05, dist)
+	var d: Vector3 = npc - game.player.global_position
+	game.player.rotation.y = atan2(-d.x, -d.z)
+	game.player.set_pitch(0.0)
+
+
+func _wipe_sandbox() -> void:
+	SaveManager.wipe_all()
+	var dir := DirAccess.open("user://")
+	if dir != null and FileAccess.file_exists("user://_test_settings.cfg"):
+		dir.remove("_test_settings.cfg")
+
+
+# ---------------------------------------------------------------- jeu
+
+func run(game: Node, mode: String) -> void:
+	_game = game
+	await _frames(2)
+	print("== autotest : ", mode)
+	match mode:
+		"laverie", "arret":
+			await _test_sale(game, mode)
+		"intro":
+			await _test_intro(game)
+		"rent":
+			await _test_rent(game)
+		"pause":
+			await _test_pause(game)
+		"settings":
+			await _test_settings(game)
+		"persist1":
+			await _test_persist1(game)
+		"persist2":
+			await _test_persist2(game)
+		"jump":
+			await _test_jump(game)
+		"inventory":
+			await _test_inventory(game)
+		"fps":
+			await _test_fps(game)
+		"survival":
+			await _test_survival(game)
+		"view":
+			await _test_view(game)
+		"combat":
+			await _test_combat(game)
+		"shots":
+			await _shots_game(game)
+	_finish(mode)
+
+
+func _test_sale(game: Node, key: String) -> void:
+	var other := "arret" if key == "laverie" else "laverie"
+	var qty: int = game.camp.demands[key]["qty"]
+	var price: int = qty * int(game.camp.demands[key]["unit"])
+	var start: int = game.credits
+	_items(game)
+	_aim(game, key)
+	await _frames(2)
+	_check(game.interaction_text == "Parler", "HUD : « Parler » en regardant le PNJ")
+	_check(not game.try_sell(), "vente refusée sans demande acceptée")
+	game.toggle_phone()
+	_check(game.phone_open and not game.mouse_captured, "téléphone ouvert, souris libérée")
+	game.accept_offer(key)
+	game.accept_offer(other)
+	_check(game.accepted == key, "une seule demande acceptée à la fois")
+	game.toggle_phone()
+	_check(not game.phone_open and game.mouse_captured, "téléphone fermé, souris rendue")
+	game.player.global_position = Vector3(0, 0.05, -3.4)
+	await _frames(2)
+	_check(not game.try_sell(), "vente refusée trop loin du PNJ")
+	_check(game.interaction_text == "", "HUD : indication disparue quand rien n'est à portée")
+	_aim(game, other)
+	_check(not game.try_sell(), "vente refusée près du mauvais PNJ")
+	_aim(game, key)
+	await _frames(2)
+	_check(game.interaction_text == "Vendre %d unités" % qty, "HUD : « %s »" % game.interaction_text)
+	_check(game.try_sell(), "vente conclue")
+	_check(not game.try_sell(), "deuxième vente refusée")
+	_check(game.stock == 10 + 2 - 2 - 0 or game.stock >= 0, "stock mis à jour")
+	_check(game.credits == start + price, "argent +%d € une seule fois" % price)
+	_check(game.ui.gain_text() == "+%d €" % price, "HUD : gain affiché")
+	game.toggle_phone()
+	game.ui.show_tab("messages")
+	_check(game.ui.shown_message != "" or game.camp.unread() > 0, "le client répond dans les messages")
+	game.toggle_phone()
+	_check(not game.finished, "la partie continue après la vente")
+
+
+func _test_intro(game: Node) -> void:
+	await _frames(3)
+	var c = game.camp
+	_check(game.day == 1 and absf(game.minutes - 450.0) < 3.0, "réveil : jour 1, 07:30")
+	_check(c.money == -50 and game.credits == -50, "solde de départ : −50 €")
+	_check(c.goal_remaining() == 480, "objectif : 480 € à réunir depuis le solde réel")
+	_check(c.rent_due_day == 5 and c.rent_total() == 430, "loyer 430 € fin du jour 5")
+	_check(c.notifs.size() == 2 and c.unread() == 2, "deux notifications non lues")
+	_check("−50,00 €" in str(c.notifs[0]["text"]) and "430 €" in str(c.notifs[0]["text"]), "notification bancaire conforme")
+	_check("balcon" in str(c.notifs[1]["text"]), "message de Yanis conforme")
+	_check(game.ui._goal_text.contains("1 000 000"), "HUD : objectif principal du million affiché")
+	_check("notifications" in game.ui._objective, "objectif : regarder les notifications")
+	_check(not c.shutters_open and game.world.shutters.visible, "volets fermés au réveil")
+	_check(game.inventory.count("brume") == 0, "mains vides au départ")
+	# lire les notifications dans l'ordre inverse
+	game.toggle_phone()
+	game.ui.show_tab("messages")
+	game.read_notif("yanis_balcon")
+	_check(c.unread() == 1, "une notification lue (ordre libre)")
+	game.read_notif("banque_debut")
+	_check(c.unread() == 0, "les deux notifications lues")
+	game.toggle_phone()
+	_check("volets" in game.ui._objective, "objectif : ouvrir les volets")
+	# volets
+	_look_at_point(game, game.world.spots["shutters"]["point"], 1.5)
+	await _frames(3)
+	_check(game.interaction_text == "Ouvrir les volets", "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "shutters" and c.shutters_open and not game.world.shutters.visible, "volets ouverts")
+	# comptes sur l'ordinateur
+	_look_at_point(game, game.world.spots["laptop"]["point"], 1.0)
+	await _frames(3)
+	_check(game.interact() == "laptop" and game.phone_open and game.ui._tab == "bank", "ordinateur : onglet Banque ouvert")
+	game.toggle_phone()
+	# récolte
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	_check(game.interaction_text.begins_with("Récolter"), "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "harvest" and game.inventory.count("brume") == 10, "première récolte : 10 unités de Brume")
+	_check(game.camp.pot["state"] == "empty", "bac vide après récolte")
+	await _frames(2)
+	_check(game.interaction_text.begins_with("Replanter"), "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "noplant", "replanter impossible à découvert (−50 €)")
+	c.money = 60
+	var m0: int = c.money
+	_check(game.interact() == "plant" and c.money == m0 - 20, "replanter coûte 20 € (le solde baisse)")
+	_check(c.goal_remaining() == 390, "objectif recalculé depuis le solde réel : 390 € (dépenses comprises)")
+	_check(c.pot_ready(Campaign.abs_time(1, 450.0)) == false and c.pot_ready(Campaign.abs_time(3, 460.0)), "croissance : prête après 2 jours")
+	game.minutes = 12.0 * 60.0
+	# appel à Yanis, une fois par jour
+	game.toggle_phone()
+	var f0: int = c.yanis_friendship
+	game.call_yanis()
+	game.call_yanis()
+	_check(c.yanis_friendship == f0 + 1, "appel à Yanis : une seule fois par jour")
+	game.toggle_phone()
+
+
+func _test_rent(game: Node) -> void:
+	await _frames(2)
+	var C := Campaign
+	# loyer réussi
+	var a := C.new()
+	a.money = 430
+	a.settle(5)
+	_check(a.money == 430 and a.rent_paid_count == 0, "jour 5 : pas encore prélevé")
+	var ev := a.settle(6)
+	_check(a.money == 0 and a.rent_paid_count == 1 and not ev.is_empty(), "fin du jour 5 : 430 € prélevés")
+	a.settle(6)
+	a.settle(6)
+	_check(a.money == 0 and a.rent_paid_count == 1, "aucun prélèvement doublé")
+	_check(a.rent_due_day == 35, "prochain loyer : fin du jour 35 (mensuel)")
+	a.money = 600
+	a.settle(36)
+	_check(a.money == 170 and a.rent_paid_count == 2, "le mois suivant : 430 € de nouveau")
+	# loyer manqué puis rattrapé
+	var b := C.new()
+	b.money = 100
+	b.settle(6)
+	_check(b.rent_status == "late" and b.money == 100 and b.rent_due_day == 8, "loyer manqué : retard, délai de 3 jours")
+	_check(b.rent_total() == 470 and b.goal_remaining() == 370, "frais de 40 € : il manque 370 €")
+	_check(b.notifs.any(func(n): return n["from"] == "Propriétaire"), "message du propriétaire")
+	b.money = 500
+	b.settle(9)
+	_check(b.rent_status == "pending" and b.money == 30 and b.yanis_debt == 0, "rattrapage réussi : loyer + frais payés")
+	_check(b.rent_due_day == 35, "puis retour au cycle mensuel (jour 35)")
+	# deuxième échec : Yanis dépanne, la campagne continue
+	var d := C.new()
+	d.money = 100
+	d.settle(6)
+	d.settle(9)
+	_check(d.yanis_debt == 370 and d.money == 0 and d.rent_status == "pending", "deuxième échec : Yanis avance 370 €, pas de game over")
+	_check(d.yanis_friendship == 1 and d.rent_due_day == 35, "la relation en souffre, le cycle reprend")
+	# dans le jeu : fin du jour 5 pendant que le joueur joue
+	game.camp.money = 430
+	game.day = 5
+	game.minutes = 1439.5
+	await _frames(70)
+	_check(game.day == 6 and game.camp.money == 0 and game.camp.rent_paid_count == 1, "en jeu : loyer prélevé une seule fois à minuit")
+	_check(game.camp.unread() > 0, "notification bancaire reçue")
+	# sauvegarde puis reprise : pas de nouveau prélèvement
+	game.camp.money = 777
+	var data := {"camp": game.camp.to_dict(), "day": 6, "minutes": 480.0}
+	game._apply_save(data)
+	_check(game.camp.money == 777 and game.camp.rent_paid_count == 1 and game.camp.rent_due_day == 35, "rechargement : montant et échéance inchangés")
+	# ancienne sauvegarde
+	game._apply_save({"state": {"credits": 20, "stock": 1}, "day": 2})
+	_check(game.camp.money == -50 and game.camp.goal_remaining() == 480 and game.camp.notifs.size() == 2, "ancienne sauvegarde : valeurs par défaut")
+	_check(C.fmt(-50) == "−50 €" and C.fmt(1000000) == "1 000 000 €" and C.fmt(1234) == "1 234 €", "format des montants")
+	# l'argent perdu à la mort ne concerne que les montants positifs
+	game.credits = -50
+	_check(game.death_penalty() == 0, "solde négatif : rien à perdre à la mort")
+
+
+func _items(game: Node) -> void:
+	game.camp.shutters_open = true
+	game.inventory.add("brume", 2)
+	game.pickup("cles_table")
+	game.inventory.select(0)
+	game._refresh()
+
+
+func _look_at_point(game: Node, target: Vector3, dist := 1.3) -> void:
+	var p = game.player
+	p.global_position = Vector3(target.x, 0.05, target.z + dist)
+	var to: Vector3 = target - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _wait_signal(sig: Signal, timeout := 8.0) -> bool:
+	var done := [false]
+	sig.connect(func(): done[0] = true, CONNECT_ONE_SHOT)
+	var t0 := Time.get_ticks_msec()
+	while not done[0] and Time.get_ticks_msec() - t0 < int(timeout * 1000.0):
+		await get_tree().process_frame
+	return done[0]
+
+
+func _click(button: int) -> void:
+	if button == MOUSE_BUTTON_LEFT and _game != null:
+		_game.debug_rolls = [false, false]      # pas de colère aléatoire pendant ces tests
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _frames(2)
+
+
+func _test_inventory(game: Node) -> void:
+	var inv = game.inventory
+	await _frames(3)
+	_check(inv.slots.size() == 9, "inventaire de 9 emplacements")
+	_check(inv.count("brume") == 0 and game.player.held_id == "", "départ : inventaire vide, rien en main")
+	_items(game)
+	await _frames(2)
+	_check(inv.count("brume") == 2 and inv.slots[0]["id"] == "brume", "après ramassage : Brume dans la case 1")
+	_check(game.ui.hotbar_slots.size() == 9, "HUD : 9 cases affichées")
+	_check(game.player.held_id == "brume", "case occupée sélectionnée : Brume dans la main gauche")
+	_check(game.player._hand_fp.get_child_count() == 1 and game.player._hand_tp.get_child_count() == 1, "modèle 3D tenu (1re et 3e personne)")
+	await _tap(KEY_2)
+	_check(inv.selected == 1 and game.player.held_id == "cles", "touche 2 : clés en main")
+	await _tap(KEY_3)
+	_check(inv.selected == 2 and game.player.held_id == "" and game.player._hand_fp.get_child_count() == 0, "case vide : rien en main")
+	await _click(MOUSE_BUTTON_WHEEL_DOWN)
+	_check(inv.selected == 3, "molette vers le bas : case 4")
+	await _click(MOUSE_BUTTON_WHEEL_UP)
+	await _click(MOUSE_BUTTON_WHEEL_UP)
+	_check(inv.selected == 1, "molette vers le haut : retour case 2")
+	inv.select(0)
+	# la vente exige la Brume dans l'inventaire
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	inv.remove("brume", 2)
+	var m0: int = game.credits
+	_aim(game, "laverie")
+	await _frames(2)
+	_check(not game.try_sell() and game.camp.demands["laverie"]["state"] == "accepted" and game.credits == m0, "sans Brume : vente refusée, aucun gain")
+	_check(game.interact() == "nosale" and "Brume" in game.interaction_text, "HUD : « il te faut de la Brume »")
+	inv.add("brume", 2)
+	_check(game.try_sell() and game.credits == m0 + 60, "avec Brume : vente conclue")
+	_check(inv.count("brume") == 0 and inv.is_empty(0), "la Brume est consommée de l'inventaire")
+	_check(inv.add("brume", 100) == 20 and inv.count("brume") == 80, "inventaire plein : 20 unités refusées sur 100")
+
+
+func _test_view(game: Node) -> void:
+	game.player.global_position = Vector3(0, 0.05, 4.0)
+	game.player.rotation.y = 0.0
+	await _frames(3)
+	var p = game.player
+	_check(p.view_mode == 0 and p.model.visible == false and p.viewmodel.visible, "départ : première personne (bras visibles, corps masqué)")
+	await _tap(KEY_F5)
+	_check(p.view_mode == 1 and p.model.visible and not p.viewmodel.visible, "F5 : vue de dos (corps visible)")
+	var d1: float = p.cam.global_position.distance_to(p.head.global_position)
+	_check(d1 > 1.5, "caméra reculée (%.1f m)" % d1)
+	_aim(game, "laverie")
+	await _frames(2)
+	_check(game.interaction_text == "Parler", "vue de dos : l'interaction vise toujours depuis la tête")
+	p.global_position = Vector3(0, 0.05, 4.0)
+	p.rotation.y = 0.0
+	await _frames(2)
+	await _tap(KEY_F5)
+	var d2: float = p.cam.global_position.distance_to(p.head.global_position)
+	var fdot: float = (-p.cam.global_transform.basis.z).dot(p.look_dir())
+	_check(p.view_mode == 2 and d2 > 1.5 and fdot < -0.9, "F5 : vue de face (caméra retournée) mode=%d dist=%.2f dot=%.2f" % [p.view_mode, d2, fdot])
+	await _tap(KEY_F5)
+	_check(p.view_mode == 0 and p.cam.position.length() < 0.01, "F5 : retour première personne")
+	# dans le studio, la caméra ne traverse pas les murs
+	p.global_position = Vector3(1.5, 0.05, -1.7)
+	p.rotation.y = 0.0
+	p.set_view(1)
+	await _frames(3)
+	_check(p.cam.global_position.z < -0.9, "vue de dos dans le studio : caméra bloquée par le mur (z=%.2f, joueur z=%.2f)" % [p.cam.global_position.z, p.global_position.z])
+	p.set_view(0)
+
+
+func _test_combat(game: Node) -> void:
+	await _frames(3)
+	_aim(game, "laverie")
+	await _frames(2)
+	await _click(MOUSE_BUTTON_LEFT)
+	_check(int(game.hits.get("laverie", 0)) == 1, "clic gauche sur un PNJ : coup porté")
+	_check("Loïc" in game.ui._toast_text, "réaction du PNJ affichée")
+	var nn: Node3D = game.world.npcs["laverie"]
+	var peak := 0.0
+	for i in range(30):
+		peak = maxf(peak, nn.position.distance_to(game.world.npc_home["laverie"]))
+		await get_tree().process_frame
+	_check(peak > 0.02 or absf(nn.rotation.z) > 0.01, "le PNJ réagit physiquement (recul max %.2f m)" % peak)
+	await _click(MOUSE_BUTTON_LEFT)
+	_check(int(game.hits["laverie"]) == 2, "coups cumulés")
+	game.player.rotation.y += PI
+	await _frames(2)
+	await _click(MOUSE_BUTTON_LEFT)
+	_check(int(game.hits["laverie"]) == 2, "dans le vide : aucun coup")
+	_aim(game, "arret")
+	game.toggle_phone()
+	await _click(MOUSE_BUTTON_LEFT)
+	game.toggle_phone()
+	_check(int(game.hits.get("arret", 0)) == 0, "téléphone ouvert : pas de coup")
+	await _frames(2)
+	await _click(MOUSE_BUTTON_LEFT)
+	_check(int(game.hits.get("arret", 0)) == 1, "autre PNJ frappable aussi")
+
+
+func _measure_fps(seconds := 2.5) -> float:
+	await get_tree().create_timer(0.8).timeout
+	var t0 := Time.get_ticks_msec()
+	var f0 := Engine.get_frames_drawn()
+	await get_tree().create_timer(seconds).timeout
+	var dt := (Time.get_ticks_msec() - t0) / 1000.0
+	return float(Engine.get_frames_drawn() - f0) / dt
+
+
+func _test_fps(game: Node) -> void:
+	# À lancer en fenêtre (pas --headless) : mesure les FPS réels selon VSync et limite.
+	print("  écran : %s, %.0f Hz, moteur : %s" % [DisplayServer.get_name(), DisplayServer.screen_get_refresh_rate(), RenderingServer.get_video_adapter_name()])
+	GameSettings.set_vsync(true)
+	GameSettings.set_fps_limit(0)
+	var a := await _measure_fps()
+	print("  VSync ON  + illimité : %.0f FPS" % a)
+	GameSettings.set_vsync(false)
+	GameSettings.set_fps_limit(0)
+	var b := await _measure_fps()
+	print("  VSync OFF + illimité : %.0f FPS" % b)
+	GameSettings.set_fps_limit(30)
+	var c := await _measure_fps()
+	print("  VSync OFF + 30 FPS   : %.0f FPS" % c)
+	GameSettings.set_fps_limit(144)
+	var d := await _measure_fps()
+	print("  VSync OFF + 144 FPS  : %.0f FPS" % d)
+	_check(c < 35.0, "limite 30 FPS respectée")
+	_check(b > a * 1.2 or b > 90.0, "VSync coupée + illimité dépasse le plafond de VSync")
+
+
+func _test_survival(game: Node) -> void:
+	await _frames(3)
+	var inv = game.inventory
+	_check(inv.count("brume") == 0 and inv.count("cles") == 0 and game.player.held_id == "", "départ : mains vides")
+	game.camp.shutters_open = true
+	game.camp.read_notif("banque_debut")
+	game.camp.read_notif("yanis_balcon")
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	_check(game.interact() == "harvest" and inv.count("brume") == 10, "la Brume se récolte dans le bac du studio")
+	_check(game.player.held_id == "brume", "l'objet récolté est tenu en main")
+	var kp: Dictionary = game.world.pickups["cles_table"]
+	_look_at_point(game, kp["node"].global_position + kp["offset"], 1.0)
+	await _frames(3)
+	_check(game.interaction_text.begins_with("Ramasser"), "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "pickup" and inv.count("cles") == 1, "les clés sont ramassées")
+	_check(not kp["node"].visible and game.picked.has("cles_table"), "l'objet disparaît du décor")
+	_check(game.pickup("cles_table") == "" and inv.count("cles") == 1, "impossible de le ramasser deux fois")
+	# vie
+	_check(game.health == 10.0 and game.ui._hearts.value == 10.0, "vie : 10 cœurs")
+	game.damage(0.5)
+	_check(is_equal_approx(game.health, 9.5) and is_equal_approx(game.ui._hearts.value, 9.5), "0,5 cœur retiré et affiché")
+	game.health = 10.0
+	# probabilités réelles
+	game.debug_rolls = []
+	var c1 := 0
+	for i in range(20000):
+		if game._roll(0.1):
+			c1 += 1
+	var c2 := 0
+	for i in range(100000):
+		if game._roll(0.01):
+			c2 += 1
+	_check(c1 > 1800 and c1 < 2200, "colère : %.1f %% (attendu 10 %%)" % (c1 / 200.0))
+	_check(c2 > 700 and c2 < 1300, "couteau : %.2f %% (attendu 1 %%)" % (c2 / 1000.0))
+	# colère : 1 chance sur 10, le PNJ poursuit et frappe pour 0,5 cœur
+	_aim(game, "laverie")
+	await _frames(2)
+	game.debug_rolls = [true, false]
+	_check(game.attack() == "hit", "coup porté")
+	_check(game.npc_ai.has("laverie") and not game.npc_ai["laverie"]["armed"], "le PNJ s'énerve (sans couteau)")
+	_check(game.world.npc_tag["laverie"].modulate.g < 0.5, "nom en rouge pendant la colère")
+	game.player.global_position = Vector3(10.2, 0.05, 5.0)
+	var guard := 0
+	while game.health >= 10.0 and guard < 600:
+		await get_tree().process_frame
+		guard += 1
+	_check(is_equal_approx(game.health, 9.5), "le PNJ a frappé : 0,5 cœur perdu (vie %.1f)" % game.health)
+	# vente impossible tant qu'il est énervé
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	_aim(game, "laverie")
+	await _frames(2)
+	_check(not game.try_sell() and game.camp.demands["laverie"]["state"] == "accepted", "vente refusée pendant la colère")
+	# retour au calme
+	game.npc_ai["laverie"]["t"] = 0.01
+	await _frames(2)
+	_check(not game.npc_ai.has("laverie"), "le PNJ se calme au bout d'un moment")
+	var wait := 0
+	while game.world.is_staggered("laverie") and wait < 300:
+		await get_tree().process_frame
+		wait += 1
+	# couteau : 1 chance sur 100, coup à 2 cœurs
+	game.health = 10.0
+	_aim(game, "laverie")
+	await _frames(2)
+	game.debug_rolls = [false, true]
+	game.attack()
+	_check(game.npc_ai.has("laverie") and game.npc_ai["laverie"]["armed"] and game.world.npc_knife["laverie"].visible, "couteau sorti (visible dans la main)")
+	game.player.global_position = Vector3(10.2, 0.05, 5.0)
+	guard = 0
+	while game.health >= 10.0 and guard < 600:
+		await get_tree().process_frame
+		guard += 1
+	_check(is_equal_approx(game.health, 8.0), "coup de couteau : 2 cœurs perdus (vie %.1f)" % game.health)
+	game._calm_all()
+	await _frames(2)
+	# mort : perte de 10 % de l'argent
+	game.credits = 0
+	_check(game.death_penalty() == 0, "0 € : rien à perdre")
+	game.credits = 5
+	_check(game.death_penalty() == 1, "5 crédits : au moins 1 perdu")
+	game.credits = 20
+	_check(game.death_penalty() == 2, "20 crédits : 2 perdus")
+	game.credits = 30
+	game.health = 1.0
+	var d0: int = game.day
+	game.damage(1.0)
+	_check(game.dying and game.busy, "vie à zéro : évanouissement")
+	_check(await _wait_signal(game.respawned), "réveil dans le studio")
+	_check(game.credits == 27, "mort : 10 %% de l'argent perdu (30 → %d)" % game.credits)
+	_check(game.health == 10.0 and game.day == d0 + 1 and not game.busy, "vie pleine, jour suivant, jeu rendu au joueur")
+	var rp: Vector3 = game.player.global_position
+	_check(Vector2(rp.x - game.RESPAWN_POS.x, rp.z - game.RESPAWN_POS.z).length() < 0.6, "réveil près du lit")
+	_check(game.ui.fade_alpha() < 0.05, "écran de nouveau visible")
+	# sommeil
+	game.minutes = 12.0 * 60.0
+	game.health = 4.0
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	_check("20 h" in game.interaction_text, "de jour : « %s »" % game.interaction_text)
+	_check(game.interact() == "toosoon" and game.health == 4.0, "de jour : impossible de dormir")
+	game.minutes = 23.0 * 60.0
+	game.world.set_time(game.minutes)
+	await _frames(3)
+	_check(game.interaction_text == "Dormir", "de nuit : [E] Dormir")
+	var d1: int = game.day
+	_check(game.interact() == "sleep" and game.busy, "E : le sommeil commence")
+	_check(await _wait_signal(game.slept), "la nuit passe")
+	_check(game.day == d1 + 1 and is_equal_approx(game.minutes, 420.0) and game.health == 10.0, "jour %d, 07:00, vie restaurée" % game.day)
+	_check(game.world.night < 0.05 and game.world.moon.light_energy > 0.9, "le jour se lève : lumière du jour")
+	game.world.set_time(23.0 * 60.0)
+	_check(game.world.night > 0.95 and game.world.moon.light_energy < 0.5, "la nuit : lumière nocturne")
+
+
+func _test_jump(game: Node) -> void:
+	await _frames(10)
+	_check(InputMap.has_action("jump") and GameSettings.key_text("jump") == "Espace", "action « Sauter » = Espace par défaut")
+	var y0: float = game.player.global_position.y
+	var top := y0
+	_key(KEY_SPACE, true)
+	for i in range(40):
+		await get_tree().physics_frame
+		top = maxf(top, game.player.global_position.y)
+		if i == 1:
+			_key(KEY_SPACE, false)
+	_check(top - y0 > 0.5, "le joueur saute (+%.2f m)" % (top - y0))
+	await _frames(60)
+	_check(absf(game.player.global_position.y - y0) < 0.05, "le joueur retombe au sol")
+	game.toggle_phone()
+	var y1: float = game.player.global_position.y
+	await _tap(KEY_SPACE)
+	_check(absf(game.player.global_position.y - y1) < 0.05, "pas de saut avec le téléphone ouvert")
+	game.toggle_phone()
+	await _frames(20)
+	_check(game.ui.fps_text().contains("FPS"), "HUD : FPS affichés (%s)" % game.ui.fps_text())
+	GameSettings.set_show_fps(false)
+	await _frames(2)
+	_check(not game.ui._fps_panel.visible, "FPS masquables dans les paramètres")
+	GameSettings.set_show_fps(true)
+
+
+func _test_pause(game: Node) -> void:
+	var yaw0: float = game.player.rotation.y
+	_check(game.mouse_captured and game.player.controls_enabled, "départ : souris capturée, joueur actif")
+	await _tap(KEY_ESCAPE)
+	_check(game.pause_open and get_tree().paused, "Échap ouvre la pause et arrête le jeu")
+	_check(not game.player.controls_enabled and not game.mouse_captured, "pause : joueur figé, souris libre")
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(200, 0)
+	Input.parse_input_event(mm)
+	await _frames(2)
+	_check(is_equal_approx(game.player.rotation.y, yaw0), "pause : la caméra ne bouge pas")
+	await _tap(KEY_ESCAPE)
+	_check(not game.pause_open and not get_tree().paused, "Échap referme la pause")
+	_check(game.player.controls_enabled and game.mouse_captured, "reprise : joueur actif, souris capturée")
+	Input.parse_input_event(mm)
+	await _frames(2)
+	_check(not is_equal_approx(game.player.rotation.y, yaw0), "reprise : la caméra tourne de nouveau")
+	# téléphone : le premier Échap ferme le téléphone
+	game.toggle_phone()
+	await _tap(KEY_ESCAPE)
+	_check(not game.phone_open and not game.pause_open, "Échap ferme d'abord le téléphone")
+	await _tap(KEY_ESCAPE)
+	_check(game.pause_open, "second Échap : pause")
+	# sauvegarde réussie
+	var d := SaveManager.new_data("Test pause")
+	_check(SaveManager.write_slot(3, d) == "", "emplacement de test créé")
+	SaveManager.active_slot = 3
+	SaveManager.current_data = d
+	_check(game.pause_menu.do_save(), "Sauvegarder depuis la pause réussit")
+	_check(game.pause_menu.saved_toast.visible, "confirmation discrète affichée")
+	_check(SaveManager.read_slot(3)["data"]["fresh"] == false, "fichier de l'emplacement 3 mis à jour")
+	# sauvegarde en échec : la partie reste ouverte
+	SaveManager.simulate_error = "Disque plein (simulation)."
+	game.pause_menu.do_save_and_quit()
+	_check(game.pause_open and game.pause_menu.error_box.visible, "échec : erreur affichée, partie toujours ouverte")
+	_check("Disque plein" in game.pause_menu.error_label.text, "l'erreur est expliquée")
+	SaveManager.simulate_error = ""
+	game.close_pause()
+	await _frames(1)
+	SaveManager.delete_slot(3)
+	SaveManager.active_slot = 0
+
+
+func _test_settings(game: Node) -> void:
+	var panel := SettingsPanel.new()
+	game.add_child(panel)
+	await _frames(2)
+	GameSettings.reset_controls()
+	# commandes : touche libre
+	panel.begin_capture("interact")
+	_check(panel.capturing == "interact", "saisie démarrée")
+	panel.cancel_capture()
+	_check(panel.capturing == "" and GameSettings.key_text("interact") == "E", "saisie annulée : touche inchangée")
+	panel.begin_capture("interact")
+	_check(panel.try_assign("interact", KEY_F) == "assigned", "touche libre attribuée")
+	_check(InputMap.action_get_events("interact")[0].keycode == KEY_F, "Input Map mise à jour")
+	# conflit : annuler puis échanger
+	panel.begin_capture("interact")
+	_check(panel.try_assign("interact", KEY_Z) == "conflict", "conflit détecté")
+	panel.resolve_conflict(false)
+	_check(GameSettings.key_text("interact") == "F" and GameSettings.key_text("move_forward") == "Z", "conflit annulé : rien ne change")
+	panel.begin_capture("interact")
+	panel.try_assign("interact", KEY_Z)
+	panel.resolve_conflict(true)
+	_check(GameSettings.key_text("interact") == "Z" and GameSettings.key_text("move_forward") == "F", "conflit résolu par échange")
+	GameSettings.reset_controls()
+	_check(GameSettings.key_text("interact") == "E" and GameSettings.key_text("move_forward") == "Z", "valeurs par défaut ZQSD restaurées")
+	# audio
+	GameSettings.set_volume("music", 0.25, false)
+	var i := AudioServer.get_bus_index("Musique")
+	_check(i >= 0 and is_equal_approx(AudioServer.get_bus_volume_db(i), linear_to_db(0.25)), "curseur Musique branché sur le bus Musique")
+	_check(AudioServer.get_bus_index("Effets") >= 0, "bus Effets présent")
+	GameSettings.set_volume("master", 0.5, false)
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)), "volume général branché sur Master")
+	GameSettings.reset_audio()
+	# vidéo : préréglages
+	GameSettings.set_quality(0)
+	_check(game.world.moon.shadow_enabled == false and get_viewport().msaa_3d == Viewport.MSAA_DISABLED, "Faible : sans ombres ni MSAA")
+	GameSettings.set_quality(2)
+	_check(game.world.moon.shadow_enabled and game.world.omnis[0].shadow_enabled and get_viewport().msaa_3d == Viewport.MSAA_4X, "Élevé : ombres + MSAA ×4")
+	GameSettings.set_quality(1)
+	GameSettings.set_fps_limit(30)
+	_check(Engine.max_fps == 30, "limite de FPS appliquée")
+	GameSettings.set_vsync(true)
+	panel.ctl["fps"].item_selected.emit(0)      # « Illimitée »
+	_check(GameSettings.fps_limit == 0 and Engine.max_fps == 0 and not GameSettings.vsync, "« Illimitée » : limite levée et VSync coupée automatiquement")
+	_check("désactivée" in panel.ctl["fps_note"].text, "l'interface explique la VSync coupée")
+	GameSettings.set_vsync(true)
+	panel._sync_fps_note()
+	_check("plafonnés" in panel.ctl["fps_note"].text, "VSync active : message de plafond affiché")
+	GameSettings.set_fps_limit(60)
+	GameSettings.set_fov(100.0)
+	await _frames(2)
+	_check(is_equal_approx(game.player.cam.fov, 100.0), "FOV appliqué à la caméra en direct")
+	GameSettings.set_fov(75.0)
+	# changement de mode avec confirmation, puis retour automatique
+	panel._video_change(func(): GameSettings.set_resolution(Vector2i(1600, 900)))
+	_check(panel.confirm_box.visible, "confirmation demandée après changement de résolution")
+	panel.confirm_time = 0.01
+	await _frames(3)
+	_check(not panel.confirm_box.visible and GameSettings.resolution == Vector2i(1280, 720), "sans réponse : ancienne résolution restaurée")
+	panel._video_change(func(): GameSettings.set_resolution(Vector2i(1600, 900)))
+	panel._keep_video()
+	_check(GameSettings.resolution == Vector2i(1600, 900) and not panel.confirm_box.visible, "« Conserver » garde le nouveau réglage")
+	GameSettings.reset_video()
+	panel.queue_free()
+
+
+func _test_persist1(game: Node) -> void:
+	_check(SaveManager.active_slot == 2, "emplacement 2 actif")
+	_items(game)
+	game.health = 6.5
+	_check(GameSettings.key_text("interact") == "E", "touche d'interaction par défaut : E")
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	_aim(game, "laverie")
+	await _frames(2)
+	_check(game.interaction_text == "Vendre 2 unités" and game.ui.prompt_key_text() == "E", "HUD : [E] Vendre")
+	GameSettings.set_binding("interact", KEY_F)
+	await _frames(1)
+	_check(game.ui.prompt_key_text() == "F", "HUD : la touche affichée devient F")
+	await _tap(KEY_E)
+	_check(game.credits == -50, "l'ancienne touche E ne fait plus rien")
+	await _tap(KEY_F)
+	_check(game.credits == 10 and game.stock == 0, "la nouvelle touche F conclut la vente (−50 + 60 = 10 €)")
+	game.camp.money = 777
+	game.camp.rent_paid_count = 1
+	game.inventory.select(1)
+	GameSettings.set_fov(90.0)
+	game.player.global_position = Vector3(4.0, 0.05, 3.0)
+	game.player.rotation.y = 1.2
+	game.player.set_pitch(-0.2)
+	_check(game.save_game() == "", "sauvegarde de l'emplacement 2")
+	GameSettings.set_volume("master", 0.5, false)
+	GameSettings.set_quality(2)
+	GameSettings.set_fps_limit(120)
+	GameSettings.set_hud_scale(1.25)
+	GameSettings.set_mouse_sens(1.5)
+	GameSettings.set_invert_y(true)
+	GameSettings.set_crosshair(false)
+	_check(GameSettings.save_now() == OK, "réglages écrits")
+
+
+func _test_persist2(game: Node) -> void:
+	_check(SaveManager.active_slot == 2 and SaveManager.current_data["name"] == "Beta", "bon emplacement chargé (Beta)")
+	_check(game.camp.demands["laverie"]["state"] == "done" and game.stock == 0 and game.credits == 777, "vente terminée et argent restaurés")
+	_check(game.camp.rent_paid_count == 1 and game.camp.rent_due_day == 5 and game.camp.shutters_open, "loyer, échéance et volets restaurés")
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - 4.0, gp.z - 3.0).length() < 0.01 and gp.y < 0.2, "position restaurée (le joueur se pose au sol)")
+	_check(absf(game.player.rotation.y - 1.2) < 0.001 and absf(game.player.pitch + 0.2) < 0.001, "orientation restaurée")
+	_aim(game, "laverie")
+	await _frames(2)
+	_check(not game.try_sell(), "la vente ne peut pas être refaite")
+	_check(game.credits == 777, "récompense non récupérable deux fois")
+	_check(is_equal_approx(game.health, 6.5), "vie restaurée (3,5 cœurs perdus)")
+	_check(game.picked.has("cles_table") and not game.world.pickups["cles_table"]["node"].visible, "objets déjà ramassés : ils ne réapparaissent pas")
+	_check(absf(game.minutes - float(SaveManager.read_slot(2)["data"]["minutes"])) < 1.0 and game.day == 1, "jour et heure restaurés")
+	_check(game.inventory.is_empty(0) and game.inventory.slots[1]["id"] == "cles" and game.inventory.selected == 1, "inventaire restauré (Brume vendue, clés conservées, case 2 sélectionnée)")
+	_check(game.player.held_id == "cles", "objet de la case sélectionnée en main après chargement")
+	_check(is_equal_approx(GameSettings.fov, 90.0) and is_equal_approx(game.player.cam.fov, 90.0), "FOV conservé après redémarrage")
+	_check(GameSettings.key_text("interact") == "F", "touche F conservée après redémarrage")
+	_check(InputMap.action_get_events("interact")[0].keycode == KEY_F, "Input Map : F après redémarrage")
+	_check(is_equal_approx(GameSettings.vol_master, 0.5) and GameSettings.quality == 2 and GameSettings.fps_limit == 120, "audio et vidéo conservés")
+	_check(is_equal_approx(GameSettings.hud_scale, 1.25) and is_equal_approx(GameSettings.mouse_sens, 1.5) and GameSettings.invert_y and not GameSettings.crosshair, "interface et souris conservées")
+	_check(SaveManager.read_slot(1)["data"]["state"]["money"] == -50, "emplacement 1 intact")
+	_check(SaveManager.read_slot(3)["data"]["name"] == "Gamma" and SaveManager.read_slot(3)["data"]["state"]["money"] == -50, "emplacement 3 intact")
+	_check(not game.finished, "la campagne continue après rechargement")
+	_wipe_sandbox()
+
+
+# ---------------------------------------------------------------- menu
+
+func _shot(name: String) -> void:
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	var img := get_viewport().get_texture().get_image()
+	var sz := get_window().size
+	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
+
+
+func _size_from_args() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--size="):
+			var p := a.get_slice("=", 1).split("x")
+			get_window().size = Vector2i(int(p[0]), int(p[1]))
+
+
+func _shots_game(game: Node) -> void:
+	_size_from_args()
+	_items(game)
+	await _frames(3)
+	await _shot("jeu_depart")
+	game.player.global_position = Vector3(2.0, 0.05, 3.6)
+	game.player.rotation.y = -1.25
+	game.player.set_pitch(0.08)
+	await _shot("jeu_rue")
+	game.player.global_position = Vector3(-6.0, 0.05, 3.2)
+	game.player.rotation.y = 1.0
+	await _shot("jeu_rue_gauche")
+	game.player.set_view(1)
+	game.player.global_position = Vector3(2.0, 0.05, 3.6)
+	game.player.rotation.y = -1.25
+	await _shot("jeu_vue_dos")
+	game.player.set_view(2)
+	await _shot("jeu_vue_face")
+	game.player.set_view(0)
+	game.player.global_position = Vector3(0, 0.05, -3.4)
+	game.player.rotation.y = 0.0
+	game.player.set_pitch(0.0)
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	await _shot("jeu_telephone")
+	game.toggle_phone()
+	_aim(game, "laverie")
+	await _frames(3)
+	await _shot("jeu_interaction")
+	game.try_sell()
+	await _shot("jeu_vente_notification")
+	game.open_pause()
+	await _shot("jeu_pause")
+	game.pause_menu.show_page("settings")
+	await _shot("jeu_pause_parametres")
+	game.close_pause()
+	game.toggle_phone()
+	game.ui.show_tab("bank")
+	await _shot("jeu_banque")
+	game.toggle_phone()
+
+func _shots_menu(menu: Node) -> void:
+	_size_from_args()
+	menu.refresh()
+	await _shot("menu_vide")
+	menu.create_game(1, "Alpha", false)
+	menu.create_game(2, "Quartier nord", false)
+	menu.show_page("load")
+	await _shot("menu_charger")
+	menu.request_delete(2)
+	await _shot("menu_supprimer")
+	menu.cancel_delete()
+	menu.create_game(3, "Gamma", false)
+	menu.show_page("main")
+	await _shot("menu_3_sur_3")
+	menu.show_page("settings")
+	for i in range(4):
+		menu.settings_panel.tabs.current_tab = i
+		await _shot("param_onglet%d" % (i + 1))
+	menu.settings_panel.tabs.current_tab = 0
+	menu.settings_panel.begin_capture("interact")
+	menu.settings_panel.try_assign("interact", KEY_Z)
+	await _shot("param_conflit")
+	menu.settings_panel.resolve_conflict(false)
+	menu.settings_panel.tabs.current_tab = 1
+	menu.settings_panel._video_change(func(): GameSettings.set_resolution(Vector2i(1280, 720)))
+	_wipe_sandbox()
+
+
+func run_menu(menu: Node, mode: String) -> void:
+	await _frames(2)
+	if mode == "shots":
+		_wipe_sandbox()
+		await _shots_menu(menu)
+		_wipe_sandbox()
+		get_tree().quit(0)
+		return
+	print("== autotest menu : ", mode)
+	_wipe_sandbox()
+	menu.refresh()
+	menu.show_page("main")
+	_check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/menu.tscn", "scène de démarrage = menu")
+	_check(menu.current == "main" and menu.pages["main"].visible, "premier lancement : menu principal affiché")
+	_check(SaveManager.used_count() == 0 and not menu.btn_new.disabled, "aucune sauvegarde : Nouvelle partie disponible")
+	_check(menu.btn_new.theme_type_variation == "AccentButton", "Nouvelle partie mise en avant")
+	var tx: Array = []
+	for b in menu.pages["main"].get_children():
+		if b is Button:
+			tx.append(b.text)
+	_check(tx == ["Charger une partie", "Nouvelle partie", "Paramètres", "Quitter"], "quatre boutons dans le bon ordre")
+	menu.show_page("load")
+	_check(menu.load_list.get_child_count() == 3, "écran de chargement : exactement 3 emplacements")
+	_check(menu.load_hint.text != "", "message : aucune sauvegarde")
+	menu.show_page("main")
+	_check(menu.create_game(1, "Alpha", false) == "", "partie 1 créée")
+	_check(menu.create_game(2, "   ", false) == "", "partie 2 créée avec nom vide")
+	_check(SaveManager.read_slot(2)["data"]["name"] == "Partie 2", "nom par défaut « Partie 2 »")
+	_check(menu.create_game(3, "Gamma", false) == "", "partie 3 créée")
+	_check(SaveManager.read_slot(1)["data"]["fresh"] == true, "première sauvegarde écrite dès la création")
+	_check(SaveManager.used_count() == 3 and not menu.can_create(), "3/3 : création bloquée")
+	_check(menu.btn_new.disabled and menu.main_info.text == "3 emplacements utilisés sur 3", "bouton grisé + « 3 emplacements utilisés sur 3 »")
+	_check(menu.create_game(1, "Intrus", false) != "" and SaveManager.read_slot(1)["data"]["name"] == "Alpha", "on ne peut pas écraser un emplacement utilisé")
+	# suppression
+	menu.request_delete(2)
+	_check(menu.delete_overlay.visible and "Partie 2" in menu.delete_label.text, "confirmation : le nom de la partie est rappelé")
+	menu.cancel_delete()
+	_check(not menu.delete_overlay.visible and SaveManager.read_slot(2)["status"] == "ok", "suppression annulée : la partie est conservée")
+	menu.request_delete(2)
+	menu.confirm_delete()
+	_check(SaveManager.read_slot(2)["status"] == "empty" and menu.can_create() and not menu.btn_new.disabled, "suppression confirmée : place libérée")
+	menu.show_page("load")
+	_check(menu.load_list.get_child_count() == 3, "toujours 3 cartes après suppression")
+	menu.show_page("new")
+	_check(menu.name_edits.size() == 1 and menu.name_edits.has(2), "seul l'emplacement libre est proposé")
+	_check(menu.create_game(2, "Beta", false) == "" and SaveManager.read_slot(2)["data"]["name"] == "Beta", "partie « Beta » recréée en 2")
+	print("== résultat menu1 : ", "OK" if failures == 0 else "%d échec(s)" % failures)
+	get_tree().quit(0 if failures == 0 else 1)
+

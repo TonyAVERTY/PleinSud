@@ -1,0 +1,784 @@
+﻿extends Node3D
+const Inventory := preload("res://scripts/inventory.gd")
+# Décor de Kerdalu (quartier breton fictif) : granite, ardoise, pluie fine, lampadaires au sodium.
+# Studio au centre, arrêt de bus à gauche, laverie Ker Écume en face à droite.
+
+const SLATE := Color(0.20, 0.22, 0.27)
+const GRANITE := Color(0.50, 0.52, 0.56)
+const SODIUM := Color(1.0, 0.75, 0.35)
+const SHUTTERS := [Color(0.17, 0.32, 0.46), Color(0.22, 0.42, 0.34), Color(0.5, 0.18, 0.18), Color(0.35, 0.37, 0.4)]
+const WINDOW_TINTS := [Color(1.0, 0.74, 0.38), Color(0.96, 0.84, 0.58), Color(1.0, 0.62, 0.32), Color(0.7, 0.84, 1.0)]
+
+var spawn := Vector3(-1.3, 0.05, -5.2)
+var npcs := {}      # clé d'offre -> Node3D
+var markers := {}   # clé d'offre -> Node3D (losange au-dessus du PNJ)
+var npc_home := {}  # position d'origine de chaque PNJ
+var rng := RandomNumberGenerator.new()
+var moon: DirectionalLight3D
+var env: Environment
+var omnis: Array = []
+var rain: GPUParticles3D
+var _shader: Shader
+var _hit_tweens := {}
+var _hit_base := {}
+var pickups := {}            # id -> {"node", "item", "qty", "name", "offset"}
+var bed_point := Vector3(-2.4, 0.6, -5.6)
+var spots := {}              # id -> {"point", "dot"} : endroits où l'on peut interagir
+var shutters: Node3D
+var plant_node: Node3D
+var npc_knife := {}
+var npc_tag := {}
+var night := 1.0
+var _sky_mat: ProceduralSkyMaterial
+var _stars: Array = []
+
+
+static func load_tex(path: String) -> Texture2D:
+	# Charge une image déposée dans assets/ sans passer par l'import de l'éditeur.
+	if not FileAccess.file_exists(path):
+		return null
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if img == null or img.is_empty():
+		return null
+	return ImageTexture.create_from_image(img)
+
+
+# ---------- helpers ----------
+
+func _mat(color: Color, glow := 0.0, alpha := 1.0, rough := 0.85) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	if alpha < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color.a = alpha
+	if glow > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = glow
+	return m
+
+
+func surf(kind: int, color: Color, tile := 1.0, rough := 0.9, dirt := 0.35) -> ShaderMaterial:
+	if _shader == null:
+		_shader = load("res://shaders/surface.gdshader")
+	var m := ShaderMaterial.new()
+	m.shader = _shader
+	m.set_shader_parameter("kind", kind)
+	m.set_shader_parameter("base_color", color)
+	m.set_shader_parameter("tile", tile)
+	m.set_shader_parameter("rough", rough)
+	m.set_shader_parameter("dirt", dirt)
+	return m
+
+
+func _add_solid(mi: MeshInstance3D, shape: Shape3D, offset := Vector3.ZERO) -> void:
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.position = offset
+	body.add_child(cs)
+	mi.add_child(body)
+
+
+func box(parent: Node, pos: Vector3, size: Vector3, color: Color, solid := true, glow := 0.0, alpha := 1.0, mat: Material = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat if mat != null else _mat(color, glow, alpha)
+	mi.position = pos
+	parent.add_child(mi)
+	if solid:
+		var bs := BoxShape3D.new()
+		bs.size = size
+		_add_solid(mi, bs)
+	return mi
+
+
+func cyl(parent: Node, pos: Vector3, radius: float, height: float, color: Color, glow := 0.0, rot := Vector3.ZERO, alpha := 1.0, rough := 0.85) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = height
+	mi.mesh = cm
+	mi.material_override = _mat(color, glow, alpha, rough)
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+func capsule(parent: Node, pos: Vector3, radius: float, height: float, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = radius
+	cm.height = height
+	mi.mesh = cm
+	mi.material_override = _mat(color)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func ball(parent: Node, pos: Vector3, radius: float, color: Color, glow := 0.0, alpha := 1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	mi.mesh = sm
+	mi.material_override = _mat(color, glow, alpha)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func text3d(parent: Node, text: String, pos: Vector3, px: float, color: Color, face_back := false, outline := 12) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 64
+	l.pixel_size = px
+	l.modulate = color
+	l.outline_size = outline
+	l.outline_modulate = Color(0, 0, 0, 0.85)
+	l.position = pos
+	if face_back:
+		l.rotation.y = PI
+	parent.add_child(l)
+	return l
+
+
+func omni(pos: Vector3, color: Color, energy: float, rng_m: float) -> void:
+	var o := OmniLight3D.new()
+	o.position = pos
+	o.light_color = color
+	o.light_energy = energy
+	o.omni_range = rng_m
+	o.set_meta("base", energy)
+	add_child(o)
+	omnis.append(o)
+
+
+func _pick(arr: Array) -> Color:
+	return arr[rng.randi() % arr.size()]
+
+
+# ---------- construction ----------
+
+func build() -> void:
+	rng.seed = 35
+	_environment()
+	_ground()
+	_buildings()
+	_studio()
+	_street_props()
+	_laverie()
+	_bus_stop()
+	_rain()
+	npcs["laverie"] = _make_npc("laverie", Vector3(10.2, 0.0, 7.5))
+	npcs["arret"] = _make_npc("arret", Vector3(-11.6, 0.0, 1.2))
+	for k in npcs:
+		npc_home[k] = npcs[k].position
+	GameSettings.video_changed.connect(apply_quality)
+	apply_quality()
+
+
+func apply_quality() -> void:
+	# Réglages graphiques réels : ombres, brume, lueur, pluie.
+	var q: Dictionary = GameSettings.quality_params()
+	moon.shadow_enabled = q["dir_shadows"]
+	for o in omnis:
+		o.shadow_enabled = q["omni_shadows"]
+	env.fog_enabled = q["fog"]
+	env.glow_enabled = q["glow"]
+	rain.amount = maxi(1, int(q["rain"]))
+	rain.emitting = int(q["rain"]) > 0
+
+
+func is_staggered(key: String) -> bool:
+	if not _hit_tweens.has(key) or _hit_tweens[key] == null:
+		return false
+	var tw: Tween = _hit_tweens[key]
+	return tw.is_valid() and tw.is_running()
+
+
+func _nudge(key: String, offset: Vector3, roll: float, t_out: float, t_back: float) -> void:
+	# Déplace un PNJ d'un cran puis le ramène à sa position de départ (recul, élan).
+	var n: Node3D = npcs[key]
+	var base: Vector3 = n.position
+	if is_staggered(key):
+		(_hit_tweens[key] as Tween).kill()
+		base = _hit_base[key]
+	_hit_base[key] = base
+	n.position = base
+	n.rotation.z = 0.0
+	var tw := create_tween()
+	tw.tween_property(n, "position", base + offset, t_out)
+	tw.parallel().tween_property(n, "rotation:z", roll, t_out)
+	tw.tween_property(n, "position", base, t_back).set_trans(Tween.TRANS_BACK)
+	tw.parallel().tween_property(n, "rotation:z", 0.0, t_back)
+	_hit_tweens[key] = tw
+
+
+func hit_npc(key: String, from: Vector3) -> void:
+	# Réaction visuelle quand le joueur frappe un PNJ : recul + secousse.
+	if not npcs.has(key):
+		return
+	var away: Vector3 = npcs[key].global_position - from
+	away.y = 0.0
+	_nudge(key, away.normalized() * 0.3, 0.3, 0.08, 0.35)
+
+
+func npc_lunge(key: String, toward: Vector3) -> void:
+	# Le PNJ en colère se fend vers le joueur quand il frappe.
+	var fwd: Vector3 = toward - npcs[key].global_position
+	fwd.y = 0.0
+	_nudge(key, fwd.normalized() * 0.22, -0.18, 0.08, 0.2)
+
+
+func set_angry(key: String, angry: bool, armed: bool) -> void:
+	(npc_tag[key] as Label3D).modulate = Color(1.0, 0.35, 0.3) if angry else Color(1, 1, 1)
+	(npc_knife[key] as Node3D).visible = angry and armed
+
+
+func calm_npc(key: String) -> void:
+	# Le PNJ se calme et retourne à sa place.
+	set_angry(key, false, false)
+	var n: Node3D = npcs[key]
+	if is_staggered(key):
+		(_hit_tweens[key] as Tween).kill()
+	n.rotation.z = 0.0
+	var tw := create_tween()
+	tw.tween_property(n, "position", npc_home[key], 1.2)
+	_hit_tweens[key] = tw
+	_hit_base[key] = npc_home[key]
+
+
+func set_shutters(open: bool) -> void:
+	shutters.visible = not open
+
+
+func set_plant(visible_plant: bool) -> void:
+	plant_node.visible = visible_plant
+
+
+func set_picked(ids: Array) -> void:
+	for id in pickups:
+		(pickups[id]["node"] as Node3D).visible = not ids.has(id)
+
+
+static func night_factor(minutes: float) -> float:
+	var h := fposmod(minutes, 1440.0) / 60.0
+	if h >= 20.0 or h < 5.5:
+		return 1.0
+	if h < 7.0:
+		return 1.0 - (h - 5.5) / 1.5
+	if h < 18.0:
+		return 0.0
+	return (h - 18.0) / 2.0
+
+
+func set_time(minutes: float) -> void:
+	# Lumière du jour ou de la nuit selon l'heure (20 h à 5 h 30 : nuit complète).
+	night = night_factor(minutes)
+	var n := night
+	_sky_mat.sky_top_color = Color(0.32, 0.52, 0.85).lerp(Color(0.012, 0.02, 0.06), n)
+	_sky_mat.sky_horizon_color = Color(0.7, 0.8, 0.9).lerp(Color(0.09, 0.13, 0.23), n)
+	_sky_mat.ground_horizon_color = _sky_mat.sky_horizon_color
+	_sky_mat.ground_bottom_color = Color(0.3, 0.33, 0.38).lerp(Color(0.02, 0.03, 0.06), n)
+	env.ambient_light_color = Color(0.72, 0.77, 0.88).lerp(Color(0.36, 0.43, 0.62), n)
+	env.ambient_light_energy = lerpf(0.9, 0.55, n)
+	env.fog_light_color = Color(0.62, 0.7, 0.8).lerp(Color(0.12, 0.16, 0.26), n)
+	moon.light_color = Color(1.0, 0.95, 0.85).lerp(Color(0.5, 0.6, 0.95), n)
+	moon.light_energy = lerpf(1.0, 0.42, n)
+	for o in omnis:
+		o.light_energy = float(o.get_meta("base")) * lerpf(0.3, 1.0, n)
+	for st in _stars:
+		st.visible = n > 0.5
+
+
+func _environment() -> void:
+	env = Environment.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.012, 0.02, 0.06)
+	sky_mat.sky_horizon_color = Color(0.09, 0.13, 0.23)
+	sky_mat.ground_horizon_color = Color(0.09, 0.13, 0.23)
+	sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.06)
+	sky_mat.sky_curve = 0.22
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	_sky_mat = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.36, 0.43, 0.62)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.12, 0.16, 0.26)
+	env.fog_density = 0.011
+	env.glow_enabled = true
+	env.glow_intensity = 0.5
+	env.glow_hdr_threshold = 0.95
+	env.glow_bloom = 0.05
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	moon = DirectionalLight3D.new()
+	moon.light_color = Color(0.5, 0.6, 0.95)
+	moon.light_energy = 0.42
+	moon.rotation_degrees = Vector3(-55, 35, 0)
+	moon.directional_shadow_max_distance = 60.0
+	add_child(moon)
+	# lune et étoiles (hors brume)
+	var lune := ball(self, Vector3(-40, 70, -50), 4.0, Color(0.9, 0.94, 1.0), 1.6)
+	(lune.material_override as StandardMaterial3D).disable_fog = true
+	_stars.append(lune)
+	for i in range(70):
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.25, 1.0), rng.randf_range(-1, 1)).normalized() * 160.0
+		var st := ball(self, d, rng.randf_range(0.2, 0.45), Color(0.9, 0.93, 1.0), 1.4)
+		(st.material_override as StandardMaterial3D).disable_fog = true
+		_stars.append(st)
+
+
+func _rain() -> void:
+	rain = GPUParticles3D.new()
+	rain.lifetime = 1.0
+	rain.amount = 1200
+	rain.visibility_aabb = AABB(Vector3(-30, -14, -6), Vector3(60, 16, 18))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(26, 0.2, 5.0)
+	pm.direction = Vector3(0, -1, 0)
+	pm.spread = 1.5
+	pm.initial_velocity_min = 13.0
+	pm.initial_velocity_max = 16.0
+	pm.gravity = Vector3(0, -6, 0)
+	rain.process_material = pm
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.008, 0.5, 0.008)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.7, 0.8, 1.0, 0.4)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.disable_fog = true
+	bm.material = m
+	rain.draw_pass_1 = bm
+	rain.position = Vector3(0, 12, 4.0)
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rain)
+
+
+func _ground() -> void:
+	box(self, Vector3(0, -0.2, 4), Vector3(120, 0.4, 80), Color.WHITE, true, 0.0, 1.0, surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0))
+	var pav := surf(3, Color(0.42, 0.42, 0.45), 1.0, 0.9, 0.0)
+	box(self, Vector3(0, 0.02, 0.75), Vector3(52, 0.04, 3.5), Color.WHITE, false, 0.0, 1.0, pav)
+	box(self, Vector3(0, 0.02, 7.75), Vector3(52, 0.04, 2.5), Color.WHITE, false, 0.0, 1.0, pav)
+	var curb := surf(0, Color(0.6, 0.6, 0.63), 1.0, 0.9, 0.0)
+	box(self, Vector3(0, 0.03, 2.5), Vector3(52, 0.06, 0.14), Color.WHITE, false, 0.0, 1.0, curb)
+	box(self, Vector3(0, 0.03, 6.5), Vector3(52, 0.06, 0.14), Color.WHITE, false, 0.0, 1.0, curb)
+	var x := -21.0
+	while x < 21.0:
+		box(self, Vector3(x, 0.012, 4.5), Vector3(1.6, 0.02, 0.15), Color(0.8, 0.8, 0.75), false, 0.0, 1.0)
+		x += 3.0
+	# flaques qui reflètent les lampadaires
+	for i in range(9):
+		var pr := rng.randf_range(0.5, 1.4)
+		var pz := rng.randf_range(3.0, 6.2)
+		var px := -18.0 + i * 4.6 + rng.randf_range(-1.0, 1.0)
+		var pud := cyl(self, Vector3(px, 0.014, pz), pr, 0.004, Color(0.03, 0.05, 0.09), 0.0, Vector3.ZERO, 1.0, 0.04)
+		pud.scale = Vector3(1.6, 1.0, 1.0)
+
+
+func _window(x: float, y: float, face_z: float, normal: float, lit: bool, shutters: bool) -> void:
+	var z := face_z + normal * 0.04
+	var frame := Color(0.86, 0.84, 0.78)
+	box(self, Vector3(x, y, z), Vector3(1.3, 1.6, 0.08), frame, false)
+	var glass_col := _pick(WINDOW_TINTS) if lit else Color(0.05, 0.08, 0.14)
+	var glass := box(self, Vector3(x, y, z + normal * 0.03), Vector3(1.04, 1.34, 0.04), glass_col, false, 0.75 if lit else 0.0, 1.0)
+	if not lit:
+		glass.material_override = _mat(glass_col, 0.0, 1.0, 0.1)
+	box(self, Vector3(x, y, z + normal * 0.06), Vector3(0.06, 1.34, 0.04), frame, false)
+	box(self, Vector3(x, y + 0.1, z + normal * 0.06), Vector3(1.04, 0.06, 0.04), frame, false)
+	box(self, Vector3(x, y - 0.86, z + normal * 0.08), Vector3(1.6, 0.1, 0.26), Color(0.55, 0.55, 0.58), false)
+	if shutters:
+		var sc := _pick(SHUTTERS)
+		box(self, Vector3(x - 0.95, y, z + normal * 0.04), Vector3(0.52, 1.6, 0.06), sc, false)
+		box(self, Vector3(x + 0.95, y, z + normal * 0.04), Vector3(0.52, 1.6, 0.06), sc, false)
+
+
+func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color: Color, face_z: float, normal: float, door_slot := 2) -> void:
+	box(self, Vector3(cx, h * 0.5, cz), Vector3(w, h, d), Color.WHITE, true, 0.0, 1.0, surf(kind, color, 0.9, 0.95, 0.4))
+	# soubassement et corniche
+	box(self, Vector3(cx, 0.35, face_z + normal * 0.06), Vector3(w + 0.1, 0.7, 0.14), Color(0.3, 0.31, 0.34), false)
+	box(self, Vector3(cx, 3.35, face_z + normal * 0.1), Vector3(w + 0.1, 0.16, 0.24), Color(0.62, 0.62, 0.64), false)
+	box(self, Vector3(cx, h - 0.1, face_z + normal * 0.12), Vector3(w + 0.1, 0.22, 0.28), Color(0.62, 0.62, 0.64), false)
+	# toit d'ardoise à deux pentes + cheminées
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(d + 0.8, 2.4, w + 0.4)
+	roof.mesh = pm
+	roof.material_override = surf(4, Color(0.2, 0.23, 0.29), 1.0, 0.45, 0.0)
+	roof.position = Vector3(cx, h + 1.2, cz)
+	roof.rotation.y = PI / 2.0
+	add_child(roof)
+	for i in range(2):
+		var chx := cx + rng.randf_range(-w * 0.35, w * 0.35)
+		box(self, Vector3(chx, h + 1.8, cz + rng.randf_range(-0.8, 0.8)), Vector3(0.7, 1.8, 0.7), Color.WHITE, false, 0.0, 1.0, surf(0, Color(0.45, 0.28, 0.24), 1.0, 0.95, 0.0))
+	# fenêtres et porte
+	var slot := 0
+	var x := cx - w * 0.5 + 1.6
+	while x < cx + w * 0.5 - 1.0:
+		if slot == door_slot:
+			_door(x, face_z, normal)
+		else:
+			_window(x, 1.8, face_z, normal, rng.randf() < 0.45, rng.randf() < 0.5)
+		_window(x, 4.9, face_z, normal, rng.randf() < 0.5, rng.randf() < 0.5)
+		x += 3.0
+		slot += 1
+
+
+func _door(x: float, face_z: float, normal: float) -> void:
+	var z := face_z + normal * 0.05
+	var col := _pick(SHUTTERS)
+	box(self, Vector3(x, 1.15, z), Vector3(1.5, 2.3, 0.1), Color(0.8, 0.78, 0.72), false)
+	box(self, Vector3(x, 1.1, z + normal * 0.05), Vector3(1.2, 2.2, 0.08), col, false)
+	box(self, Vector3(x, 1.95, z + normal * 0.1), Vector3(0.8, 0.3, 0.03), Color(1.0, 0.85, 0.5), false, 0.9)
+	box(self, Vector3(x + 0.4, 1.1, z + normal * 0.11), Vector3(0.07, 0.07, 0.07), Color(0.85, 0.7, 0.3), false)
+	box(self, Vector3(x, 0.06, z + normal * 0.3), Vector3(1.7, 0.12, 0.5), Color(0.5, 0.5, 0.53), false)
+	box(self, Vector3(x, 2.55, z + normal * 0.2), Vector3(0.5, 0.12, 0.3), Color(0.22, 0.22, 0.25), false)
+	omni(Vector3(x, 2.5, face_z + normal * 0.7), Color(1.0, 0.85, 0.55), 0.35, 3.0)
+
+
+func _buildings() -> void:
+	_block(-12.6, -5.0, 18.8, 8.0, 7.5, 0, GRANITE, -1.0, 1.0, 1)
+	_block(12.6, -5.0, 18.8, 8.0, 7.5, 1, Color(0.78, 0.7, 0.55), -1.0, 1.0, 3)
+	_block(-8.25, 13.0, 27.5, 8.0, 7.5, 0, Color(0.46, 0.49, 0.55), 9.0, -1.0, 4)
+	_block(19.5, 13.0, 5.0, 8.0, 7.5, 1, Color(0.7, 0.74, 0.7), 9.0, -1.0, 0)
+	# bouts de rue fermés
+	var end := surf(0, GRANITE, 0.9, 0.95, 0.4)
+	box(self, Vector3(-24, 4, 4), Vector3(4, 8, 10), Color.WHITE, true, 0.0, 1.0, end)
+	box(self, Vector3(24, 4, 4), Vector3(4, 8, 10), Color.WHITE, true, 0.0, 1.0, end)
+
+
+func _studio() -> void:
+	var plaster := surf(1, Color(0.84, 0.78, 0.68), 1.0, 0.95, 0.25)
+	var h := 3.2
+	var floor_m := surf(5, Color(0.52, 0.36, 0.22), 1.0, 0.5, 0.0)
+	box(self, Vector3(0, 0.02, -4.05), Vector3(6.0, 0.04, 5.7), Color.WHITE, false, 0.0, 1.0, floor_m)
+	box(self, Vector3(-3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(0, 1.6, -7.0), Vector3(6.4, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(-1.9, 1.6, -1.1), Vector3(2.6, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(1.9, 1.6, -1.1), Vector3(2.6, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(0, 2.75, -1.1), Vector3(1.2, 0.9, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(0, 3.3, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))
+	box(self, Vector3(0, 5.45, -4.05), Vector3(6.4, 4.1, 6.1), Color.WHITE, true, 0.0, 1.0, surf(0, Color(0.52, 0.54, 0.58), 0.9, 0.95, 0.4))
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(6.8, 2.4, 6.6)
+	roof.mesh = pm
+	roof.material_override = surf(4, Color(0.2, 0.23, 0.29), 1.0, 0.45, 0.0)
+	roof.position = Vector3(0, 8.7, -4.05)
+	roof.rotation.y = PI / 2.0
+	add_child(roof)
+	for sx in [-1.6, 1.6]:
+		_window(sx, 4.9, -1.0, 1.0, true, true)
+	# façade : encadrement de porte, plaque, fenêtres du rez-de-chaussée
+	var wood := Color(0.3, 0.2, 0.12)
+	box(self, Vector3(-0.66, 1.2, -0.95), Vector3(0.14, 2.4, 0.25), wood, false)
+	box(self, Vector3(0.66, 1.2, -0.95), Vector3(0.14, 2.4, 0.25), wood, false)
+	box(self, Vector3(0, 2.4, -0.95), Vector3(1.46, 0.14, 0.25), wood, false)
+	text3d(self, "STUDIO 12", Vector3(0, 2.78, -0.93), 0.004, Color(1.0, 0.9, 0.7))
+	box(self, Vector3(0, 0.03, -0.55), Vector3(1.4, 0.04, 0.8), Color(0.35, 0.2, 0.2), false)   # paillasson
+	for sx in [-1.9, 1.9]:
+		_window(sx, 1.7, -1.0, 1.0, true, true)
+		box(self, Vector3(sx, 1.7, -1.23), Vector3(1.2, 1.0, 0.05), Color(0.15, 0.25, 0.5), false, 0.6)
+	box(self, Vector3(4.6, 3.6, -0.97), Vector3(2.0, 0.45, 0.05), Color(0.1, 0.25, 0.55), false, 0.3)
+	text3d(self, "RUE DES GOÉLANDS", Vector3(4.6, 3.6, -0.93), 0.0035, Color(1, 1, 1), false, 4)
+	# intérieur : plinthes, fenêtre de nuit avec rideaux
+	var base := Color(0.92, 0.9, 0.86)
+	box(self, Vector3(0, 0.07, -6.87), Vector3(5.9, 0.14, 0.04), base, false)
+	box(self, Vector3(-2.97, 0.07, -4.05), Vector3(0.04, 0.14, 5.7), base, false)
+	box(self, Vector3(2.97, 0.07, -4.05), Vector3(0.04, 0.14, 5.7), base, false)
+	box(self, Vector3(0, 1.7, -6.9), Vector3(1.7, 1.3, 0.04), Color(0.92, 0.9, 0.86), false)
+	box(self, Vector3(0, 1.7, -6.87), Vector3(1.5, 1.1, 0.03), Color(0.12, 0.2, 0.42), false, 0.9)
+	box(self, Vector3(-1.0, 1.65, -6.82), Vector3(0.45, 1.5, 0.06), Color(0.6, 0.25, 0.25), false)
+	box(self, Vector3(1.0, 1.65, -6.82), Vector3(0.45, 1.5, 0.06), Color(0.6, 0.25, 0.25), false)
+	box(self, Vector3(0, 2.5, -6.8), Vector3(2.5, 0.05, 0.05), Color(0.3, 0.25, 0.2), false)
+	# mobilier
+	var oak := Color(0.45, 0.32, 0.2)
+	box(self, Vector3(-2.4, 0.2, -5.6), Vector3(1.0, 0.4, 2.0), oak)
+	box(self, Vector3(-2.4, 0.5, -5.6), Vector3(0.95, 0.2, 1.9), Color(0.3, 0.38, 0.5), false)
+	box(self, Vector3(-2.4, 0.65, -6.4), Vector3(0.6, 0.12, 0.35), Color(0.92, 0.92, 0.9), false)
+	box(self, Vector3(-2.4, 0.62, -5.0), Vector3(0.9, 0.06, 0.9), Color(0.7, 0.3, 0.25), false)       # plaid
+	box(self, Vector3(0.8, 0.75, -6.4), Vector3(1.4, 0.06, 0.7), oak)
+	for lx in [0.2, 1.4]:
+		for lz in [-6.65, -6.15]:
+			box(self, Vector3(lx, 0.36, lz), Vector3(0.06, 0.72, 0.06), oak, false)
+	# volets de la fenêtre du fond (fermés au réveil)
+	shutters = Node3D.new()
+	add_child(shutters)
+	box(shutters, Vector3(0, 1.7, -6.78), Vector3(1.6, 1.2, 0.06), Color(0.33, 0.3, 0.27), false)
+	for i in range(6):
+		box(shutters, Vector3(0, 1.2 + i * 0.2, -6.74), Vector3(1.55, 0.03, 0.04), Color(0.2, 0.18, 0.16), false)
+	spots["shutters"] = {"point": Vector3(0, 1.7, -6.6), "dot": 0.9}
+	spots["bed"] = {"point": bed_point, "dot": 0.9}
+	# ordinateur portable sur la table (comptes)
+	box(self, Vector3(0.45, 0.8, -6.45), Vector3(0.36, 0.03, 0.26), Color(0.15, 0.16, 0.18), false)
+	box(self, Vector3(0.45, 0.93, -6.58), Vector3(0.36, 0.24, 0.02), Color(0.2, 0.55, 0.75), false, 0.8)
+	spots["laptop"] = {"point": Vector3(0.45, 0.9, -6.5), "dot": 0.93}
+	# bac de culture
+	var pot_n := Node3D.new()
+	pot_n.position = Vector3(2.35, 0, -6.4)
+	add_child(pot_n)
+	cyl(pot_n, Vector3(0, 0.25, 0), 0.32, 0.5, Color(0.5, 0.3, 0.2))
+	cyl(pot_n, Vector3(0, 0.5, 0), 0.3, 0.04, Color(0.18, 0.12, 0.08), 0.0, Vector3.ZERO, 1.0, 0.95)
+	plant_node = Node3D.new()
+	pot_n.add_child(plant_node)
+	for i in range(5):
+		var ang := TAU * float(i) / 5.0
+		ball(plant_node, Vector3(cos(ang) * 0.12, 0.8 + (i % 2) * 0.12, sin(ang) * 0.12), 0.17, Color(0.2, 0.55, 0.3), 0.25)
+	ball(plant_node, Vector3(0, 1.05, 0), 0.2, Color(0.3, 0.75, 0.4), 0.5)
+	spots["pot"] = {"point": Vector3(2.35, 0.8, -6.4), "dot": 0.9}
+	var keys := Inventory.model("cles")
+	keys.position = Vector3(0.3, 0.82, -6.2)
+	keys.rotation.x = PI / 2.0
+	keys.scale = Vector3(1.8, 1.8, 1.8)
+	add_child(keys)
+	pickups["cles_table"] = {"node": keys, "item": "cles", "qty": 1, "name": "Clés du studio", "offset": Vector3(0, 0.0, 0)}
+	# lampe de bureau
+	cyl(self, Vector3(1.3, 0.8, -6.4), 0.1, 0.04, Color(0.2, 0.2, 0.22))
+	cyl(self, Vector3(1.3, 1.0, -6.4), 0.015, 0.4, Color(0.2, 0.2, 0.22))
+	cyl(self, Vector3(1.3, 1.22, -6.38), 0.1, 0.12, Color(1.0, 0.8, 0.45), 1.6)
+	omni(Vector3(1.3, 1.1, -6.2), Color(1.0, 0.8, 0.5), 0.5, 3.0)
+	# armoire, étagère, plante, tapis, affiche
+	box(self, Vector3(2.6, 1.0, -3.2), Vector3(0.6, 2.0, 1.2), Color(0.38, 0.32, 0.28))
+	box(self, Vector3(2.9, 1.5, -5.0), Vector3(0.2, 0.05, 1.2), oak, false)
+	var bk := [Color(0.7, 0.2, 0.2), Color(0.2, 0.4, 0.6), Color(0.85, 0.7, 0.25), Color(0.25, 0.5, 0.4), Color(0.6, 0.6, 0.65)]
+	for i in range(8):
+		box(self, Vector3(2.88, 1.62, -5.5 + i * 0.14), Vector3(0.14, 0.2 + rng.randf() * 0.08, 0.1), bk[i % bk.size()], false)
+	cyl(self, Vector3(-2.5, 0.2, -3.0), 0.2, 0.4, Color(0.55, 0.3, 0.2))
+	ball(self, Vector3(-2.5, 0.65, -3.0), 0.32, Color(0.2, 0.5, 0.25))
+	ball(self, Vector3(-2.35, 0.9, -2.95), 0.2, Color(0.25, 0.58, 0.3))
+	box(self, Vector3(0, 0.05, -4.2), Vector3(2.4, 0.02, 1.6), Color(0.55, 0.2, 0.2), false)
+	box(self, Vector3(0, 0.055, -4.2), Vector3(2.0, 0.02, 1.2), Color(0.8, 0.62, 0.3), false)
+	box(self, Vector3(-2.97, 1.8, -3.5), Vector3(0.05, 0.9, 0.6), Color(0.9, 0.5, 0.2), false)
+	# plafonnier
+	cyl(self, Vector3(0, 3.1, -4.0), 0.015, 0.4, Color(0.2, 0.2, 0.22))
+	ball(self, Vector3(0, 2.85, -4.0), 0.2, Color(1.0, 0.9, 0.7), 1.4, 0.9)
+	omni(Vector3(0, 2.6, -4.0), Color(1.0, 0.85, 0.6), 1.0, 7.0)
+
+
+func _lamp(x: float, z: float) -> void:
+	cyl(self, Vector3(x, 0.15, z), 0.14, 0.3, Color(0.1, 0.1, 0.12))
+	cyl(self, Vector3(x, 2.0, z), 0.05, 4.0, Color(0.1, 0.1, 0.12), 0.0, Vector3.ZERO, 1.0, 0.4)
+	box(self, Vector3(x, 4.05, z), Vector3(0.7, 0.07, 0.07), Color(0.1, 0.1, 0.12), false)
+	ball(self, Vector3(x + 0.25, 3.95, z), 0.18, SODIUM, 2.4)
+	ball(self, Vector3(x + 0.25, 3.95, z), 0.55, SODIUM, 0.3, 0.1)       # halo
+	omni(Vector3(x + 0.25, 3.8, z), SODIUM, 1.6, 9.0)
+	cyl(self, Vector3(x + 0.25, 0.045, z), 2.4, 0.004, SODIUM, 0.5, Vector3.ZERO, 0.1)   # flaque de lumière
+
+
+func _street_props() -> void:
+	_lamp(-17.0, 1.9)
+	_lamp(-6.0, 1.9)
+	_lamp(5.0, 7.6)
+	# voiture garée (le long du trottoir sud)
+	var car := Vector3(-5.0, 0.0, 5.7)
+	box(self, car + Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), Color(0.45, 0.12, 0.14))
+	var cab := box(self, car + Vector3(-0.2, 1.15, 0), Vector3(2.0, 0.6, 1.5), Color(0.38, 0.1, 0.12), false)
+	cab.material_override = _mat(Color(0.38, 0.1, 0.12), 0.0, 1.0, 0.3)
+	box(self, car + Vector3(-0.2, 1.15, 0), Vector3(1.9, 0.45, 1.52), Color(0.5, 0.72, 0.85), false, 0.1, 0.5)
+	for wx in [-1.2, 1.2]:
+		for wz in [-0.85, 0.85]:
+			cyl(self, car + Vector3(wx, 0.3, wz), 0.3, 0.2, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
+			cyl(self, car + Vector3(wx, 0.3, wz * 1.06), 0.16, 0.2, Color(0.6, 0.6, 0.64), 0.0, Vector3(PI / 2.0, 0, 0), 1.0, 0.3)
+	for hz in [-0.6, 0.6]:
+		box(self, car + Vector3(2.0, 0.65, hz), Vector3(0.05, 0.16, 0.3), Color(1.0, 0.95, 0.8), false, 1.2)
+		box(self, car + Vector3(-2.0, 0.65, hz), Vector3(0.05, 0.14, 0.3), Color(1.0, 0.15, 0.1), false, 1.0)
+	# poubelle, pots de fleurs, bornes
+	cyl(self, Vector3(2.4, 0.45, 0.4), 0.3, 0.9, Color(0.2, 0.4, 0.25))
+	cyl(self, Vector3(2.4, 0.92, 0.4), 0.32, 0.06, Color(0.15, 0.3, 0.2))
+	for bx in [-9.0, -2.5, 8.0, 15.0]:
+		cyl(self, Vector3(bx, 0.45, 2.3), 0.07, 0.9, Color(0.18, 0.18, 0.2), 0.0, Vector3.ZERO, 1.0, 0.4)
+		cyl(self, Vector3(bx, 0.7, 2.3), 0.075, 0.08, Color(1.0, 0.8, 0.2), 0.6)
+	for px in [-2.2, 2.2]:
+		cyl(self, Vector3(px, 0.3, -0.45), 0.25, 0.6, Color(0.55, 0.3, 0.2))
+		ball(self, Vector3(px, 0.75, -0.45), 0.3, Color(0.2, 0.5, 0.26))
+		ball(self, Vector3(px + 0.1, 0.95, -0.4), 0.17, Color(0.85, 0.35, 0.45))
+
+
+func _laverie() -> void:
+	var teal := Color(0.2, 0.52, 0.54)
+	box(self, Vector3(11.25, 3.25, 13.0), Vector3(11.5, 6.5, 8.0), Color.WHITE, true, 0.0, 1.0, surf(1, teal, 1.0, 0.8, 0.3))
+	box(self, Vector3(11.25, 0.35, 8.94), Vector3(11.6, 0.7, 0.14), Color(0.16, 0.2, 0.24), false)
+	box(self, Vector3(11.25, 6.5, 8.9), Vector3(11.6, 0.2, 0.3), Color(0.85, 0.88, 0.88), false)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(8.8, 1.8, 11.9)
+	roof.mesh = pm
+	roof.material_override = surf(4, Color(0.2, 0.23, 0.29), 1.0, 0.45, 0.0)
+	roof.position = Vector3(11.25, 7.4, 13.0)
+	roof.rotation.y = PI / 2.0
+	add_child(roof)
+	# grande vitrine éclairée, cadre blanc
+	var fr := Color(0.9, 0.92, 0.92)
+	box(self, Vector3(10.2, 1.4, 8.99), Vector3(7.0, 2.1, 0.06), fr, false)
+	box(self, Vector3(10.2, 1.4, 8.96), Vector3(6.6, 1.8, 0.06), Color(1.0, 0.92, 0.7), false, 1.2)
+	for i in range(5):
+		var mx := 7.8 + i * 1.25
+		box(self, Vector3(mx, 1.0, 8.92), Vector3(1.0, 1.3, 0.1), Color(0.92, 0.94, 0.96), false)
+		cyl(self, Vector3(mx, 1.15, 8.85), 0.38, 0.06, Color(0.3, 0.65, 0.85), 0.7, Vector3(PI / 2.0, 0, 0))
+		cyl(self, Vector3(mx, 1.15, 8.82), 0.26, 0.06, Color(0.9, 0.95, 1.0), 0.5, Vector3(PI / 2.0, 0, 0))
+		box(self, Vector3(mx, 1.6, 8.9), Vector3(0.8, 0.08, 0.04), Color(0.3, 0.3, 0.35), false)
+	for mx2 in [8.45, 9.7, 10.95, 12.2]:
+		box(self, Vector3(mx2, 1.4, 8.94), Vector3(0.05, 1.8, 0.05), fr, false)   # montants de vitrine
+	# porte vitrée
+	box(self, Vector3(15.0, 1.15, 8.99), Vector3(1.6, 2.4, 0.06), fr, false)
+	box(self, Vector3(15.0, 1.15, 8.95), Vector3(1.3, 2.2, 0.06), Color(0.95, 0.88, 0.65), false, 1.0)
+	box(self, Vector3(14.5, 1.15, 8.88), Vector3(0.06, 0.7, 0.06), Color(0.8, 0.8, 0.85), false)
+	# enseigne
+	box(self, Vector3(10.2, 3.55, 8.88), Vector3(7.2, 1.3, 0.25), Color(0.06, 0.1, 0.22), false, 0.35)
+	var sign_tex := load_tex("res://assets/textures/enseigne_ker_ecume.jpg")
+	if sign_tex != null:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(7.0, 1.145)
+		q.mesh = qm
+		var sm := StandardMaterial3D.new()
+		sm.albedo_texture = sign_tex
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		q.material_override = sm
+		q.position = Vector3(10.2, 3.55, 8.74)
+		q.rotation.y = PI
+		add_child(q)
+	else:
+		text3d(self, "KER ÉCUME", Vector3(10.2, 3.75, 8.72), 0.011, Color(1.0, 0.8, 0.3), true)
+		text3d(self, "LAVERIE  7J/7", Vector3(10.2, 3.2, 8.72), 0.0055, Color(0.6, 0.95, 0.95), true, 6)
+	omni(Vector3(10.2, 3.5, 8.0), Color(1.0, 0.85, 0.5), 0.6, 5.0)
+	# auvent rayé
+	for i in range(11):
+		var ax := 7.0 + i * 0.62
+		var c := Color(0.95, 0.95, 0.95) if i % 2 == 0 else teal.lightened(0.15)
+		var aw := box(self, Vector3(ax, 2.55, 8.45), Vector3(0.62, 0.05, 1.1), c, false)
+		aw.rotation.x = -0.3
+	# bulles de savon sur la façade
+	ball(self, Vector3(6.3, 3.4, 8.8), 0.35, Color(0.6, 0.9, 1.0), 0.4, 0.55)
+	ball(self, Vector3(6.0, 2.7, 8.8), 0.22, Color(0.6, 0.9, 1.0), 0.4, 0.55)
+	ball(self, Vector3(6.6, 2.4, 8.8), 0.16, Color(0.6, 0.9, 1.0), 0.4, 0.55)
+	# drapeau perpendiculaire (visible de loin)
+	box(self, Vector3(5.6, 3.0, 8.4), Vector3(0.15, 1.6, 0.9), Color(0.1, 0.4, 0.8), false, 0.9)
+	text3d(self, "LAVERIE", Vector3(5.6, 3.0, 8.4), 0.004, Color(1, 1, 1), false, 4).rotation.y = PI / 2.0
+	text3d(self, "LAVERIE", Vector3(5.6, 3.0, 8.4), 0.004, Color(1, 1, 1), false, 4).rotation.y = -PI / 2.0
+	# enseigne « OUVERT »
+	box(self, Vector3(14.4, 2.0, 8.9), Vector3(0.9, 0.34, 0.05), Color(1.0, 0.3, 0.2), false, 1.6)
+	text3d(self, "OUVERT", Vector3(14.4, 2.0, 8.86), 0.0028, Color(1, 0.95, 0.9), true, 2)
+	# banc, pots, lueur de la vitrine sur le trottoir
+	box(self, Vector3(12.8, 0.5, 8.0), Vector3(1.6, 0.1, 0.4), Color(0.4, 0.28, 0.15), false)
+	box(self, Vector3(12.2, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
+	box(self, Vector3(13.4, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
+	for px in [6.8, 15.9]:
+		cyl(self, Vector3(px, 0.3, 8.3), 0.25, 0.6, Color(0.5, 0.28, 0.2))
+		ball(self, Vector3(px, 0.75, 8.3), 0.3, Color(0.2, 0.52, 0.28))
+	box(self, Vector3(10.2, 0.045, 7.7), Vector3(6.6, 0.004, 2.0), Color(1.0, 0.88, 0.6), false, 0.5, 0.14)
+	omni(Vector3(10.2, 2.2, 7.6), Color(1.0, 0.92, 0.75), 1.2, 7.0)
+
+
+func _bus_stop() -> void:
+	var cx := -14.0
+	var z := 0.9
+	var dark := Color(0.15, 0.17, 0.2)
+	box(self, Vector3(cx, 2.45, z), Vector3(3.4, 0.1, 1.6), dark, false)
+	box(self, Vector3(cx, 2.52, z), Vector3(3.5, 0.05, 1.7), Color(0.3, 0.55, 0.5), false)
+	for sx in [-1.6, 1.6]:
+		for sz in [-0.7, 0.7]:
+			box(self, Vector3(cx + sx, 1.2, z + sz), Vector3(0.08, 2.4, 0.08), dark, false)
+	box(self, Vector3(cx, 1.3, z - 0.72), Vector3(3.2, 1.8, 0.04), Color(0.5, 0.75, 0.85), false, 0.15, 0.35)
+	box(self, Vector3(cx, 0.5, z - 0.4), Vector3(2.2, 0.08, 0.4), Color(0.4, 0.28, 0.15), false)
+	box(self, Vector3(cx - 0.9, 0.25, z - 0.4), Vector3(0.06, 0.5, 0.35), dark, false)
+	box(self, Vector3(cx + 0.9, 0.25, z - 0.4), Vector3(0.06, 0.5, 0.35), dark, false)
+	box(self, Vector3(cx + 1.55, 1.3, z), Vector3(0.05, 1.6, 1.0), Color(0.7, 0.95, 1.0), false, 1.0)  # panneau lumineux
+	box(self, Vector3(cx - 0.4, 1.3, z - 0.68), Vector3(0.7, 0.9, 0.03), Color(0.95, 0.9, 0.85), false, 0.3)   # horaires
+	omni(Vector3(cx + 1.2, 2.2, z + 0.5), Color(0.75, 0.95, 1.0), 0.9, 6.0)
+	# totem jaune « ARRÊT »
+	cyl(self, Vector3(-10.3, 1.6, 1.9), 0.04, 3.2, Color(0.55, 0.55, 0.58), 0.0, Vector3.ZERO, 1.0, 0.4)
+	box(self, Vector3(-10.3, 2.8, 1.9), Vector3(0.8, 1.0, 0.08), Color(1.0, 0.8, 0.1), false, 0.7)
+	for side in [-1.0, 1.0]:
+		var back: bool = side < 0.0
+		text3d(self, "ARRÊT", Vector3(-10.3, 3.15, 1.9 + side * 0.05), 0.0045, Color(0.05, 0.05, 0.05), back, 0)
+		text3d(self, "KERDALU", Vector3(-10.3, 2.85, 1.9 + side * 0.05), 0.0035, Color(0.05, 0.05, 0.05), back, 0)
+		text3d(self, "LIGNE 7", Vector3(-10.3, 2.45, 1.9 + side * 0.05), 0.004, Color(0.05, 0.05, 0.05), back, 0)
+
+
+func _make_npc(key: String, pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	add_child(n)
+	var skin := Color(0.86, 0.68, 0.56)
+	var tag := ""
+	if key == "laverie":
+		tag = "Loïc"
+		var coat := Color(0.95, 0.78, 0.12)
+		var navy := Color(0.08, 0.12, 0.3)
+		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.12, 0.14, 0.28))
+		cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.12, 0.14, 0.28))
+		box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.1, 0.1, 0.1), false)
+		box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.1, 0.1, 0.1), false)
+		capsule(n, Vector3(0, 1.15, 0), 0.29, 1.0, coat)
+		cyl(n, Vector3(0, 1.62, 0), 0.24, 0.12, coat)
+		capsule(n, Vector3(-0.37, 1.1, 0), 0.08, 0.75, coat)
+		capsule(n, Vector3(0.37, 1.1, 0), 0.08, 0.75, coat)
+		ball(n, Vector3(-0.37, 0.72, 0), 0.07, skin)
+		ball(n, Vector3(0.37, 0.72, 0), 0.07, skin)
+		ball(n, Vector3(0, 1.75, 0), 0.17, skin)
+		box(n, Vector3(0, 1.68, -0.15), Vector3(0.18, 0.07, 0.04), Color(0.55, 0.5, 0.48), false)
+		cyl(n, Vector3(0, 1.9, 0), 0.19, 0.07, navy)
+		box(n, Vector3(0, 1.86, -0.2), Vector3(0.3, 0.03, 0.18), navy, false)
+		box(n, Vector3(0.2, 0.9, 0.3), Vector3(0.3, 0.4, 0.12), Color(0.3, 0.45, 0.3), false)
+	else:
+		tag = "Inconnu"
+		var parka := Color(0.18, 0.19, 0.22)
+		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.1, 0.1, 0.12))
+		cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.1, 0.1, 0.12))
+		box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.07, 0.07, 0.08), false)
+		box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.07, 0.07, 0.08), false)
+		capsule(n, Vector3(0, 1.15, 0), 0.31, 1.15, parka)
+		capsule(n, Vector3(-0.38, 1.1, 0), 0.08, 0.75, parka)
+		capsule(n, Vector3(0.38, 1.1, 0), 0.08, 0.75, parka)
+		ball(n, Vector3(0, 1.76, 0.02), 0.23, parka)
+		ball(n, Vector3(0, 1.72, -0.12), 0.13, Color(0.7, 0.55, 0.45))
+		box(n, Vector3(0, 1.74, -0.24), Vector3(0.24, 0.05, 0.03), Color(0.02, 0.02, 0.03), false)
+		box(n, Vector3(0, 1.4, -0.28), Vector3(0.3, 0.06, 0.04), Color(0.4, 0.45, 0.5), false)
+	var l := text3d(n, tag, Vector3(0, 2.3, 0), 0.0028, Color(1, 1, 1), false, 8)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	npc_tag[key] = l
+	var kn := Node3D.new()
+	kn.position = Vector3(0.4, 0.78, -0.3)
+	kn.visible = false
+	n.add_child(kn)
+	box(kn, Vector3(0, 0, -0.12), Vector3(0.025, 0.045, 0.28), Color(0.86, 0.88, 0.92), false)
+	box(kn, Vector3(0, 0, 0.06), Vector3(0.04, 0.055, 0.1), Color(0.2, 0.12, 0.08), false)
+	npc_knife[key] = kn
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shp := CylinderShape3D.new()
+	shp.radius = 0.35
+	shp.height = 1.8
+	cs.shape = shp
+	cs.position.y = 0.9
+	body.add_child(cs)
+	n.add_child(body)
+	# marqueur de vente (affiché quand l'offre est acceptée)
+	var mk := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.22, 0.22, 0.22)
+	mk.mesh = bm
+	mk.material_override = _mat(Color(1.0, 0.9, 0.2), 2.0)
+	mk.rotation_degrees = Vector3(45, 0, 45)
+	mk.position = Vector3(0, 2.7, 0)
+	mk.visible = false
+	n.add_child(mk)
+	markers[key] = mk
+	return n

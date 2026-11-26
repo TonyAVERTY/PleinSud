@@ -1,0 +1,748 @@
+extends CanvasLayer
+# Interface en jeu : HUD, téléphone et bilan de fin de soirée.
+
+const Style := preload("res://scripts/style.gd")
+const WorldScript := preload("res://scripts/world.gd")
+const Inventory := preload("res://scripts/inventory.gd")
+const HeartsScript := preload("res://scripts/hearts.gd")
+const Campaign := preload("res://scripts/campaign.gd")
+
+signal offer_accepted(id: String)
+signal notif_opened(id: String)
+signal call_requested
+signal replay_requested
+signal menu_requested
+
+var offers := {}
+var shown_message := ""
+
+var hud_root: Control
+var phone: PanelContainer
+var phone_body: VBoxContainer
+var bilan: ColorRect
+var bilan_title: Label
+var bilan_text: Label
+var bilan_lines: Label
+
+# HUD : éléments
+var _obj_label: Label
+var _money_panel: PanelContainer
+var _money_label: Label
+var _gain_label: Label
+var _gain_tween: Tween
+var _crosshair: Panel
+var _prompt_panel: PanelContainer
+var _prompt_key: Label
+var _prompt_text: Label
+var _item_label: Label
+var hotbar_slots: Array = []
+var _slots: Array = []
+var _selected := 0
+var _notice_panel: PanelContainer
+var _notice_key: Label
+var _toast_panel: PanelContainer
+var _toast_label: Label
+var _fps_panel: PanelContainer
+var _hearts: Control
+var _clock_panel: PanelContainer
+var _clock_label: Label
+var _phone_clock: Label
+var _flash: ColorRect
+var _fade: ColorRect
+var _health := 10.0
+var _clock_text := "07:30"
+var _day_text := "Jour 1"
+var _fps_label: Label
+var _fps_timer := 0.0
+var _goal_label: Label
+var _tab := "demandes"
+var _opened := {}              # notifications dépliées dans le téléphone
+
+# valeurs mises en cache (le HUD peut être reconstruit si la taille change)
+var _objective := ""
+var _goal_text := ""
+var _money := 0
+var _stock := 0
+var _prompt_action_id := ""
+var _prompt_action_text := ""
+var _toast_text := ""
+var _toast_time := 0.0
+var _notice_time := 0.0
+var _phone_open := false
+var _pause_open := false
+var _ended := false
+var _last_state := {}
+
+
+func setup(offers_data: Dictionary) -> void:
+	offers = offers_data
+	_build_hud()
+	_build_phone()
+	_build_bilan()
+	_flash = ColorRect.new()
+	_flash.color = Color(0.8, 0.05, 0.08, 0.0)
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flash)
+	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fade = ColorRect.new()
+	_fade.color = Color(0, 0, 0, 0.0)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade)
+	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	GameSettings.ui_changed.connect(_on_ui_changed)
+	GameSettings.bindings_changed.connect(_on_bindings_changed)
+
+
+func bind(game: Node) -> void:
+	game.state_changed.connect(refresh)
+	game.money_changed.connect(_on_money_changed)
+	game.message_received.connect(notify_message)
+	game.interaction_changed.connect(set_interaction)
+	game.health_changed.connect(_on_health)
+	game.clock_changed.connect(set_clock)
+	game.inventory_changed.connect(_on_inventory)
+	game.phone_tab_requested.connect(show_tab)
+	notif_opened.connect(game.read_notif)
+	call_requested.connect(game.call_yanis)
+
+
+func _s(v: float) -> int:
+	return int(round(v * GameSettings.hud_scale))
+
+
+# ---------- HUD ----------
+
+func _anchor(c: Control, ax: float, ay: float, ox: float, oy: float, gh: int, gv: int) -> void:
+	c.anchor_left = ax
+	c.anchor_right = ax
+	c.anchor_top = ay
+	c.anchor_bottom = ay
+	c.offset_left = ox
+	c.offset_right = ox
+	c.offset_top = oy
+	c.offset_bottom = oy
+	c.grow_horizontal = gh
+	c.grow_vertical = gv
+
+
+func _hud_panel(accent_left := false) -> PanelContainer:
+	var p := Style.panel(Style.BG, Color(0.3, 0.31, 0.34, 0.6), 10, Vector2(_s(16), _s(10)))
+	if accent_left:
+		var st: StyleBoxFlat = p.get_theme_stylebox("panel")
+		st.border_width_left = 4
+		st.border_color = Style.ACCENT
+	return p
+
+
+func _keycap(text: String) -> PanelContainer:
+	var k := Style.panel(Style.ACCENT, Color(0, 0, 0, 0), 6, Vector2(_s(10), _s(3)))
+	var l := Style.label(text, _s(20), Style.ON_ACCENT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.custom_minimum_size = Vector2(_s(16), 0)
+	k.add_child(l)
+	return k
+
+
+func _build_hud() -> void:
+	if hud_root != null:
+		remove_child(hud_root)
+		hud_root.queue_free()
+	hud_root = Control.new()
+	hud_root.theme = Style.theme()
+	add_child(hud_root)
+	hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := Style.MARGIN
+	var end := Control.GROW_DIRECTION_END
+	var begin := Control.GROW_DIRECTION_BEGIN
+	var both := Control.GROW_DIRECTION_BOTH
+
+	# objectif (haut gauche)
+	var obj := _hud_panel(true)
+	var ov := VBoxContainer.new()
+	ov.add_theme_constant_override("separation", 2)
+	ov.add_child(Style.label("OBJECTIF", _s(12), Style.ACCENT))
+	_obj_label = Style.wrap_label("", _s(19), Style.TEXT, _s(360))
+	ov.add_child(_obj_label)
+	_goal_label = Style.wrap_label("", _s(15), Style.ACCENT, _s(360))
+	ov.add_child(_goal_label)
+	obj.add_child(ov)
+	hud_root.add_child(obj)
+	_anchor(obj, 0, 0, m, m, end, end)
+
+	# argent (haut droite)
+	_money_panel = _hud_panel()
+	var mh := HBoxContainer.new()
+	mh.add_theme_constant_override("separation", _s(12))
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 0)
+	mv.add_child(Style.label("SOLDE", _s(12), Style.DIM))
+	_money_label = Style.label("", _s(30), Style.TEXT)
+	mv.add_child(_money_label)
+	mh.add_child(mv)
+	_gain_label = Style.label("", _s(22), Style.ACCENT)
+	_gain_label.custom_minimum_size = Vector2(_s(80), 0)
+	_gain_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_gain_label.modulate.a = 0.0
+	mh.add_child(_gain_label)
+	_money_panel.add_child(mh)
+	hud_root.add_child(_money_panel)
+	_anchor(_money_panel, 1, 0, -m, m, begin, end)
+
+	# message reçu (haut centre)
+	_notice_panel = _hud_panel(true)
+	var nh := HBoxContainer.new()
+	nh.add_theme_constant_override("separation", _s(10))
+	nh.add_child(Style.label("Nouveau message", _s(18), Style.ACCENT))
+	var nk := _keycap("")
+	_notice_key = nk.get_child(0)
+	nh.add_child(nk)
+	nh.add_child(Style.label("pour ouvrir le téléphone", _s(18), Style.TEXT))
+	_notice_panel.add_child(nh)
+	hud_root.add_child(_notice_panel)
+	_anchor(_notice_panel, 1, 0, -m, m + _s(88), begin, end)
+
+	# viseur (centre)
+	_crosshair = Panel.new()
+	var cs := StyleBoxFlat.new()
+	cs.bg_color = Color(1, 1, 1, 0.75)
+	cs.set_corner_radius_all(4)
+	cs.shadow_color = Color(0, 0, 0, 0.6)
+	cs.shadow_size = 2
+	_crosshair.add_theme_stylebox_override("panel", cs)
+	_crosshair.custom_minimum_size = Vector2(_s(6), _s(6))
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(_crosshair)
+	_anchor(_crosshair, 0.5, 0.5, -_s(3), -_s(3), end, end)
+	_crosshair.size = Vector2(_s(6), _s(6))
+
+	# indication d'interaction (sous le viseur)
+	_prompt_panel = _hud_panel()
+	var ph := HBoxContainer.new()
+	ph.add_theme_constant_override("separation", _s(10))
+	var pk := _keycap("")
+	_prompt_key = pk.get_child(0)
+	ph.add_child(pk)
+	_prompt_text = Style.label("", _s(20), Style.TEXT)
+	ph.add_child(_prompt_text)
+	_prompt_panel.add_child(ph)
+	hud_root.add_child(_prompt_panel)
+	_anchor(_prompt_panel, 0.5, 0.5, 0, _s(34), both, end)
+
+	# horloge (haut centre)
+	_clock_panel = _hud_panel()
+	_clock_label = Style.label("", _s(17), Style.TEXT)
+	_clock_panel.add_child(_clock_label)
+	hud_root.add_child(_clock_panel)
+	_anchor(_clock_panel, 0.5, 0, 0, m, both, end)
+
+	# barre d'inventaire (bas centre) : 9 emplacements
+	var bar := _hud_panel()
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", _s(4))
+	_hearts = HeartsScript.new()
+	_hearts.px = _s(22)
+	_hearts.value = _health
+	bv.add_child(_hearts)
+	_item_label = Style.label("", _s(16), Style.TEXT)
+	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bv.add_child(_item_label)
+	var bh := HBoxContainer.new()
+	bh.add_theme_constant_override("separation", _s(6))
+	hotbar_slots.clear()
+	for i in range(Inventory.SIZE):
+		var slot := _make_slot(i)
+		bh.add_child(slot)
+		hotbar_slots.append(slot)
+	bv.add_child(bh)
+	bar.add_child(bv)
+	hud_root.add_child(bar)
+	_anchor(bar, 0.5, 1, 0, -m, both, begin)
+
+	# bandeau de texte (au-dessus de l'inventaire)
+	_toast_panel = _hud_panel()
+	_toast_label = Style.wrap_label("", _s(19), Style.TEXT, _s(520))
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_panel.add_child(_toast_label)
+	hud_root.add_child(_toast_panel)
+	_anchor(_toast_panel, 0.5, 1, 0, -(m + _s(150)), both, begin)
+
+	# statistiques de rendu (bas gauche)
+	_fps_panel = _hud_panel()
+	_fps_label = Style.label("", _s(15), Style.DIM)
+	_fps_panel.add_child(_fps_label)
+	hud_root.add_child(_fps_panel)
+	_anchor(_fps_panel, 0, 1, m, -m, end, begin)
+
+	_refresh_hud_values()
+
+
+func _make_slot(i: int) -> Control:
+	var sz := _s(54)
+	var p := Panel.new()
+	p.custom_minimum_size = Vector2(sz, sz)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var num := Style.label(str(i + 1), _s(12), Style.FAINT)
+	num.position = Vector2(_s(5), _s(1))
+	p.add_child(num)
+	var icon := Style.label("", _s(26), Style.TEXT)
+	icon.name = "Icon"
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon.size = Vector2(sz, sz)
+	p.add_child(icon)
+	var qty := Style.label("", _s(15), Style.ACCENT)
+	qty.name = "Qty"
+	qty.position = Vector2(sz - _s(26), sz - _s(24))
+	qty.size = Vector2(_s(22), _s(20))
+	qty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	p.add_child(qty)
+	return p
+
+
+func _update_hotbar() -> void:
+	if hotbar_slots.is_empty():
+		return
+	var defs: Dictionary = Inventory.defs()
+	for i in range(hotbar_slots.size()):
+		var p: Panel = hotbar_slots[i]
+		var sel: bool = i == _selected
+		var e: Dictionary = _slots[i] if i < _slots.size() else {}
+		p.add_theme_stylebox_override("panel", Style.box(Color(0.2, 0.21, 0.24, 0.95) if sel else Color(0.12, 0.125, 0.14, 0.8), Style.ACCENT if sel else Style.BORDER, 8, 3 if sel else 1, Vector2(0, 0)))
+		var icon: Label = p.get_node("Icon")
+		var qty: Label = p.get_node("Qty")
+		if e.is_empty():
+			icon.text = ""
+			qty.text = ""
+		else:
+			var d: Dictionary = defs[e["id"]]
+			icon.text = d["letter"]
+			icon.add_theme_color_override("font_color", d["color"])
+			qty.text = "×%d" % e["qty"] if int(e["qty"]) > 1 else ""
+	var cur: Dictionary = _slots[_selected] if _selected < _slots.size() else {}
+	_item_label.text = "" if cur.is_empty() else str(defs[cur["id"]]["name"])
+
+
+func _on_health(v: float) -> void:
+	_health = v
+	if _hearts != null:
+		_hearts.set_value(v)
+
+
+func set_clock(day: int, minutes: float) -> void:
+	var m := int(minutes) % 1440
+	_clock_text = "%02d:%02d" % [m / 60, m % 60]
+	_day_text = "Jour %d" % day
+	if _clock_label != null:
+		_clock_label.text = "%s  ·  %s" % [_day_text, _clock_text]
+	if _phone_clock != null:
+		_phone_clock.text = _clock_text
+
+
+func flash_damage() -> void:
+	_flash.color.a = 0.38
+	var tw := create_tween()
+	tw.tween_property(_flash, "color:a", 0.0, 0.45)
+
+
+func fade_to(alpha: float, seconds: float) -> void:
+	var tw := create_tween()
+	tw.tween_property(_fade, "color:a", alpha, seconds)
+	await tw.finished
+
+
+func fade_alpha() -> float:
+	return _fade.color.a
+
+
+func _on_inventory(slots: Array, selected: int) -> void:
+	_slots = slots
+	_selected = selected
+	_update_hotbar()
+
+
+func _refresh_hud_values() -> void:
+	_clock_label.text = "%s  ·  %s" % [_day_text, _clock_text]
+	_hearts.set_value(_health)
+	_obj_label.text = _objective
+	_goal_label.text = _goal_text
+	_money_label.text = Campaign.fmt(_money)
+	_update_hotbar()
+	_notice_key.text = GameSettings.key_text("toggle_phone")
+	_toast_label.text = _toast_text
+	_update_prompt_labels()
+	_apply_visibility()
+
+
+func _update_prompt_labels() -> void:
+	if _prompt_key == null:
+		return
+	_prompt_key.text = GameSettings.key_text(_prompt_action_id) if _prompt_action_id != "" else ""
+	_prompt_text.text = _prompt_action_text
+
+
+func prompt_key_text() -> String:
+	return _prompt_key.text if _prompt_key != null else ""
+
+
+func _apply_visibility() -> void:
+	hud_root.visible = not _pause_open and not _ended
+	_money_panel.visible = not _phone_open
+	_notice_panel.visible = _notice_time > 0.0 and not _phone_open
+	_toast_panel.visible = _toast_text != "" and not _phone_open
+	_prompt_panel.visible = _prompt_action_text != "" and not _phone_open
+	_crosshair.visible = GameSettings.crosshair and not _phone_open
+	_fps_panel.visible = GameSettings.show_fps
+
+
+func _on_ui_changed() -> void:
+	_build_hud()
+
+
+func _on_bindings_changed() -> void:
+	if hud_root == null:
+		return
+	_notice_key.text = GameSettings.key_text("toggle_phone")
+	_update_prompt_labels()
+	if not _last_state.is_empty():
+		refresh(_last_state)
+
+
+func _update_fps() -> void:
+	var fps := Engine.get_frames_per_second()
+	var ms := 1000.0 / maxf(1.0, float(fps))
+	var calls := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	_fps_label.text = "%d FPS  ·  %.1f ms  ·  %d appels de rendu" % [fps, ms, calls]
+
+
+func fps_text() -> String:
+	return _fps_label.text
+
+
+func _process(delta: float) -> void:
+	_fps_timer -= delta
+	if _fps_timer <= 0.0 and _fps_label != null:
+		_fps_timer = 0.25
+		_update_fps()
+	if _toast_time > 0.0:
+		_toast_time -= delta
+		if _toast_time <= 0.0:
+			_toast_text = ""
+			_toast_label.text = ""
+			_apply_visibility()
+	if _notice_time > 0.0:
+		_notice_time -= delta
+		if _notice_time <= 0.0:
+			_apply_visibility()
+
+
+func toast(text: String, seconds := 6.0) -> void:
+	_toast_text = text
+	_toast_label.text = text
+	_toast_time = seconds
+	_apply_visibility()
+
+
+func notify_message() -> void:
+	_notice_key.text = GameSettings.key_text("toggle_phone")
+	_notice_time = 7.0
+	_apply_visibility()
+	GameSettings.play_sfx("message")
+
+
+func set_interaction(action_id: String, text: String) -> void:
+	_prompt_action_id = action_id
+	_prompt_action_text = text
+	_update_prompt_labels()
+	_apply_visibility()
+
+
+func _on_money_changed(total: int, delta: int) -> void:
+	_money = total
+	_money_label.text = Campaign.fmt(total)
+	if delta == 0:
+		return
+	_gain_label.text = ("+%d €" % delta) if delta > 0 else ("−%d €" % -delta)
+	_gain_label.modulate.a = 1.0
+	if _gain_tween != null:
+		_gain_tween.kill()
+	_gain_tween = create_tween()
+	_gain_tween.tween_interval(1.8)
+	_gain_tween.tween_property(_gain_label, "modulate:a", 0.0, 0.7)
+
+
+func gain_text() -> String:
+	return _gain_label.text
+
+
+func set_overlay(phone_open: bool, pause_open: bool) -> void:
+	_phone_open = phone_open
+	_pause_open = pause_open
+	_apply_visibility()
+
+
+# ---------- Téléphone ----------
+
+func _build_phone() -> void:
+	phone = Style.panel(Color(0.075, 0.08, 0.095, 0.97), Color(0.34, 0.35, 0.39), 28, Vector2(0, 0))
+	phone.theme = Style.theme()
+	add_child(phone)
+	phone.anchor_left = 1
+	phone.anchor_right = 1
+	phone.anchor_top = 0.5
+	phone.anchor_bottom = 0.5
+	phone.offset_left = -390
+	phone.offset_right = -30
+	phone.offset_top = -330
+	phone.offset_bottom = 330
+	phone_body = VBoxContainer.new()
+	phone_body.add_theme_constant_override("separation", 10)
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, 18)
+	mc.add_child(phone_body)
+	phone.add_child(mc)
+
+
+func show_phone(v: bool) -> void:
+	phone.visible = v
+	_phone_open = v
+	_apply_visibility()
+
+
+func refresh(st: Dictionary) -> void:
+	_last_state = st
+	_objective = str(st["objective"])
+	_goal_text = str(st["goal_line"])
+	_money = int(st["money"])
+	_stock = int(st["stock"])
+	if _obj_label != null:
+		_refresh_hud_values()
+	_build_phone_content(st)
+
+
+func show_tab(tab: String) -> void:
+	_tab = tab
+	if not _last_state.is_empty():
+		_build_phone_content(_last_state)
+
+
+func _portrait(id: String, px: int) -> Control:
+	var o: Dictionary = offers[id]
+	var tex: Texture2D = WorldScript.load_tex(o["portrait"])
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.custom_minimum_size = Vector2(px, px)
+		return tr
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(px, px)
+	p.add_theme_stylebox_override("panel", Style.box(o["color"], Color(0, 0, 0, 0), 10, 0, Vector2(0, 0)))
+	var l := Style.label(o["letter"], int(px * 0.55), Color(0.08, 0.08, 0.12))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	return p
+
+
+func _tab_button(label: String, id: String, badge := 0) -> Button:
+	var b := Button.new()
+	b.text = ("● " if badge > 0 else "") + label
+	b.focus_mode = Control.FOCUS_NONE
+	b.toggle_mode = true
+	b.button_pressed = _tab == id
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_text = true
+	b.custom_minimum_size = Vector2(0, 0)
+	b.add_theme_font_size_override("font_size", 14)
+	b.pressed.connect(func(): show_tab(id))
+	return b
+
+
+func _build_phone_content(st: Dictionary) -> void:
+	for c in phone_body.get_children():
+		phone_body.remove_child(c)
+		c.queue_free()
+	var top := HBoxContainer.new()
+	_phone_clock = Style.label(_clock_text, 16, Style.DIM)
+	_phone_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_phone_clock)
+	top.add_child(Style.label("Rennes 4G", 14, Style.DIM))
+	phone_body.add_child(top)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	tabs.add_child(_tab_button("Demandes", "demandes"))
+	tabs.add_child(_tab_button("Messages", "messages", int(st["unread"])))
+	tabs.add_child(_tab_button("Banque", "bank"))
+	phone_body.add_child(tabs)
+	shown_message = ""
+	match _tab:
+		"messages":
+			_messages_view(st)
+		"bank":
+			_bank_view(st)
+		_:
+			_offers_view(st)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	phone_body.add_child(spacer)
+	phone_body.add_child(Style.label("Solde : %s   ·   Brume : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], 15, Style.DIM))
+	phone_body.add_child(Style.label("[%s] pour fermer" % GameSettings.key_text("toggle_phone"), 13, Style.FAINT))
+
+
+func _offers_view(st: Dictionary) -> void:
+	phone_body.add_child(Style.label("Demandes du jour", 24, Style.TEXT))
+	for id in st["demands"]:
+		phone_body.add_child(_offer_card(id, st))
+
+
+func _offer_card(id: String, st: Dictionary) -> Control:
+	var o: Dictionary = offers[id]
+	var dm: Dictionary = st["demands"][id]
+	var chosen: bool = dm["state"] == "accepted"
+	var done: bool = dm["state"] == "done"
+	var other: bool = st["accepted"] != "" and not chosen
+	var card := Style.panel(Style.BG_RAISED if not (done or other) else Color(0.1, 0.105, 0.12), Style.ACCENT if chosen else Style.BORDER, 12, Vector2(10, 10))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var pt := _portrait(id, 64)
+	pt.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	h.add_child(pt)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	v.add_child(Style.label(o["name"], 18, Style.TEXT))
+	v.add_child(Style.wrap_label(o["ask"], 14, Style.DIM, 190))
+	v.add_child(Style.label("%d unités · %s" % [dm["qty"], Campaign.fmt(int(dm["qty"]) * int(dm["unit"]))], 17, Style.ACCENT))
+	if chosen:
+		v.add_child(Style.label("Acceptée : rejoins-le", 15, Style.ACCENT))
+	elif done:
+		v.add_child(Style.label("Réglée aujourd'hui", 15, Style.FAINT))
+	elif other:
+		v.add_child(Style.label("Une seule à la fois", 15, Style.FAINT))
+	else:
+		var b := Button.new()
+		b.text = "Accepter"
+		b.theme_type_variation = "AccentButton"
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func(): offer_accepted.emit(id))
+		v.add_child(b)
+	h.add_child(v)
+	card.add_child(h)
+	return card
+
+
+func _messages_view(st: Dictionary) -> void:
+	phone_body.add_child(Style.label("Messages", 24, Style.TEXT))
+	var notifs: Array = st["notifs"]
+	var shown := 0
+	for i in range(notifs.size() - 1, -1, -1):
+		if shown >= 5:
+			break
+		shown += 1
+		var n: Dictionary = notifs[i]
+		var is_open: bool = bool(n["read"]) or _opened.has(n["id"])
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER if n["read"] else Style.ACCENT, 12, Vector2(10, 8))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 3)
+		v.add_child(Style.label(("● " if not n["read"] else "") + str(n["from"]), 16, Style.ACCENT if not n["read"] else Style.TEXT))
+		if is_open:
+			v.add_child(Style.wrap_label(str(n["text"]), 14, Style.TEXT, 290))
+			shown_message = str(n["text"])
+		else:
+			v.add_child(Style.label("Nouveau message", 13, Style.DIM))
+			var b := Button.new()
+			b.text = "Ouvrir"
+			b.focus_mode = Control.FOCUS_NONE
+			var nid: String = n["id"]
+			b.pressed.connect(func():
+				_opened[nid] = true
+				notif_opened.emit(nid))
+			v.add_child(b)
+		card.add_child(v)
+		phone_body.add_child(card)
+	var call := Button.new()
+	call.text = "Appeler Yanis" if st["can_call"] else "Yanis : déjà appelé aujourd'hui"
+	call.disabled = not st["can_call"]
+	call.focus_mode = Control.FOCUS_NONE
+	call.pressed.connect(func(): call_requested.emit())
+	phone_body.add_child(call)
+
+
+func _bank_view(st: Dictionary) -> void:
+	phone_body.add_child(Style.label("Banque", 24, Style.TEXT))
+	var card := Style.panel(Style.BG_RAISED, Style.BORDER, 12, Vector2(12, 10))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	v.add_child(Style.label("Solde disponible", 13, Style.DIM))
+	v.add_child(Style.label(Campaign.fmt(int(st["money"])), 30, Style.TEXT))
+	v.add_child(Style.label("Loyer à prélever : %s" % Campaign.fmt(int(st["rent_total"])), 15, Style.TEXT))
+	v.add_child(Style.label("Fin du jour %d (dans %d j)" % [st["rent_due_day"], int(st["days_left"]) + 1], 15, Style.DIM))
+	var goal := int(st["goal"])
+	v.add_child(Style.label("Il manque : %s" % Campaign.fmt(goal) if goal > 0 else "Loyer couvert", 17, Style.ACCENT))
+	if str(st["rent_status"]) == "late":
+		v.add_child(Style.label("En retard : frais de 40 € inclus", 14, Style.ACCENT))
+	if int(st["yanis_debt"]) > 0:
+		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), 14, Style.DIM))
+	card.add_child(v)
+	phone_body.add_child(card)
+	phone_body.add_child(Style.wrap_label("Objectif de fond : %s pour partir plein Sud." % Campaign.fmt(Campaign.B.GOAL_MONEY), 14, Style.DIM, 300))
+
+
+# ---------- Bilan ----------
+
+func _build_bilan() -> void:
+	bilan = ColorRect.new()
+	bilan.color = Color(0.03, 0.035, 0.05, 0.93)
+	bilan.theme = Style.theme()
+	add_child(bilan)
+	bilan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bilan.mouse_filter = Control.MOUSE_FILTER_STOP
+	bilan.visible = false
+	var center := CenterContainer.new()
+	bilan.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 16)
+	box.custom_minimum_size = Vector2(620, 0)
+	center.add_child(box)
+	var head := Style.label("Bilan de la soirée", 36, Style.ACCENT)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(head)
+	bilan_title = Style.label("", 26, Style.TEXT)
+	bilan_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(bilan_title)
+	bilan_text = Style.wrap_label("", 18, Style.DIM, 620)
+	bilan_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(bilan_text)
+	bilan_lines = Style.wrap_label("", 18, Style.TEXT, 620)
+	bilan_lines.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(bilan_lines)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 16)
+	var again := Button.new()
+	again.text = "Rejouer"
+	again.theme_type_variation = "AccentButton"
+	again.custom_minimum_size = Vector2(220, 48)
+	again.pressed.connect(func(): replay_requested.emit())
+	btns.add_child(again)
+	var menu := Button.new()
+	menu.text = "Menu principal"
+	menu.custom_minimum_size = Vector2(220, 48)
+	menu.pressed.connect(func(): menu_requested.emit())
+	btns.add_child(menu)
+	box.add_child(btns)
+	bilan.set_meta("again", again)
+
+
+func show_bilan(data: Dictionary) -> void:
+	bilan_title.text = data["title"]
+	bilan_text.text = data["text"]
+	bilan_lines.text = "\n".join(data["lines"])
+	_ended = true
+	hud_root.visible = false
+	phone.visible = false
+	bilan.visible = true
+	(bilan.get_meta("again") as Button).grab_focus()

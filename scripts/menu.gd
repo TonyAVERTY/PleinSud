@@ -1,0 +1,445 @@
+extends Control
+# Menu principal : Charger, Nouvelle partie (3 emplacements), Paramètres, Quitter.
+
+const Style := preload("res://scripts/style.gd")
+const WorldScript := preload("res://scripts/world.gd")
+const SettingsPanel := preload("res://scripts/settings_panel.gd")
+const AutotestScript := preload("res://scripts/autotest.gd")
+const GAME_SCENE := "res://scenes/main.tscn"
+
+var current := "main"
+var pages := {}
+var btn_load: Button
+var btn_new: Button
+var main_info: Label
+var load_list: VBoxContainer
+var new_list: VBoxContainer
+var load_hint: Label
+var new_error: Label
+var settings_panel: VBoxContainer
+var delete_overlay: ColorRect
+var delete_label: Label
+var delete_cancel_btn: Button
+var pending_delete := 0
+var name_edits := {}
+var host: VBoxContainer
+var title_block: VBoxContainer
+var world: Node3D
+var cam: Camera3D
+var dim: ColorRect
+var _t := 0.0
+
+
+func _ready() -> void:
+	theme = Style.theme()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	SaveManager.active_slot = 0
+	SaveManager.current_data = {}
+
+	# fond : la vraie rue de Kerdalu, de nuit, avec une caméra qui dérive lentement
+	world = WorldScript.new()
+	add_child(world)
+	world.build()
+	cam = Camera3D.new()
+	cam.fov = 62.0
+	add_child(cam)
+	cam.position = Vector3(-4.0, 1.8, 3.6)
+	cam.make_current()
+	cam.look_at(Vector3(11.0, 2.4, 8.0))
+
+	var grad := Gradient.new()
+	grad.colors = PackedColorArray([Color(0.025, 0.03, 0.055, 0.96), Color(0.025, 0.03, 0.055, 0.0)])
+	grad.offsets = PackedFloat32Array([0.28, 0.82])
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(1, 0)
+	var shade := TextureRect.new()
+	shade.texture = gt
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim = ColorRect.new()
+	dim.color = Color(0.02, 0.025, 0.045, 0.0)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 64)
+	add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	margin.add_child(col)
+	title_block = VBoxContainer.new()
+	title_block.add_theme_constant_override("separation", 6)
+	title_block.add_child(Style.label("KERDALU", 88, Style.ACCENT))
+	var rule := ColorRect.new()
+	rule.color = Style.ACCENT
+	rule.custom_minimum_size = Vector2(120, 4)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	title_block.add_child(rule)
+	title_block.add_child(Style.label("Brume  ·  simulateur narratif", 22, Style.DIM))
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 28)
+	title_block.add_child(spacer)
+	col.add_child(title_block)
+	host = VBoxContainer.new()
+	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(host)
+
+	_build_main_page()
+	_build_load_page()
+	_build_new_page()
+	_build_settings_page()
+	_build_delete_overlay()
+	refresh()
+	show_page("main")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--autotest="):
+			var at := AutotestScript.new()
+			add_child(at)
+			at.run_menu(self, a.get_slice("=", 1))
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	cam.position = Vector3(-4.0 + sin(_t * 0.15) * 5.0, 1.8 + sin(_t * 0.23) * 0.08, 3.6)
+	cam.look_at(Vector3(11.0, 2.4 + sin(_t * 0.1) * 0.3, 8.0))
+
+
+# ---------- construction ----------
+
+func _page(id: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	v.visible = false
+	host.add_child(v)
+	pages[id] = v
+	return v
+
+
+func _btn(parent: Control, text: String, cb: Callable, accent := false, width := 420) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(width, 58)
+	b.add_theme_font_size_override("font_size", 22)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	if accent:
+		b.theme_type_variation = "AccentButton"
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _build_main_page() -> void:
+	var p := _page("main")
+	btn_load = _btn(p, "Charger une partie", func(): show_page("load"))
+	btn_new = _btn(p, "Nouvelle partie", func(): show_page("new"))
+	_btn(p, "Paramètres", func(): show_page("settings"))
+	_btn(p, "Quitter", _quit)
+	main_info = Style.wrap_label("", 18, Style.ACCENT, 420)
+	p.add_child(main_info)
+
+
+func _build_load_page() -> void:
+	var p := _page("load")
+	p.add_child(Style.label("Charger une partie", 34, Style.ACCENT))
+	load_hint = Style.wrap_label("", 18, Style.DIM, 760)
+	p.add_child(load_hint)
+	load_list = VBoxContainer.new()
+	load_list.add_theme_constant_override("separation", 12)
+	p.add_child(load_list)
+	_btn(p, "Retour", func(): show_page("main"), false, 200)
+
+
+func _build_new_page() -> void:
+	var p := _page("new")
+	p.add_child(Style.label("Nouvelle partie", 34, Style.ACCENT))
+	p.add_child(Style.wrap_label("Choisis un emplacement libre et donne un nom à ta partie.", 18, Style.DIM, 760))
+	new_list = VBoxContainer.new()
+	new_list.add_theme_constant_override("separation", 12)
+	p.add_child(new_list)
+	new_error = Style.wrap_label("", 17, Style.ACCENT, 760)
+	p.add_child(new_error)
+	_btn(p, "Retour", func(): show_page("main"), false, 200)
+
+
+func _build_settings_page() -> void:
+	var p := _page("settings")
+	settings_panel = SettingsPanel.new()
+	settings_panel.back_requested.connect(func(): show_page("main"))
+	p.add_child(settings_panel)
+
+
+func _build_delete_overlay() -> void:
+	delete_overlay = ColorRect.new()
+	delete_overlay.color = Color(0.02, 0.025, 0.04, 0.85)
+	delete_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	delete_overlay.visible = false
+	add_child(delete_overlay)
+	delete_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var c := CenterContainer.new()
+	delete_overlay.add_child(c)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := Style.panel(Style.BG_SOLID, Style.ACCENT, 12, Vector2(28, 24))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	delete_label = Style.wrap_label("", 22, Style.TEXT, 460)
+	v.add_child(delete_label)
+	v.add_child(Style.wrap_label("Cette action est définitive.", 17, Style.DIM, 460))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	delete_cancel_btn = Button.new()
+	delete_cancel_btn.text = "Annuler"
+	delete_cancel_btn.theme_type_variation = "AccentButton"
+	delete_cancel_btn.custom_minimum_size = Vector2(200, 48)
+	delete_cancel_btn.pressed.connect(cancel_delete)
+	row.add_child(delete_cancel_btn)
+	var ok := Button.new()
+	ok.text = "Supprimer"
+	ok.custom_minimum_size = Vector2(200, 48)
+	ok.pressed.connect(confirm_delete)
+	row.add_child(ok)
+	v.add_child(row)
+	box.add_child(v)
+	c.add_child(box)
+
+
+# ---------- données affichées ----------
+
+func can_create() -> bool:
+	return SaveManager.can_create()
+
+
+func refresh() -> void:
+	var used := SaveManager.used_count()
+	btn_new.disabled = not can_create()
+	btn_new.theme_type_variation = "AccentButton" if used == 0 else ""
+	if used >= SaveManager.SLOT_COUNT:
+		main_info.text = "%d emplacements utilisés sur %d" % [used, SaveManager.SLOT_COUNT]
+	elif used == 0:
+		main_info.text = "Aucune sauvegarde : commence par une nouvelle partie."
+	else:
+		main_info.text = ""
+	_fill_load_list()
+	_fill_new_list()
+
+
+func _fill_load_list() -> void:
+	for c in load_list.get_children():
+		load_list.remove_child(c)
+		c.queue_free()
+	load_hint.text = "Aucune sauvegarde pour l'instant. Lance une nouvelle partie." if SaveManager.used_count() == 0 else ""
+	for slot in range(1, SaveManager.SLOT_COUNT + 1):
+		var info := SaveManager.read_slot(slot)
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER, 10, Vector2(18, 12))
+		card.custom_minimum_size = Vector2(760, 0)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", 2)
+		h.add_child(v)
+		if info["status"] == "empty":
+			v.add_child(Style.label("Emplacement %d" % slot, 14, Style.FAINT))
+			v.add_child(Style.label("Emplacement libre", 22, Style.FAINT))
+		elif info["status"] == "corrupt":
+			v.add_child(Style.label("Emplacement %d" % slot, 14, Style.FAINT))
+			v.add_child(Style.label("Sauvegarde illisible", 22, Style.ACCENT))
+			var del := Button.new()
+			del.text = "Supprimer"
+			del.custom_minimum_size = Vector2(140, 44)
+			del.pressed.connect(func(): request_delete(slot))
+			h.add_child(del)
+		else:
+			var d: Dictionary = info["data"]
+			v.add_child(Style.label("Emplacement %d" % slot, 14, Style.FAINT))
+			v.add_child(Style.label(str(d["name"]), 24, Style.TEXT))
+			v.add_child(Style.label("Dernière sauvegarde : %s" % SaveManager.format_date(float(d.get("saved_at", 0))), 16, Style.DIM))
+			v.add_child(Style.label(SaveManager.summary(d), 16, Style.ACCENT))
+			var load_b := Button.new()
+			load_b.text = "Charger"
+			load_b.theme_type_variation = "AccentButton"
+			load_b.custom_minimum_size = Vector2(140, 44)
+			load_b.pressed.connect(func(): load_game(slot))
+			h.add_child(load_b)
+			var del2 := Button.new()
+			del2.text = "Supprimer"
+			del2.custom_minimum_size = Vector2(140, 44)
+			del2.pressed.connect(func(): request_delete(slot))
+			h.add_child(del2)
+		card.add_child(h)
+		load_list.add_child(card)
+
+
+func _fill_new_list() -> void:
+	for c in new_list.get_children():
+		new_list.remove_child(c)
+		c.queue_free()
+	name_edits.clear()
+	for slot in range(1, SaveManager.SLOT_COUNT + 1):
+		var info := SaveManager.read_slot(slot)
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER, 10, Vector2(18, 12))
+		card.custom_minimum_size = Vector2(760, 0)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		var l := Style.label("Emplacement %d" % slot, 20, Style.TEXT if info["status"] == "empty" else Style.FAINT)
+		l.custom_minimum_size = Vector2(190, 0)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(l)
+		if info["status"] == "empty":
+			var e := LineEdit.new()
+			e.text = SaveManager.default_name(slot)
+			e.max_length = SaveManager.MAX_NAME
+			e.custom_minimum_size = Vector2(280, 44)
+			e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			e.text_submitted.connect(func(_t: String): _create_from_ui(slot))
+			h.add_child(e)
+			name_edits[slot] = e
+			var go := Button.new()
+			go.text = "Commencer"
+			go.theme_type_variation = "AccentButton"
+			go.custom_minimum_size = Vector2(160, 44)
+			go.pressed.connect(func(): _create_from_ui(slot))
+			h.add_child(go)
+		else:
+			var name_txt := "Emplacement utilisé"
+			if info["status"] == "ok":
+				name_txt = "Utilisé : %s" % str(info["data"]["name"])
+			var u := Style.label(name_txt, 18, Style.FAINT)
+			u.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(u)
+		card.add_child(h)
+		new_list.add_child(card)
+
+
+# ---------- navigation ----------
+
+func show_page(id: String) -> void:
+	current = id
+	title_block.visible = (id == "main")
+	dim.color.a = 0.0 if id == "main" else 0.82   # on gagne de la place sur les écrans détaillés
+	for k in pages:
+		pages[k].visible = (k == id)
+	new_error.text = ""
+	refresh()
+	match id:
+		"main":
+			_safe_focus.call_deferred(btn_load if SaveManager.used_count() > 0 else btn_new)
+		"settings":
+			_safe_focus.call_deferred(settings_panel.tabs.get_tab_bar())
+		"new":
+			if not name_edits.is_empty():
+				_safe_focus.call_deferred(name_edits[name_edits.keys()[0]])
+		"load":
+			for c in load_list.get_children():
+				var b := _first_button(c)
+				if b != null and not b.disabled:
+					_safe_focus.call_deferred(b)
+					break
+
+
+func _safe_focus(c: Control) -> void:
+	if is_instance_valid(c) and c.is_inside_tree() and c.is_visible_in_tree():
+		c.grab_focus()
+
+
+func _first_button(n: Node) -> Button:
+	if n is Button:
+		return n
+	for c in n.get_children():
+		var b := _first_button(c)
+		if b != null:
+			return b
+	return null
+
+
+func _input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel") or event.is_echo():
+		return
+	get_viewport().set_input_as_handled()
+	if delete_overlay.visible:
+		cancel_delete()
+	elif current == "settings":
+		if not settings_panel.consume_escape():
+			show_page("main")
+	elif current != "main":
+		show_page("main")
+
+
+func _quit() -> void:
+	GameSettings.save_now()
+	get_tree().quit()
+
+
+# ---------- actions ----------
+
+func _create_from_ui(slot: int) -> void:
+	var e: LineEdit = name_edits.get(slot)
+	var err := create_game(slot, e.text if e != null else "")
+	if err != "":
+		new_error.text = err
+
+
+func create_game(slot: int, raw_name: String, start := true) -> String:
+	if slot < 1 or slot > SaveManager.SLOT_COUNT:
+		return "Emplacement invalide."
+	if not SaveManager.is_free(slot):
+		return "Cet emplacement est déjà utilisé."
+	var data := SaveManager.new_data(SaveManager.clean_name(raw_name, slot))
+	var err := SaveManager.write_slot(slot, data)
+	if err != "":
+		return "Impossible de créer la partie : %s" % err
+	refresh()
+	if start:
+		_start(slot, data)
+	return ""
+
+
+func load_game(slot: int, start := true) -> String:
+	var info := SaveManager.read_slot(slot)
+	if info["status"] != "ok":
+		return "Sauvegarde introuvable ou illisible."
+	if start:
+		_start(slot, info["data"])
+	return ""
+
+
+func _start(slot: int, data: Dictionary) -> void:
+	SaveManager.active_slot = slot
+	SaveManager.current_data = data
+	GameSettings.save_now()
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func request_delete(slot: int) -> void:
+	var info := SaveManager.read_slot(slot)
+	if info["status"] == "empty":
+		return
+	pending_delete = slot
+	var nm := "cette sauvegarde illisible" if info["status"] == "corrupt" else "la partie « %s »" % str(info["data"]["name"])
+	delete_label.text = "Supprimer %s (emplacement %d) ?" % [nm, slot]
+	delete_overlay.visible = true
+	delete_cancel_btn.grab_focus.call_deferred()
+
+
+func cancel_delete() -> void:
+	pending_delete = 0
+	delete_overlay.visible = false
+	refresh()
+
+
+func confirm_delete() -> void:
+	if pending_delete > 0:
+		SaveManager.delete_slot(pending_delete)
+	pending_delete = 0
+	delete_overlay.visible = false
+	refresh()
+	show_page(current)

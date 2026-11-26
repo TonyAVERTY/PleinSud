@@ -1,0 +1,266 @@
+extends CharacterBody3D
+# Joueur : ZQSD + souris, saut, trois vues (F5), objet tenu dans la main gauche, coup de poing.
+
+const Inventory := preload("res://scripts/inventory.gd")
+
+const SPEED := 4.2
+const MOUSE_SENS := 0.0025
+const GRAVITY := 20.0
+const JUMP_SPEED := 6.2
+const PUNCH_TIME := 0.3
+
+var controls_enabled := true
+var head: Node3D            # pivot de la tête : porte le tangage et la caméra
+var cam: Camera3D
+var pitch := 0.0
+var view_mode := 0          # 0 première personne, 1 vue de dos, 2 vue de face
+var held_id := ""
+var punch_t := -1.0
+
+var model: Node3D           # corps complet (visible hors première personne)
+var viewmodel: Node3D       # bras et objet (visibles en première personne)
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _arm_l: Node3D
+var _arm_r: Node3D
+var _hand_tp: Node3D
+var _hand_fp: Node3D
+var _fist_fp: Node3D
+var _walk := 0.0
+
+
+func _ready() -> void:
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.75
+	shape.shape = cap
+	shape.position.y = 0.875
+	add_child(shape)
+	head = Node3D.new()
+	head.position.y = 1.62
+	add_child(head)
+	cam = Camera3D.new()
+	cam.fov = GameSettings.fov
+	head.add_child(cam)
+	cam.make_current()
+	_build_model()
+	_build_viewmodel()
+	set_view(0)
+	GameSettings.fov_changed.connect(apply_fov)
+
+
+func apply_fov() -> void:
+	cam.fov = GameSettings.fov
+
+
+# ---------- modèles ----------
+
+func _mesh_box(parent: Node, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.85
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _mesh_ball(parent: Node, pos: Vector3, r: float, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	mi.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _build_model() -> void:
+	model = Node3D.new()
+	add_child(model)
+	var jacket := Color(0.24, 0.3, 0.42)
+	var jeans := Color(0.13, 0.15, 0.22)
+	var skin := Color(0.85, 0.68, 0.56)
+	_leg_l = Node3D.new()
+	_leg_l.position = Vector3(-0.11, 0.85, 0)
+	model.add_child(_leg_l)
+	_mesh_box(_leg_l, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans)
+	_mesh_box(_leg_l, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1))
+	_leg_r = Node3D.new()
+	_leg_r.position = Vector3(0.11, 0.85, 0)
+	model.add_child(_leg_r)
+	_mesh_box(_leg_r, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans)
+	_mesh_box(_leg_r, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1))
+	_mesh_box(model, Vector3(0, 1.18, 0), Vector3(0.5, 0.65, 0.28), jacket)
+	_mesh_ball(model, Vector3(0, 1.72, 0), 0.16, skin)
+	_mesh_box(model, Vector3(0, 1.72, -0.15), Vector3(0.06, 0.06, 0.06), Color(0.75, 0.58, 0.46))
+	_mesh_box(model, Vector3(0, 1.86, 0), Vector3(0.34, 0.08, 0.34), Color(0.1, 0.1, 0.12))   # bonnet
+	_arm_l = Node3D.new()
+	_arm_l.position = Vector3(-0.32, 1.45, 0)
+	model.add_child(_arm_l)
+	_mesh_box(_arm_l, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket)
+	_mesh_ball(_arm_l, Vector3(0, -0.6, 0), 0.07, skin)
+	_hand_tp = Node3D.new()
+	_hand_tp.position = Vector3(0, -0.66, -0.04)
+	_arm_l.add_child(_hand_tp)
+	_arm_r = Node3D.new()
+	_arm_r.position = Vector3(0.32, 1.45, 0)
+	model.add_child(_arm_r)
+	_mesh_box(_arm_r, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket)
+	_mesh_ball(_arm_r, Vector3(0, -0.6, 0), 0.07, skin)
+
+
+func _build_viewmodel() -> void:
+	viewmodel = Node3D.new()
+	cam.add_child(viewmodel)
+	var jacket := Color(0.24, 0.3, 0.42)
+	var skin := Color(0.85, 0.68, 0.56)
+	# bras gauche : tient l'objet
+	var al := Node3D.new()
+	al.position = Vector3(-0.3, -0.3, -0.3)
+	al.rotation_degrees = Vector3(18, -8, 0)
+	viewmodel.add_child(al)
+	_mesh_box(al, Vector3(0, 0, 0.05), Vector3(0.1, 0.1, 0.5), jacket)
+	_mesh_ball(al, Vector3(0, 0, -0.22), 0.06, skin)
+	_hand_fp = Node3D.new()
+	_hand_fp.position = Vector3(0, 0.03, -0.3)
+	al.add_child(_hand_fp)
+	# poing droit : sert à frapper
+	_fist_fp = Node3D.new()
+	_fist_fp.position = Vector3(0.3, -0.3, -0.3)
+	_fist_fp.rotation_degrees = Vector3(18, 8, 0)
+	viewmodel.add_child(_fist_fp)
+	_mesh_box(_fist_fp, Vector3(0, 0, 0.05), Vector3(0.1, 0.1, 0.5), jacket)
+	_mesh_ball(_fist_fp, Vector3(0, 0, -0.22), 0.065, skin)
+
+
+func set_held(id: String) -> void:
+	held_id = id
+	for h in [_hand_fp, _hand_tp]:
+		for c in h.get_children():
+			h.remove_child(c)
+			c.queue_free()
+		if id != "":
+			h.add_child(Inventory.model(id))
+	# bras gauche levé quand il tient quelque chose (vue 3e personne)
+	_arm_l.rotation.x = -1.2 if id != "" else 0.0
+
+
+func set_view(mode: int) -> void:
+	view_mode = posmod(mode, 3)
+	model.visible = view_mode != 0
+	viewmodel.visible = view_mode == 0
+	_place_camera()
+
+
+func cycle_view() -> int:
+	set_view(view_mode + 1)
+	return view_mode
+
+
+func view_name() -> String:
+	return ["première personne", "vue de dos", "vue de face"][view_mode]
+
+
+func punch() -> void:
+	if punch_t < 0.0 or punch_t > PUNCH_TIME * 0.6:
+		punch_t = 0.0
+
+
+func look_origin() -> Vector3:
+	return head.global_position
+
+
+func look_dir() -> Vector3:
+	return -head.global_transform.basis.z
+
+
+func set_pitch(p: float) -> void:
+	pitch = clamp(p, -1.4, 1.4)
+	if head != null:
+		head.rotation.x = pitch
+
+
+# ---------- caméra ----------
+
+func _place_camera() -> void:
+	if view_mode == 0:
+		cam.position = Vector3.ZERO
+		cam.rotation = Vector3.ZERO
+		return
+	var local := Vector3(0, 0.35, 3.2) if view_mode == 1 else Vector3(0, 0.15, -3.0)
+	cam.rotation = Vector3.ZERO if view_mode == 1 else Vector3(0, PI, 0)
+	var from := head.global_position
+	var to := head.to_global(local)
+	if is_inside_tree():
+		var q := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			to = hit["position"] + (from - to).normalized() * 0.25
+	cam.global_position = to
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not controls_enabled:
+		return
+	# (en mode headless des tests, la souris n'est jamais réellement capturée)
+	var can_look := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name() == "headless"
+	if event is InputEventMouseMotion and can_look:
+		var k := MOUSE_SENS * GameSettings.mouse_sens
+		rotate_y(-event.relative.x * k)
+		var dy: float = event.relative.y * k
+		if GameSettings.invert_y:
+			dy = -dy
+		set_pitch(pitch - dy)
+
+
+func _physics_process(delta: float) -> void:
+	var dir := Vector3.ZERO
+	if controls_enabled:
+		var v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		dir = transform.basis * Vector3(v.x, 0.0, v.y)
+	velocity.x = dir.x * SPEED
+	velocity.z = dir.z * SPEED
+	if is_on_floor():
+		velocity.y = 0.0
+		if controls_enabled and Input.is_action_just_pressed("jump"):
+			velocity.y = JUMP_SPEED
+	else:
+		velocity.y -= GRAVITY * delta
+	move_and_slide()
+	_animate(delta)
+	_place_camera()
+
+
+func _animate(delta: float) -> void:
+	var speed := Vector2(velocity.x, velocity.z).length()
+	if speed > 0.2 and is_on_floor():
+		_walk += delta * speed * 2.2
+	else:
+		_walk = lerpf(_walk, round(_walk / PI) * PI, 8.0 * delta)
+	var swing := sin(_walk) * 0.6 * clampf(speed / SPEED, 0.0, 1.0)
+	_leg_l.rotation.x = swing
+	_leg_r.rotation.x = -swing
+	if held_id == "":
+		_arm_l.rotation.x = -swing * 0.8
+	_arm_r.rotation.x = swing * 0.8
+	var fist_z := 0.0
+	if punch_t >= 0.0:
+		punch_t += delta
+		var k := sin(PI * clampf(punch_t / PUNCH_TIME, 0.0, 1.0))
+		_arm_r.rotation.x = -1.5 * k
+		fist_z = -0.35 * k
+		if punch_t >= PUNCH_TIME:
+			punch_t = -1.0
+	_fist_fp.position = Vector3(0.3, -0.3, -0.3 + fist_z)
+	# léger balancement de l'objet tenu en première personne
+	viewmodel.position = Vector3(0, sin(_walk * 2.0) * 0.006 * clampf(speed / SPEED, 0.0, 1.0), 0)

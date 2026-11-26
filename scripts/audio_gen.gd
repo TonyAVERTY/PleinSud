@@ -1,0 +1,82 @@
+extends RefCounted
+# Sons générés en code (budget 0 € : aucun fichier audio externe).
+
+
+static func render(events: Array, total: float, rate := 22050, loop := false) -> AudioStreamWAV:
+	# events : [fréquence, début (s), durée (s), volume]
+	var n := int(total * rate)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for e in events:
+		var f: float = e[0]
+		var i0 := int(float(e[1]) * rate)
+		var cnt := int(float(e[2]) * rate)
+		var vol: float = e[3]
+		for k in range(cnt):
+			var i := i0 + k
+			if i >= n:
+				break
+			var x := float(k) / float(cnt)
+			var env := 0.0
+			if loop:
+				env = pow(sin(PI * x), 2.0)
+			else:
+				env = minf(1.0, float(k) / (0.004 * rate)) * exp(-5.0 * x)
+			buf[i] += sin(TAU * f * float(k) / rate) * vol * env
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in range(n):
+		data.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	if loop:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = n
+	return w
+
+
+static func click() -> AudioStreamWAV:
+	return render([[880.0, 0.0, 0.08, 0.5]], 0.1)
+
+
+static func phone() -> AudioStreamWAV:
+	return render([[660.0, 0.0, 0.12, 0.45], [880.0, 0.1, 0.16, 0.45]], 0.3)
+
+
+static func message() -> AudioStreamWAV:
+	return render([[1175.0, 0.0, 0.14, 0.4], [1568.0, 0.12, 0.25, 0.4]], 0.45)
+
+
+static func sale() -> AudioStreamWAV:
+	return render([[988.0, 0.0, 0.15, 0.4], [1319.0, 0.1, 0.15, 0.4], [1568.0, 0.2, 0.35, 0.4]], 0.6)
+
+
+static func hit() -> AudioStreamWAV:
+	return render([[120.0, 0.0, 0.14, 0.8], [75.0, 0.02, 0.18, 0.7]], 0.22)
+
+
+static func hurt() -> AudioStreamWAV:
+	return render([[170.0, 0.0, 0.18, 0.8], [105.0, 0.05, 0.28, 0.7]], 0.4)
+
+
+static func nope() -> AudioStreamWAV:
+	return render([[190.0, 0.0, 0.18, 0.5]], 0.2)
+
+
+static func pad() -> AudioStreamWAV:
+	# Nappe lente et douce, 12 s, bouclable (chaque accord démarre et finit à zéro).
+	var chords := [
+		[220.0, 261.6, 329.6],
+		[174.6, 220.0, 261.6],
+		[196.0, 261.6, 329.6],
+		[196.0, 246.9, 293.7],
+	]
+	var ev := []
+	for i in range(chords.size()):
+		for f in chords[i]:
+			ev.append([f, i * 3.0, 3.0, 0.1])
+	return render(ev, 12.0, 8000, true)

@@ -1,0 +1,484 @@
+extends VBoxContainer
+# Écran Paramètres (4 onglets), partagé par le menu principal et le menu pause.
+
+signal back_requested
+
+const Style := preload("res://scripts/style.gd")
+const CONFIRM_SECONDS := 15.0
+
+var tabs: TabContainer
+var key_buttons := {}
+var capturing := ""
+var conflict := {}
+var status_label: Label
+var conflict_box: HBoxContainer
+var conflict_label: Label
+var confirm_box: PanelContainer
+var confirm_label: Label
+var confirm_time := 0.0
+var snapshot := {}
+var ctl := {}
+var fps_auto_note := false
+
+
+func _ready() -> void:
+	theme = Style.theme()
+	add_theme_constant_override("separation", 12)
+	var header := HBoxContainer.new()
+	var title := Style.label("Paramètres", 34, Style.ACCENT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var back := Button.new()
+	back.text = "Retour"
+	back.custom_minimum_size = Vector2(160, 44)
+	back.pressed.connect(func(): back_requested.emit())
+	header.add_child(back)
+	ctl["back"] = back
+	add_child(header)
+
+	confirm_box = Style.panel(Style.BG_RAISED, Style.ACCENT, 8, Vector2(14, 10))
+	var cb := HBoxContainer.new()
+	cb.add_theme_constant_override("separation", 14)
+	confirm_label = Style.label("", 18)
+	confirm_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cb.add_child(confirm_label)
+	var keep := Button.new()
+	keep.text = "Conserver"
+	keep.theme_type_variation = "AccentButton"
+	keep.pressed.connect(_keep_video)
+	cb.add_child(keep)
+	var undo := Button.new()
+	undo.text = "Annuler"
+	undo.pressed.connect(_revert_video)
+	cb.add_child(undo)
+	confirm_box.add_child(cb)
+	confirm_box.visible = false
+	add_child(confirm_box)
+	ctl["confirm_keep"] = keep
+
+	tabs = TabContainer.new()
+	tabs.custom_minimum_size = Vector2(820, 370)
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(tabs)
+	tabs.get_tab_bar().focus_mode = Control.FOCUS_ALL
+	_build_controls_tab()
+	_build_video_tab()
+	_build_audio_tab()
+	_build_ui_tab()
+
+	_sync_all()
+
+
+func focus_first() -> void:
+	tabs.get_tab_bar().grab_focus()
+
+
+func _process(delta: float) -> void:
+	if confirm_box.visible:
+		confirm_time -= delta
+		confirm_label.text = "Conserver ces réglages d'affichage ? Retour automatique dans %d s." % maxi(0, ceili(confirm_time))
+		if confirm_time <= 0.0:
+			_revert_video()
+
+
+# ---------- helpers de construction ----------
+
+func _tab() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	tabs.add_child(v)
+	return v
+
+
+func _row(parent: Control, text: String, control: Control, label_width := 300) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 16)
+	var l := Style.label(text, 19)
+	l.custom_minimum_size = Vector2(label_width, 0)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r.add_child(l)
+	r.add_child(control)
+	parent.add_child(r)
+	return r
+
+
+func _slider(parent: Control, text: String, id: String, lo: float, hi: float, step: float, fmt: Callable, on_change: Callable) -> void:
+	var box := HBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 12)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.custom_minimum_size = Vector2(280, 28)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var val := Style.label("", 18, Style.DIM)
+	val.custom_minimum_size = Vector2(80, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	s.value_changed.connect(func(v: float):
+		val.text = fmt.call(v)
+		on_change.call(v))
+	box.add_child(s)
+	box.add_child(val)
+	_row(parent, text, box)
+	ctl[id] = s
+	ctl[id + "_label"] = val
+	ctl[id + "_fmt"] = fmt
+
+
+func _option(items: Array, on_select: Callable) -> OptionButton:
+	var o := OptionButton.new()
+	o.custom_minimum_size = Vector2(260, 40)
+	for it in items:
+		o.add_item(it)
+	o.item_selected.connect(on_select)
+	return o
+
+
+func _defaults_button(parent: Control, on_press: Callable) -> void:
+	var b := Button.new()
+	b.text = "Valeurs par défaut"
+	b.custom_minimum_size = Vector2(240, 42)
+	b.pressed.connect(on_press)
+	parent.add_child(b)
+
+
+func _check(text: String, on_toggle: Callable) -> CheckBox:
+	var c := CheckBox.new()
+	c.text = text
+	c.toggled.connect(on_toggle)
+	return c
+
+
+# ---------- onglet Commandes ----------
+
+func _build_controls_tab() -> void:
+	var t := _tab()
+	t.name = "Commandes"
+	t.add_child(Style.wrap_label("Clique sur une commande, puis appuie sur la nouvelle touche. Échap annule la saisie.", 17, Style.DIM, 760))
+	for a in GameSettings.ACTIONS:
+		var id: String = a["id"]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(300, 34)
+		b.pressed.connect(func(): _on_key_button(id))
+		_row(t, a["label"], b)
+		key_buttons[id] = b
+	var fixed := Style.label("Non modifiables : Échap = pause · clic gauche = frapper · touches 1 à 9 ou molette = inventaire", 16, Style.FAINT)
+	t.add_child(fixed)
+	conflict_box = HBoxContainer.new()
+	conflict_box.add_theme_constant_override("separation", 12)
+	conflict_label = Style.label("", 18, Style.ACCENT)
+	conflict_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	conflict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	conflict_box.add_child(conflict_label)
+	var swap := Button.new()
+	swap.text = "Échanger"
+	swap.theme_type_variation = "AccentButton"
+	swap.pressed.connect(func(): resolve_conflict(true))
+	conflict_box.add_child(swap)
+	var cancel := Button.new()
+	cancel.text = "Annuler"
+	cancel.pressed.connect(func(): resolve_conflict(false))
+	conflict_box.add_child(cancel)
+	conflict_box.visible = false
+	t.add_child(conflict_box)
+	ctl["conflict_swap"] = swap
+	status_label = Style.label("", 17, Style.DIM)
+	t.add_child(status_label)
+	_defaults_button(t, func():
+		cancel_capture()
+		GameSettings.reset_controls()
+		status_label.text = "Commandes rétablies par défaut."
+		_sync_controls())
+
+
+func _on_key_button(action: String) -> void:
+	if capturing == action:
+		cancel_capture()
+		return
+	begin_capture(action)
+
+
+func begin_capture(action: String) -> void:
+	conflict = {}
+	conflict_box.visible = false
+	capturing = action
+	_sync_controls()
+	status_label.text = "Appuie sur la nouvelle touche pour « %s » (Échap : annuler)." % GameSettings.action_label(action)
+
+
+func cancel_capture() -> void:
+	capturing = ""
+	conflict = {}
+	conflict_box.visible = false
+	_sync_controls()
+	status_label.text = "Saisie annulée."
+
+
+func _input(event: InputEvent) -> void:
+	if capturing == "" or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var code: int = event.keycode
+	if code == 0:
+		code = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
+	if code == KEY_ESCAPE or code == 0:
+		return
+	get_viewport().set_input_as_handled()
+	try_assign(capturing, code)
+
+
+func try_assign(action: String, code: int) -> String:
+	var other := GameSettings.action_using(code, action)
+	if int(GameSettings.bindings[action]) == code:
+		capturing = ""
+		status_label.text = "Touche inchangée."
+		_sync_controls()
+		return "same"
+	if other == "":
+		GameSettings.set_binding(action, code)
+		capturing = ""
+		status_label.text = "« %s » : %s." % [GameSettings.action_label(action), GameSettings.keycode_text(code)]
+		GameSettings.play_sfx("click")
+		_sync_controls()
+		return "assigned"
+	capturing = ""
+	conflict = {"action": action, "code": code, "other": other}
+	conflict_label.text = "La touche %s est déjà utilisée par « %s ». L'échanger avec « %s » ?" % [
+		GameSettings.keycode_text(code), GameSettings.action_label(other), GameSettings.action_label(action)]
+	conflict_box.visible = true
+	status_label.text = ""
+	_sync_controls()
+	ctl["conflict_swap"].grab_focus()
+	return "conflict"
+
+
+func resolve_conflict(swap: bool) -> void:
+	if conflict.is_empty():
+		return
+	var action: String = conflict["action"]
+	var other: String = conflict["other"]
+	if swap:
+		var old: int = GameSettings.bindings[action]
+		GameSettings.swap_bindings(action, other)
+		status_label.text = "Échangé : « %s » = %s, « %s » = %s." % [
+			GameSettings.action_label(action), GameSettings.keycode_text(conflict["code"]),
+			GameSettings.action_label(other), GameSettings.keycode_text(old)]
+		GameSettings.play_sfx("click")
+	else:
+		status_label.text = "Changement annulé."
+	conflict = {}
+	conflict_box.visible = false
+	_sync_controls()
+	if key_buttons.has(action):
+		key_buttons[action].grab_focus()
+
+
+func consume_escape() -> bool:
+	# Appelé par le menu parent : retourne true si Échap a été utilisé ici.
+	if confirm_box.visible:
+		_revert_video()
+		return true
+	if not conflict.is_empty():
+		resolve_conflict(false)
+		return true
+	if capturing != "":
+		cancel_capture()
+		return true
+	return false
+
+
+func is_busy() -> bool:
+	return confirm_box.visible or capturing != "" or not conflict.is_empty()
+
+
+# ---------- onglet Vidéo ----------
+
+func _build_video_tab() -> void:
+	var t := _tab()
+	t.name = "Vidéo"
+	var mode := _option(["Fenêtré", "Plein écran"], func(i: int): _video_change(func(): GameSettings.set_display_mode(i)))
+	ctl["mode"] = mode
+	_row(t, "Mode d'affichage", mode)
+	var res := OptionButton.new()
+	res.custom_minimum_size = Vector2(260, 40)
+	res.item_selected.connect(func(i: int):
+		var r: Vector2i = GameSettings.available_resolutions()[i]
+		_video_change(func(): GameSettings.set_resolution(r)))
+	ctl["res"] = res
+	_row(t, "Résolution (mode fenêtré)", res)
+	var vs := _check("Activée", func(v: bool):
+		GameSettings.set_vsync(v)
+		_sync_fps_note())
+	ctl["vsync"] = vs
+	_row(t, "Synchronisation verticale", vs)
+	var fps_items := []
+	for f in GameSettings.FPS_OPTIONS:
+		fps_items.append("Illimitée" if f == 0 else "%d FPS" % f)
+	var fps := _option(fps_items, func(i: int):
+		GameSettings.set_fps_limit(GameSettings.FPS_OPTIONS[i])
+		if GameSettings.fps_limit == 0 and GameSettings.vsync:
+			# la VSync plafonne aux Hz de l'écran : sans la couper, « Illimitée » ne changerait rien
+			GameSettings.set_vsync(false)
+			(ctl["vsync"] as CheckBox).set_pressed_no_signal(false)
+			fps_auto_note = true
+		_sync_fps_note())
+	ctl["fps"] = fps
+	_row(t, "Limite de FPS", fps)
+	var note := Style.wrap_label("", 16, Style.ACCENT, 760)
+	ctl["fps_note"] = note
+	t.add_child(note)
+	var names := []
+	for q in GameSettings.QUALITY:
+		names.append(q["name"])
+	var qual := _option(names, func(i: int):
+		GameSettings.set_quality(i)
+		_sync_video())
+	ctl["quality"] = qual
+	_row(t, "Préréglage graphique", qual)
+	var desc := Style.wrap_label("", 16, Style.DIM, 760)
+	ctl["quality_desc"] = desc
+	t.add_child(desc)
+	_defaults_button(t, func():
+		if not confirm_box.visible:
+			snapshot = GameSettings.video_snapshot()
+		var before: Dictionary = snapshot
+		GameSettings.reset_video()
+		_sync_video()
+		if before != GameSettings.video_snapshot():
+			_show_confirm())
+
+
+func _video_change(change: Callable) -> void:
+	if not confirm_box.visible:
+		snapshot = GameSettings.video_snapshot()
+	change.call()
+	_sync_video()
+	if snapshot != GameSettings.video_snapshot():
+		_show_confirm()
+
+
+func _show_confirm() -> void:
+	confirm_time = CONFIRM_SECONDS
+	confirm_box.visible = true
+	ctl["confirm_keep"].grab_focus()
+
+
+func _keep_video() -> void:
+	confirm_box.visible = false
+	snapshot = {}
+
+
+func _revert_video() -> void:
+	if not confirm_box.visible:
+		return
+	confirm_box.visible = false
+	if not snapshot.is_empty():
+		GameSettings.restore_video(snapshot)
+	snapshot = {}
+	_sync_video()
+
+
+# ---------- onglet Audio ----------
+
+func _build_audio_tab() -> void:
+	var t := _tab()
+	t.name = "Audio"
+	var pct := func(v: float) -> String: return "%d %%" % roundi(v * 100.0)
+	_slider(t, "Volume général", "vol_master", 0.0, 1.0, 0.01, pct, func(v: float): GameSettings.set_volume("master", v))
+	_slider(t, "Musique", "vol_music", 0.0, 1.0, 0.01, pct, func(v: float): GameSettings.set_volume("music", v))
+	_slider(t, "Effets sonores", "vol_sfx", 0.0, 1.0, 0.01, pct, func(v: float): GameSettings.set_volume("sfx", v))
+	t.add_child(Style.wrap_label("La musique d'ambiance joue en continu : tu entends le changement tout de suite. Un petit bip confirme les réglages général et effets.", 16, Style.DIM, 760))
+	_defaults_button(t, func():
+		GameSettings.reset_audio()
+		_sync_audio())
+
+
+# ---------- onglet Interface et souris ----------
+
+func _build_ui_tab() -> void:
+	var t := _tab()
+	t.name = "Interface et souris"
+	_slider(t, "Sensibilité de la souris", "sens", 0.2, 3.0, 0.05, func(v: float) -> String: return "×%.2f" % v, func(v: float): GameSettings.set_mouse_sens(v))
+	var inv := _check("Inverser l'axe vertical", func(v: bool): GameSettings.set_invert_y(v))
+	ctl["invert"] = inv
+	_row(t, "Axe vertical", inv)
+	_slider(t, "Taille du HUD", "hud", 0.8, 1.5, 0.05, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float): GameSettings.set_hud_scale(v))
+	_slider(t, "Champ de vision (FOV)", "fov", 60.0, 110.0, 1.0, func(v: float) -> String: return "%d°" % roundi(v), func(v: float): GameSettings.set_fov(v))
+	var cross := _check("Afficher le viseur", func(v: bool): GameSettings.set_crosshair(v))
+	ctl["cross"] = cross
+	_row(t, "Viseur", cross)
+	var fpsb := _check("Afficher les FPS et les stats de rendu", func(v: bool): GameSettings.set_show_fps(v))
+	ctl["fps_show"] = fpsb
+	_row(t, "Statistiques", fpsb)
+	_defaults_button(t, func():
+		GameSettings.reset_ui()
+		_sync_ui())
+
+
+# ---------- synchronisation contrôles <- réglages ----------
+
+func _sync_all() -> void:
+	_sync_controls()
+	_sync_video()
+	_sync_audio()
+	_sync_ui()
+
+
+func _sync_controls() -> void:
+	for id in key_buttons:
+		var b: Button = key_buttons[id]
+		if capturing == id:
+			b.text = "Appuie sur une touche…"
+		else:
+			b.text = GameSettings.key_text(id)
+
+
+func _sync_video() -> void:
+	var mode: OptionButton = ctl["mode"]
+	mode.select(GameSettings.display_mode)
+	var res: OptionButton = ctl["res"]
+	res.clear()
+	var list := GameSettings.available_resolutions()
+	for i in range(list.size()):
+		res.add_item("%d × %d" % [list[i].x, list[i].y])
+		if list[i] == GameSettings.resolution:
+			res.select(i)
+	res.disabled = GameSettings.display_mode == 1
+	(ctl["vsync"] as CheckBox).set_pressed_no_signal(GameSettings.vsync)
+	(ctl["fps"] as OptionButton).select(maxi(0, GameSettings.FPS_OPTIONS.find(GameSettings.fps_limit)))
+	(ctl["quality"] as OptionButton).select(GameSettings.quality)
+	_sync_fps_note()
+	(ctl["quality_desc"] as Label).text = GameSettings.quality_description(GameSettings.quality)
+
+
+func _sync_fps_note() -> void:
+	var note: Label = ctl["fps_note"]
+	var hz := DisplayServer.screen_get_refresh_rate() if DisplayServer.get_name() != "headless" else 60.0
+	if GameSettings.vsync:
+		note.text = "VSync active : les FPS sont plafonnés à la fréquence de ton écran (%d Hz), quelle que soit la limite choisie." % roundi(hz)
+	elif GameSettings.fps_limit == 0:
+		note.text = ("VSync désactivée automatiquement pour permettre des FPS illimités. " if fps_auto_note else "") + "FPS non limités (des déchirures d'image sont possibles)."
+	else:
+		note.text = "Limite appliquée : %d FPS." % GameSettings.fps_limit
+
+
+func _set_slider(id: String, v: float) -> void:
+	var s: HSlider = ctl[id]
+	s.set_value_no_signal(v)
+	(ctl[id + "_label"] as Label).text = (ctl[id + "_fmt"] as Callable).call(v)
+
+
+func _sync_audio() -> void:
+	_set_slider("vol_master", GameSettings.vol_master)
+	_set_slider("vol_music", GameSettings.vol_music)
+	_set_slider("vol_sfx", GameSettings.vol_sfx)
+
+
+func _sync_ui() -> void:
+	_set_slider("sens", GameSettings.mouse_sens)
+	_set_slider("hud", GameSettings.hud_scale)
+	_set_slider("fov", GameSettings.fov)
+	(ctl["invert"] as CheckBox).set_pressed_no_signal(GameSettings.invert_y)
+	(ctl["cross"] as CheckBox).set_pressed_no_signal(GameSettings.crosshair)
+	(ctl["fps_show"] as CheckBox).set_pressed_no_signal(GameSettings.show_fps)
