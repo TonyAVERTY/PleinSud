@@ -134,3 +134,10 @@
 - Appels avec Yanis : vraie conversation à lire, avec des réponses à choisir, qui établit qu'il est le meilleur ami d'enfance (maternelle, rue des Goélands, balcon aux deux chaises, le million pour le rejoindre). Quatre appels écrits, puis des appels variés selon l'argent et les souvenirs. Chaque appel est conservé dans les messages. Souvenirs, promesses et confidences conservés.
 - Image : l'enseigne de la laverie est un fichier WebP nommé .jpg : le chargement reconnaît maintenant le vrai format.
 - Tests : modes `violence`, `intro` (appel), `clicks`.
+
+## 2026-11-26 — Volets, rideaux, plant vu par la fenêtre, poursuite
+- Volets et rideaux : on peut les fermer comme les ouvrir (fond du studio et deux fenêtres côté rue). Les rideaux ont leur propre interaction. État sauvegardé (`curtains_closed`). Les volets de la rue sont dessinés dehors et dedans.
+- Plant : placé dans une tente de culture (ouverte seulement côté pièce). Un agent qui longe la façade (1,2 s devant une fenêtre) voit le plant seulement si volets ET rideaux sont ouverts : il fonce vers la porte, l'enfonce si elle est fermée, puis te poursuit.
+- Poursuite : musique rapide pendant que des agents te courent après (retour à la nappe quand ils lâchent). Le joueur court plus vite (4,2 contre 3,2) : on peut fuir. Un agent collé à toi (2 m) pendant 3 s t'arrête (garde à vue, amende, plant détruit si c'est lui qu'il a vu) ; la prise se relâche si tu t'éloignes. Vaut aussi pour la weed en main.
+- Tests : `violence` étendu (rideaux, volets, vue par la fenêtre, 3 s, fuite).
+- À faire : régler à l'oreille la musique et la distance de contact.

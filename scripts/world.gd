@@ -29,6 +29,9 @@ var pickups := {}            # id -> {"node", "item", "qty", "name", "offset"}
 var bed_point := Vector3(-2.4, 0.6, -5.6)
 var spots := {}              # id -> {"point", "dot"} : endroits où l'on peut interagir
 var shutters: Node3D
+var front_shutters: Node3D
+var front_glows: Array = []
+var curtain_panels: Array = []
 var plant_node: Node3D
 var door_pivot: Node3D
 var door_body: StaticBody3D
@@ -384,6 +387,36 @@ func follow(pos: Vector3) -> void:
 
 func set_shutters(open: bool) -> void:
 	shutters.visible = not open
+	front_shutters.visible = not open
+	for g in front_glows:
+		g.visible = open
+
+
+func set_curtains(closed: bool) -> void:
+	for p in curtain_panels:
+		var n: Node3D = p["node"]
+		n.position.x = float(p["cx"]) if closed else float(p["ox"])
+		n.scale.x = float(p["cw"]) if closed else float(p["ow"])
+
+
+func _curtain_panel(pos: Vector3, open_x: float, closed_x: float, open_w: float, closed_w: float, h: float, col: Color) -> void:
+	var n := Node3D.new()
+	n.position = Vector3(open_x, pos.y, pos.z)
+	add_child(n)
+	box(n, Vector3.ZERO, Vector3(1.0, h, 0.06), col, false)
+	n.scale.x = open_w
+	curtain_panels.append({"node": n, "ox": open_x, "cx": closed_x, "ow": open_w, "cw": closed_w})
+
+
+func _front_shutter(sx: float) -> void:
+	# Volets intérieur et extérieur de la fenêtre côté rue, fermés tant que le joueur n'a pas ouvert.
+	var wood := Color(0.33, 0.3, 0.27)
+	var slat := Color(0.2, 0.18, 0.16)
+	box(front_shutters, Vector3(sx, 1.7, -0.86), Vector3(1.34, 1.64, 0.05), wood, false)
+	box(front_shutters, Vector3(sx, 1.7, -1.22), Vector3(1.3, 1.6, 0.04), wood, false)
+	for i in range(7):
+		box(front_shutters, Vector3(sx, 1.0 + i * 0.25, -0.82), Vector3(1.28, 0.03, 0.03), slat, false)
+		box(front_shutters, Vector3(sx, 1.0 + i * 0.25, -1.25), Vector3(1.24, 0.03, 0.03), slat, false)
 
 
 func set_plant(visible_plant: bool) -> void:
@@ -628,9 +661,16 @@ func _studio() -> void:
 	box(self, Vector3(0, 2.4, -0.95), Vector3(1.46, 0.14, 0.25), wood, false)
 	text3d(self, "STUDIO 12", Vector3(0, 2.78, -0.93), 0.004, Color(1.0, 0.9, 0.7))
 	box(self, Vector3(0, 0.03, -0.55), Vector3(1.4, 0.04, 0.8), Color(0.35, 0.2, 0.2), false)   # paillasson
+	front_shutters = Node3D.new()
+	add_child(front_shutters)
 	for sx in [-1.9, 1.9]:
 		_window(sx, 1.7, -1.0, 1.0, true, true)
-		box(self, Vector3(sx, 1.7, -1.23), Vector3(1.2, 1.0, 0.05), Color(0.15, 0.25, 0.5), false, 0.6)
+		front_glows.append(box(self, Vector3(sx, 1.7, -1.23), Vector3(1.2, 1.0, 0.05), Color(0.15, 0.25, 0.5), false, 0.6))
+		_front_shutter(sx)
+		_curtain_panel(Vector3(0, 1.65, -1.32), sx - 0.8, sx - 0.33, 0.3, 0.66, 1.5, Color(0.6, 0.25, 0.25))
+		_curtain_panel(Vector3(0, 1.65, -1.32), sx + 0.8, sx + 0.33, 0.3, 0.66, 1.5, Color(0.6, 0.25, 0.25))
+		spots["shutters_f%d" % (1 if sx < 0.0 else 2)] = {"point": Vector3(sx, 1.9, -1.25), "dot": 0.93}
+		spots["curtains_f%d" % (1 if sx < 0.0 else 2)] = {"point": Vector3(sx + (0.7 if sx > 0.0 else -0.7), 1.2, -1.3), "dot": 0.96}
 	box(self, Vector3(4.6, 3.6, -0.97), Vector3(2.0, 0.45, 0.05), Color(0.1, 0.25, 0.55), false, 0.3)
 	text3d(self, "RUE DES GOÉLANDS", Vector3(4.6, 3.6, -0.93), 0.0035, Color(1, 1, 1), false, 4)
 	# intérieur : plinthes, fenêtre de nuit avec rideaux
@@ -640,8 +680,9 @@ func _studio() -> void:
 	box(self, Vector3(2.97, 0.07, -4.05), Vector3(0.04, 0.14, 5.7), base, false)
 	box(self, Vector3(0, 1.7, -6.9), Vector3(1.7, 1.3, 0.04), Color(0.92, 0.9, 0.86), false)
 	box(self, Vector3(0, 1.7, -6.87), Vector3(1.5, 1.1, 0.03), Color(0.12, 0.2, 0.42), false, 0.9)
-	box(self, Vector3(-1.0, 1.65, -6.82), Vector3(0.45, 1.5, 0.06), Color(0.6, 0.25, 0.25), false)
-	box(self, Vector3(1.0, 1.65, -6.82), Vector3(0.45, 1.5, 0.06), Color(0.6, 0.25, 0.25), false)
+	_curtain_panel(Vector3(0, 1.65, -6.82), -1.0, -0.43, 0.45, 0.86, 1.5, Color(0.6, 0.25, 0.25))
+	_curtain_panel(Vector3(0, 1.65, -6.82), 1.0, 0.43, 0.45, 0.86, 1.5, Color(0.6, 0.25, 0.25))
+	spots["curtains"] = {"point": Vector3(1.05, 1.0, -6.6), "dot": 0.95}
 	box(self, Vector3(0, 2.5, -6.8), Vector3(2.5, 0.05, 0.05), Color(0.3, 0.25, 0.2), false)
 	# mobilier
 	var oak := Color(0.45, 0.32, 0.2)
@@ -677,6 +718,14 @@ func _studio() -> void:
 		var ang := TAU * float(i) / 5.0
 		ball(plant_node, Vector3(cos(ang) * 0.12, 0.8 + (i % 2) * 0.12, sin(ang) * 0.12), 0.17, Color(0.2, 0.55, 0.3), 0.25)
 	ball(plant_node, Vector3(0, 1.05, 0), 0.2, Color(0.3, 0.75, 0.4), 0.5)
+	# tente de culture : le plant n'est plus visible que par le côté ouvert, tourné vers le fond de la pièce
+	var tent := Color(0.1, 0.11, 0.1)
+	box(pot_n, Vector3(0, 0.9, 0.5), Vector3(1.0, 1.8, 0.04), tent, false)
+	box(pot_n, Vector3(0, 0.9, -0.5), Vector3(1.0, 1.8, 0.04), tent, false)
+	box(pot_n, Vector3(0.5, 0.9, 0), Vector3(0.04, 1.8, 1.0), tent, false)
+	box(pot_n, Vector3(0, 1.82, 0), Vector3(1.04, 0.04, 1.04), tent, false)
+	box(pot_n, Vector3(-0.5, 0.9, 0.38), Vector3(0.04, 1.8, 0.24), tent, false)
+	box(pot_n, Vector3(0, 1.74, 0), Vector3(0.7, 0.05, 0.7), Color(0.85, 0.3, 0.75), false, 1.2)
 	spots["pot"] = {"point": Vector3(2.35, 0.8, -6.4), "dot": 0.9}
 	var keys := Inventory.model("cles")
 	keys.position = Vector3(0.3, 0.82, -6.2)

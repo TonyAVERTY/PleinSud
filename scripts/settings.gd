@@ -49,6 +49,7 @@ var show_fps := true
 var fov := 75.0
 
 var music_player: AudioStreamPlayer
+var _pad_stream: AudioStream
 var sfx_players: Array = []
 var sfx := {}
 var _dirty := false
@@ -407,6 +408,18 @@ func _setup_sounds() -> void:
 	music_player.bus = "Musique"
 	music_player.stream = AudioGen.pad()
 	add_child(music_player)
+	music_player.play()
+
+
+func set_chase_music(on: bool) -> void:
+	if music_player == null:
+		return
+	if on:
+		if _pad_stream == null:
+			_pad_stream = music_player.stream
+		music_player.stream = AudioGen.chase()
+	elif _pad_stream != null:
+		music_player.stream = _pad_stream
 	music_player.play()
 
 

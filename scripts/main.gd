@@ -27,6 +27,10 @@ const GUN_RANGE := 12.0
 const GUN_COOLDOWN := 1.5
 const ARREST_SIGHT := 9.0         # distance à laquelle la patrouille repère de la weed en main
 const ARREST_SECONDS := 1.5
+const ARREST_CONTACT := 2.0       # distance à laquelle l'agent te tient
+const ARREST_HOLD := 3.0          # secondes collé à toi avant l'arrestation
+const WINDOW_SPY_SECONDS := 1.2   # temps passé devant une fenêtre dégagée avant d'apercevoir les plants
+const DOOR_BREACH_SECONDS := 1.5
 const SEARCH_CHANCE := 0.25       # parler à un policier avec de la weed sur soi : 1 chance sur 4 d'être fouillé
 const SEARCH_FINE := 80
 const ARREST_FINE := 150
@@ -159,6 +163,11 @@ var _events_timer := 0.0
 var _sight_t := 0.0
 var _yc := {}
 var _arrest_cd := 0.0
+var _spy_t := 0.0
+var _spy_cd := 0.0
+var _chase_on := false
+var _chase_arrested := false
+var _arrest_plant := false
 var _siren_day := 0
 var dialog_open := false
 var _dialog: Dictionary = {}
@@ -297,6 +306,7 @@ func _sync_world() -> void:
 	world.rennes.set_car(camp.car_zone if camp.owns_car else "")
 	_update_cue()
 	world.set_shutters(camp.shutters_open)
+	world.set_curtains(camp.curtains_closed)
 	world.set_plant(camp.pot["state"] != "empty")
 
 
@@ -946,12 +956,15 @@ func attack() -> String:
 	return "hit"
 
 
-func _anger(key: String, armed: bool, gun := false, arrest := false) -> void:
+func _anger(key: String, armed: bool, gun := false, arrest := false, breach := false) -> void:
 	var st: Dictionary = npc_ai.get(key, {"armed": false, "gun": false, "arrest": false, "t": ANGER_SECONDS, "cd": 0.6})
 	st["armed"] = bool(st["armed"]) or armed
 	st["gun"] = bool(st["gun"]) or gun
 	if arrest and not bool(st["gun"]):
 		st["arrest"] = true
+		st["catch"] = 0.0
+		st["door_t"] = 0.0
+		st["breach"] = breach
 	st["t"] = 40.0 if st["gun"] else ANGER_SECONDS
 	npc_ai[key] = st
 	world.set_angry(key, true, st["armed"], st["gun"])
@@ -1024,17 +1037,41 @@ func _update_npcs(delta: float) -> void:
 			continue
 		var blocked := _wall_blocks(n.global_position, player.global_position)
 		var stop := 6.0 if gun else (1.2 if arrest else NPC_REACH)
+		# Le joueur est dans le studio : l'agent passe par la porte (et l'enfonce si elle est fermée).
+		var move_to := to
+		var move_dist := dist
+		if arrest and player.global_position.z < -1.1 and player.global_position.z > -7.0 and absf(player.global_position.x) < 3.1 and n.position.z > -1.5:
+			move_to = Vector3(0.0, 0.0, -1.5) - n.global_position
+			move_to.y = 0.0
+			move_dist = move_to.length()
+			if blocked and bool(st.get("breach", false)) and n.position.z > -0.9 and absf(n.position.x) < 1.3:
+				st["door_t"] = float(st.get("door_t", 0.0)) + delta
+				if float(st["door_t"]) >= DOOR_BREACH_SECONDS:
+					camp.door["open"] = true
+					camp.door["locked"] = false
+					world.set_door(true)
+					GameSettings.play_sfx("hit")
+					ui.toast("Le policier enfonce ta porte !", 3.0)
+					blocked = false
 		if dist > 0.01:
 			n.rotation.y = atan2(-to.x, -to.z)
-		if dist > stop:
-			var np: Vector3 = n.position + to.normalized() * (NPC_SPEED + (0.3 if gun else 0.0)) * delta
+		if move_dist > stop:
+			var np: Vector3 = n.position + move_to.normalized() * (NPC_SPEED + (0.3 if gun else 0.0)) * delta
 			if blocked and np.z < -0.8 and n.position.z > -1.0:
 				np.z = -0.8
 			n.position = _zone_clamp(n, np)
 		if arrest:
-			if dist <= 1.6 and not blocked:
-				_arrest()
-				return
+			# Il faut qu'il reste collé à toi ARREST_HOLD secondes : en courant, tu t'en sors.
+			if dist <= ARREST_CONTACT and not blocked:
+				var before := float(st.get("catch", 0.0))
+				st["catch"] = before + delta
+				if before <= 0.0:
+					ui.toast("Il t'attrape par la manche ! Écarte-toi vite !", 2.5)
+				if float(st["catch"]) >= ARREST_HOLD:
+					_arrest()
+					return
+			else:
+				st["catch"] = maxf(0.0, float(st.get("catch", 0.0)) - delta * 2.0)
 			continue
 		if gun:
 			if dist <= GUN_RANGE and not blocked:
@@ -1086,11 +1123,67 @@ func _check_arrest(delta: float) -> void:
 		ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
 
 
+func _check_window_spy(delta: float) -> void:
+	# Un agent qui longe la façade voit le plant à travers une fenêtre dégagée (volets ouverts ET rideaux ouverts).
+	_spy_cd = maxf(0.0, _spy_cd - delta)
+	if epilogue or not _can_act() or _spy_cd > 0.0 or camp.pot["state"] == "empty":
+		_spy_t = 0.0
+		return
+	if not camp.shutters_open or camp.curtains_closed:
+		_spy_t = 0.0
+		return
+	var spotter := ""
+	for key in ["police_1", "police_2"]:
+		var a: Node3D = world.actor(key)
+		if a == null or npc_ai.has(key) or not a.is_visible_in_tree():
+			continue
+		var p := a.global_position
+		if p.z > -0.5 and p.z < 4.0 and (absf(p.x - 1.9) < 0.9 or absf(p.x + 1.9) < 0.9):
+			spotter = key
+	if spotter == "":
+		_spy_t = 0.0
+		return
+	_spy_t += delta
+	if _spy_t < WINDOW_SPY_SECONDS:
+		return
+	_spy_t = 0.0
+	_spy_cd = 60.0
+	camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
+	if not camp.has_decision("police_saw_plant"):
+		camp.decide("police_saw_plant", day, "Un agent a vu ton plant par la fenêtre du studio.")
+	_anger(spotter, false, false, true, true)
+	GameSettings.play_sfx("siren")
+	ui.toast("Le policier colle son nez à ta fenêtre : « Hé ! C'est quoi ça, chez vous ?! » Il fonce vers ta porte. Fuis, ou ferme-lui la porte au nez… il l'enfoncera.", 8.0)
+
+
+func _update_chase_music() -> void:
+	var on := false
+	for key in npc_ai:
+		var st: Dictionary = npc_ai[key]
+		if bool(st["arrest"]) or bool(st["gun"]):
+			on = true
+			break
+	if on == _chase_on:
+		return
+	_chase_on = on
+	GameSettings.set_chase_music(on)
+	if not on and not _chase_arrested and not finished and not dying and not epilogue:
+		ui.toast("Tu as semé la police. Pour l'instant.", 4.0)
+	_chase_arrested = false
+
+
 func _arrest() -> void:
+	_chase_arrested = true
+	_arrest_plant = false
+	for k in npc_ai:
+		if bool(npc_ai[k].get("breach", false)) and camp.pot["state"] != "empty":
+			_arrest_plant = true
 	_calm_all()
 	var carried := inventory.count("brume")
-	open_dialog("Arrestation", "Le policier te plaque contre le mur. « Vous aviez %d unité(s) sur vous. Vous nous suivez. » Garde à vue, amende, et la marchandise saisie." % carried,
-		[{"label": "Suivre sans résister.", "do": "arrest_go"}], false)
+	var txt := "Le policier te plaque contre le mur. « Vous aviez %d unité(s) sur vous. Vous nous suivez. » Garde à vue, amende, et la marchandise saisie." % carried
+	if _arrest_plant:
+		txt = "Le policier te plaque contre le mur. « On a vu votre culture par la fenêtre. Vous nous suivez. » Garde à vue, amende, et le plant détruit."
+	open_dialog("Arrestation", txt, [{"label": "Suivre sans résister.", "do": "arrest_go"}], false)
 
 
 func _arrest_sequence() -> void:
@@ -1102,6 +1195,11 @@ func _arrest_sequence() -> void:
 	camp.reconcile(inventory.count("brume"), day)
 	camp.take(camp.total_qty(), -1)
 	_sync_stock()
+	var plant_lost := _arrest_plant
+	if _arrest_plant:
+		camp.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+		_arrest_plant = false
+		_sync_world()
 	camp.money -= ARREST_FINE
 	_add_minutes(ARREST_MINUTES)
 	player.global_position = Vector3(0.0, 0.05, 0.6)
@@ -1113,7 +1211,7 @@ func _arrest_sequence() -> void:
 	player.controls_enabled = true
 	_set_mouse(true)
 	money_changed.emit(camp.money, -ARREST_FINE)
-	ui.toast("Garde à vue : trois heures perdues, %s d'amende, ta weed est saisie. Tu es relâché devant chez toi." % Campaign.fmt(ARREST_FINE), 9.0)
+	ui.toast("Garde à vue : trois heures perdues, %s d'amende, ta weed est saisie%s. Tu es relâché devant chez toi." % [Campaign.fmt(ARREST_FINE), " et ton plant détruit" if plant_lost else ""], 9.0)
 
 
 func _search(_key: String) -> void:
@@ -2146,15 +2244,27 @@ func _use_spot(id: String) -> String:
 	match id:
 		"bed":
 			return sleep()
-		"shutters":
+		"shutters", "shutters_f1", "shutters_f2":
 			if camp.shutters_open:
-				return ""
+				camp.shutters_open = false
+				world.set_shutters(false)
+				ui.toast("Tu fermes les volets. Plus personne ne voit l'intérieur.", 3.5)
+				GameSettings.play_sfx("click")
+				_refresh()
+				return "shutters_close"
 			camp.shutters_open = true
 			world.set_shutters(true)
 			ui.toast("Tu ouvres les volets. Les toits de Rennes, la gare au loin, un train qui part.", 5.0)
 			GameSettings.play_sfx("click")
 			_refresh()
 			return "shutters"
+		"curtains", "curtains_f1", "curtains_f2":
+			camp.curtains_closed = not camp.curtains_closed
+			world.set_curtains(camp.curtains_closed)
+			ui.toast("Tu tires les rideaux." if camp.curtains_closed else "Tu ouvres les rideaux.", 3.0)
+			GameSettings.play_sfx("click")
+			_refresh()
+			return "curtains"
 		"laptop":
 			open_phone_tab("bank")
 			return "laptop"
@@ -2265,8 +2375,10 @@ func _interaction_now() -> Array:
 			match th["id"]:
 				"bed":
 					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Se reposer (attendre)"]
-				"shutters":
-					return ["interact", "Ouvrir les volets"] if not camp.shutters_open else ["", ""]
+				"shutters", "shutters_f1", "shutters_f2":
+					return ["interact", "Fermer les volets" if camp.shutters_open else "Ouvrir les volets"]
+				"curtains", "curtains_f1", "curtains_f2":
+					return ["interact", "Ouvrir les rideaux" if camp.curtains_closed else "Fermer les rideaux"]
 				"laptop":
 					return ["interact", "Consulter tes comptes"]
 				"pot":
@@ -2346,6 +2458,7 @@ func _process(delta: float) -> void:
 	_update_zone()
 	_update_fx()
 	_check_arrest(delta)
+	_check_window_spy(delta)
 	_events_timer -= delta
 	if _events_timer <= 0.0:
 		_events_timer = 0.5
@@ -2353,6 +2466,7 @@ func _process(delta: float) -> void:
 	world.follow(player.global_position)
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
+	_update_chase_music()
 	for key in world.npcs:
 		var n: Node3D = world.npcs[key]
 		var d: Vector3 = player.global_position - n.global_position

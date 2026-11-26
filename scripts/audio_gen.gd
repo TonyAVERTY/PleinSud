@@ -79,6 +79,21 @@ static func nope() -> AudioStreamWAV:
 	return render([[190.0, 0.0, 0.18, 0.5]], 0.2)
 
 
+static func chase() -> AudioStreamWAV:
+	# Boucle rapide (~172 BPM) : basse en croches, arpège aigu, pulsation de grosse caisse. Pour la poursuite.
+	var eighth := 0.174
+	var bass := [55.0, 55.0, 55.0, 65.4, 55.0, 55.0, 73.4, 65.4]
+	var lead := [440.0, 523.3, 659.3, 523.3, 440.0, 523.3, 784.0, 659.3]
+	var ev := []
+	for i in range(32):
+		var t := i * eighth
+		ev.append([bass[i % 8] * 2.0, t, eighth, 0.22])
+		ev.append([lead[(i * 3) % 8], t, eighth, 0.1])
+		if i % 2 == 0:
+			ev.append([48.0, t, eighth * 1.6, 0.3])
+	return render(ev, 32.0 * eighth, 22050, true)
+
+
 static func pad() -> AudioStreamWAV:
 	# Nappe lente et douce, 12 s, bouclable (chaque accord démarre et finit à zéro).
 	var chords := [

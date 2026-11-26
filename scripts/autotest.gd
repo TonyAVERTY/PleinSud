@@ -2095,6 +2095,52 @@ func _test_violence(game: Node) -> void:
 	game._arrest_cd = 0.0
 	game._check_arrest(3.0)
 	_check(not game.npc_ai.has("police_2") and game.player.held_id != "brume", "weed rangée : aucun soupçon")
+	# ---- volets, rideaux, plant vu par la fenêtre
+	game._calm_all()
+	c.shutters_open = true
+	c.pot = {"state": "ready", "yield": 5, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	game._sync_world()
+	_look_at_point(game, w.spots["curtains"]["point"], 1.5)
+	await _frames(3)
+	_check(game.interact() == "curtains" and c.curtains_closed, "rideaux fermés")
+	_check(game.interact() == "curtains" and not c.curtains_closed, "rideaux rouverts")
+	_look_at_point(game, w.spots["shutters"]["point"], 1.5)
+	await _frames(3)
+	_check(game.interact() == "shutters_close" and not c.shutters_open and w.shutters.visible, "volets refermés")
+	_check(game.interact() == "shutters" and c.shutters_open and not w.shutters.visible, "volets rouverts")
+	var cp1: Node3D = w.actor("police_1")
+	cp1.global_position = Vector3(1.9, 0.0, 1.3)
+	game.player.global_position = Vector3(0.0, 0.05, -4.0)
+	c.curtains_closed = true
+	game._spy_cd = 0.0
+	game._check_window_spy(3.0)
+	_check(not game.npc_ai.has("police_1"), "rideaux fermés : le policier ne voit rien")
+	c.curtains_closed = false
+	c.shutters_open = false
+	game._check_window_spy(3.0)
+	_check(not game.npc_ai.has("police_1"), "volets fermés : le policier ne voit rien")
+	c.shutters_open = true
+	game._check_window_spy(3.0)
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "fenêtre dégagée : il voit le plant et fonce vers la porte")
+	game._update_chase_music()
+	_check(game._chase_on, "musique de poursuite lancée")
+	# fuite : à distance, la prise se relâche
+	game.player.global_position = Vector3(cp1.global_position.x, 0.05, cp1.global_position.z + 1.2)
+	game._update_npcs(1.0)
+	game.player.global_position = Vector3(cp1.global_position.x, 0.05, cp1.global_position.z + 6.0)
+	game._update_npcs(1.0)
+	_check(float(game.npc_ai["police_1"]["catch"]) < 0.5 and not game.dialog_open, "il te lâche si tu t'éloignes")
+	# collé à toi 3 secondes : arrestation (pas avant)
+	game.player.global_position = Vector3(cp1.global_position.x, 0.05, cp1.global_position.z + 1.0)
+	game._update_npcs(1.0)
+	game._update_npcs(1.0)
+	_check(not game.dialog_open, "2 secondes collé : pas encore arrêté")
+	game._update_npcs(1.2)
+	_check(game.dialog_open and game.ui.dialog_speaker == "Arrestation", "3 secondes collé : arrêté")
+	game.choose_dialog(0)
+	_check(await _wait_until(func(): return not game.busy, 600), "garde à vue après le plant")
+	await _frames(3)
+	_check(c.pot["state"] == "empty", "plant détruit")
 
 
 func _test_jump(game: Node) -> void:
