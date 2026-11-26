@@ -54,3 +54,12 @@
 - Téléphone : onglets Demandes, Messages, Banque ; appel à Yanis (1 par jour). Sauvegarde : bloc `camp` avec valeurs par défaut pour les anciennes sauvegardes.
 - Ancienne soirée unique (bilan, fin) retirée ; tests réécrits (intro, rent, sale, persist…).
 - À faire : jalon 2 (Rennes, métro, bus STAR à vérifier en ligne), puis jalons 3 à 6.
+
+## 2026-11-26 — Campagne « Plein Sud », jalon 2 : Rennes (v0.7)
+- Quatre quartiers : Gares (rue du studio + parvis, panneau des départs, annonces de gare 5 min avant un départ, patrouille de deux agents dès le jour 1), Charles-de-Gaulle (esplanade ; marché de 12 h à 17 h, concert le soir), République (quais, pont sur la Vilaine, foule, arrêts de bus), Sainte-Anne (place, façades à colombages, terrasses, église fictive). Commerces fictifs (Café des Quais, Le Fumoir). Zones affichées une à une (`scripts/rennes.gd`).
+- Métro (`scripts/transit.gd`) : ligne a Gares → CDG → République → Sainte-Anne, ligne b Gares → Saint-Germain → Sainte-Anne, dans les deux sens ; Saint-Germain est annoncé sans descente ; correspondances à Gares et Sainte-Anne. Ticket 2 € (le ticket STAR coûte environ 1,70 €, non confirmé), 3 min de jeu par station, fondu, arrivée à pied devant la station. Le solde peut passer sous zéro.
+- Bus : seuls des relevés publics sont affichés (République : lignes de nuit N1 à N5 ; Charles-de-Gaulle : lignes 55, 56, 59). Je n'ai pas pu confirmer de liaison entre ces quartiers sur un plan STAR : aucune liaison en bus n'est jouable pour l'instant (`BUS_LINKS` vide, moteur prêt, activé seulement pour une liaison `verified`). À faire : Tony fournit le plan STAR ou valide des liaisons.
+- Patrouille : dialogue neutre au jour 1, compteur `police_seen` sauvegardé (paliers de pression au jalon 4).
+- Sauvegarde : le quartier est déduit de la position (position invalide → retour au studio).
+- Tests : mode `transit` (tracés, deux sens, ticket, temps, quartiers, sauvegarde, patrouille, minuit en métro) ; mode `zones` pour les captures. Tous les anciens modes passent.
+- Non vérifié : performances sur la GTX 1050, ressenti de marche, sons d'ambiance (non ajoutés).

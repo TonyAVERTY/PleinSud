@@ -6,10 +6,13 @@ const WorldScript := preload("res://scripts/world.gd")
 const Inventory := preload("res://scripts/inventory.gd")
 const HeartsScript := preload("res://scripts/hearts.gd")
 const Campaign := preload("res://scripts/campaign.gd")
+const Transit := preload("res://scripts/transit.gd")
 
 signal offer_accepted(id: String)
 signal notif_opened(id: String)
 signal call_requested
+signal metro_chosen(index: int)
+signal metro_closed
 signal replay_requested
 signal menu_requested
 
@@ -55,6 +58,10 @@ var _day_text := "Jour 1"
 var _fps_label: Label
 var _fps_timer := 0.0
 var _goal_label: Label
+var _zone_name := "Gares"
+var metro_panel: PanelContainer
+var metro_box: VBoxContainer
+var metro_buttons: Array = []
 var _tab := "demandes"
 var _opened := {}              # notifications dépliées dans le téléphone
 
@@ -79,6 +86,7 @@ func setup(offers_data: Dictionary) -> void:
 	_build_hud()
 	_build_phone()
 	_build_bilan()
+	_build_metro()
 	_flash = ColorRect.new()
 	_flash.color = Color(0.8, 0.05, 0.08, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -104,6 +112,9 @@ func bind(game: Node) -> void:
 	game.phone_tab_requested.connect(show_tab)
 	notif_opened.connect(game.read_notif)
 	call_requested.connect(game.call_yanis)
+	game.zone_changed.connect(func(_id, zn): set_zone(zn))
+	metro_chosen.connect(func(i): game.ride(game.metro_options[i]))
+	metro_closed.connect(game.close_metro)
 
 
 func _s(v: float) -> int:
@@ -334,7 +345,7 @@ func set_clock(day: int, minutes: float) -> void:
 	_clock_text = "%02d:%02d" % [m / 60, m % 60]
 	_day_text = "Jour %d" % day
 	if _clock_label != null:
-		_clock_label.text = "%s  ·  %s" % [_day_text, _clock_text]
+		_clock_label.text = "%s  ·  %s  ·  %s" % [_day_text, _clock_text, _zone_name]
 	if _phone_clock != null:
 		_phone_clock.text = _clock_text
 
@@ -362,7 +373,7 @@ func _on_inventory(slots: Array, selected: int) -> void:
 
 
 func _refresh_hud_values() -> void:
-	_clock_label.text = "%s  ·  %s" % [_day_text, _clock_text]
+	_clock_label.text = "%s  ·  %s  ·  %s" % [_day_text, _clock_text, _zone_name]
 	_hearts.set_value(_health)
 	_obj_label.text = _objective
 	_goal_label.text = _goal_text
@@ -519,6 +530,66 @@ func refresh(st: Dictionary) -> void:
 	if _obj_label != null:
 		_refresh_hud_values()
 	_build_phone_content(st)
+
+
+func set_zone(zone_name: String) -> void:
+	_zone_name = zone_name
+	if _clock_label != null:
+		_clock_label.text = "%s  ·  %s  ·  %s" % [_day_text, _clock_text, _zone_name]
+
+
+func _build_metro() -> void:
+	metro_panel = Style.panel(Color(0.075, 0.08, 0.095, 0.97), Color(0.34, 0.35, 0.39), 20, Vector2(0, 0))
+	metro_panel.theme = Style.theme()
+	add_child(metro_panel)
+	metro_panel.visible = false
+	metro_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	metro_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	metro_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, 22)
+	metro_panel.add_child(mc)
+	metro_box = VBoxContainer.new()
+	metro_box.add_theme_constant_override("separation", 8)
+	metro_box.custom_minimum_size = Vector2(460, 0)
+	mc.add_child(metro_box)
+
+
+func show_metro(station: String, options: Array) -> void:
+	for c in metro_box.get_children():
+		metro_box.remove_child(c)
+		c.queue_free()
+	metro_buttons.clear()
+	metro_box.add_child(Style.label("Métro — %s" % Transit.station_name(station), 26, Style.ACCENT))
+	metro_box.add_child(Style.wrap_label("Ligne a : Gares · Charles-de-Gaulle · République · Sainte-Anne", 14, Style.DIM, 460))
+	metro_box.add_child(Style.wrap_label("Ligne b : Gares · Saint-Germain · Sainte-Anne", 14, Style.DIM, 460))
+	metro_box.add_child(Style.wrap_label("Correspondances à Gares et à Sainte-Anne.", 13, Style.FAINT, 460))
+	metro_box.add_child(Style.label("Où vas-tu ?", 18, Style.TEXT))
+	for i in range(options.size()):
+		var o: Dictionary = options[i]
+		var b := Button.new()
+		b.text = "%s   (direction %s)" % [Transit.ride_text(o), o["toward"]]
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var idx := i
+		b.pressed.connect(func(): metro_chosen.emit(idx))
+		metro_box.add_child(b)
+		metro_buttons.append(b)
+	var close := Button.new()
+	close.text = "Rester ici"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): metro_closed.emit())
+	metro_box.add_child(close)
+	metro_panel.visible = true
+	_phone_open = true
+	_apply_visibility()
+
+
+func hide_metro() -> void:
+	metro_panel.visible = false
+	_phone_open = false
+	_apply_visibility()
 
 
 func show_tab(tab: String) -> void:

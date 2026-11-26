@@ -10,6 +10,7 @@ const Inventory := preload("res://scripts/inventory.gd")
 const AutotestScript := preload("res://scripts/autotest.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Balance := preload("res://scripts/balance.gd")
+const Transit := preload("res://scripts/transit.gd")
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -36,6 +37,8 @@ signal state_changed(state: Dictionary)
 signal money_changed(total: int, delta: int)
 signal message_received
 signal phone_tab_requested(tab: String)
+signal zone_changed(id: String, zone_name: String)
+signal rode(dest: String)
 signal interaction_changed(action_id: String, text: String)
 signal inventory_changed(slots: Array, selected: int)
 signal health_changed(value: float)
@@ -63,7 +66,7 @@ var offers := {
 		"portrait": "res://assets/portraits/inconnu.jpg",
 		"letter": "?",
 		"color": Color(0.6, 0.65, 0.75),
-		"ask": "On m'a parlé de toi. Arrêt de bus, ligne 7. Viens seul.",
+		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. Viens seul.",
 		"reply": "Bien reçu. Je te recontacte quand j'aurai besoin de plus. Ne cherche pas à me rappeler.",
 		"talk": "L'inconnu te dévisage sans un mot.",
 		"hit": "L'inconnu recule d'un pas et te fixe, sans rien dire.",
@@ -86,6 +89,10 @@ var accepted: String:
 	get:
 		return camp.accepted_key()
 var phone_open := false
+var metro_open := false
+var zone := "gares"
+var metro_options: Array = []
+var metro_station := ""
 var finished := false              # réservé aux fins (jalon 5)
 var pause_open := false
 var busy := false                 # fondu en cours (sommeil ou mort) : plus d'actions
@@ -156,6 +163,7 @@ func _ready() -> void:
 		GameSettings.play_sfx("phone")
 	if camp.unread() > 0:
 		ui.notify_message()
+	_update_zone()
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
 	for a in OS.get_cmdline_user_args():
@@ -253,7 +261,7 @@ func _apply_save(d: Dictionary) -> void:
 	var pos: Array = p.get("pos", [])
 	if pos.size() == 3:
 		var v := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
-		if v.is_finite() and absf(v.x) < 21.0 and v.z > -6.5 and v.z < 8.5 and v.y > -0.5 and v.y < 3.0:
+		if v.is_finite() and world.zone_id_at(v) != "":
 			player.position = v
 			player.rotation.y = float(p.get("yaw", 0.0))
 			player.set_pitch(float(p.get("pitch", 0.0)))
@@ -308,7 +316,7 @@ func _set_mouse(captured: bool) -> void:
 
 
 func _can_act() -> bool:
-	return not finished and not phone_open and not pause_open and not busy
+	return not finished and not phone_open and not pause_open and not busy and not metro_open
 
 
 func _input(event: InputEvent) -> void:
@@ -326,7 +334,9 @@ func _input(event: InputEvent) -> void:
 			change_view()
 	elif event.is_action_pressed("ui_cancel"):
 		if not event.is_echo() and not busy:
-			if phone_open:
+			if metro_open:
+				close_metro()
+			elif phone_open:
 				toggle_phone()           # 1er appui : on ferme le téléphone
 			else:
 				open_pause()
@@ -363,7 +373,7 @@ func close_pause() -> void:
 	pause_menu.close()
 	get_tree().paused = false
 	player.controls_enabled = not phone_open
-	_set_mouse(not phone_open)
+	_set_mouse(not phone_open and not metro_open)
 	ui.set_overlay(phone_open, false)
 
 
@@ -417,6 +427,84 @@ func call_yanis() -> void:
 	ui.toast(lines[(day - 1) % lines.size()], 7.0)
 	GameSettings.play_sfx("message")
 	_refresh()
+
+
+func _update_zone() -> void:
+	var z: String = world.zone_id_at(player.global_position)
+	if z != "" and z != zone:
+		zone = z
+		world.set_zone(z)
+		zone_changed.emit(z, Transit.station_name(z))
+	elif z != "" and world.zone != z:
+		world.set_zone(z)
+
+
+func open_metro(station: String) -> bool:
+	if not _can_act() or not Transit.ZONES.has(station):
+		return false
+	metro_station = station
+	metro_options = Transit.options(station)
+	metro_open = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	ui.show_metro(station, metro_options)
+	GameSettings.play_sfx("click")
+	return true
+
+
+func close_metro() -> void:
+	if not metro_open:
+		return
+	metro_open = false
+	ui.hide_metro()
+	if not busy:
+		player.controls_enabled = true
+		_set_mouse(true)
+
+
+func _add_minutes(m: float) -> void:
+	minutes += m
+	while minutes >= 1440.0:
+		minutes -= 1440.0
+		_advance_day()
+	world.set_time(minutes)
+	_last_clock_min = int(minutes)
+	clock_changed.emit(day, minutes)
+
+
+func ride(opt: Dictionary) -> bool:
+	# Trajet en métro (ou en bus) : paiement du ticket, temps qui passe, arrivée à pied devant la station.
+	if busy or finished or not Transit.ZONES.has(str(opt.get("dest", ""))):
+		return false
+	var dest: String = opt["dest"]
+	if metro_open:
+		close_metro()
+	busy = true
+	player.controls_enabled = false
+	_calm_all()
+	var fare := int(opt["fare"])
+	camp.money -= fare
+	money_changed.emit(camp.money, -fare)
+	GameSettings.play_sfx("click")
+	await ui.fade_to(1.0, 0.45)
+	for st in opt["inter"]:
+		ui.toast("Prochain arrêt : %s." % Transit.station_name(st), 1.2)
+		await get_tree().create_timer(0.3).timeout
+	ui.toast("%s. Descends ici." % Transit.station_name(dest), 3.0)
+	_add_minutes(float(opt["minutes"]))
+	var z: Dictionary = Transit.ZONES[dest]
+	player.global_position = (z["origin"] as Vector3) + (z["arrive"] as Vector3)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = float(z["yaw"])
+	player.set_pitch(0.0)
+	_update_zone()
+	_refresh()
+	await ui.fade_to(0.0, 0.45)
+	busy = false
+	player.controls_enabled = true
+	_set_mouse(true)
+	rode.emit(dest)
+	return true
 
 
 func _advance_day() -> void:
@@ -483,6 +571,8 @@ func _look_thing(max_dist := INTERACT_DIST) -> Dictionary:
 		if not picked.has(id):
 			var pk: Dictionary = world.pickups[id]
 			cands.append(["pickup", id, (pk["node"] as Node3D).global_position + (pk["offset"] as Vector3), 0.93])
+	for eid in world.rennes.extras:
+		cands.append(["extra", eid, world.rennes.extras[eid].global_position + Vector3(0, 1.2, 0), 0.9])
 	for sid in world.spots:
 		cands.append(["spot", sid, world.spots[sid]["point"], float(world.spots[sid]["dot"])])
 	var best := {}
@@ -701,6 +791,8 @@ func interact() -> String:
 			return pickup(th["id"])
 		"spot":
 			return _use_spot(th["id"])
+		"extra":
+			return talk_extra(th["id"])
 	var k: String = th["id"]
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
 		return "sale" if try_sell() else "nosale"
@@ -717,7 +809,29 @@ func interact() -> String:
 	return "talk"
 
 
+func talk_extra(id: String) -> String:
+	if id.begins_with("police"):
+		camp.police_seen += 1
+		var greet := "Bonjour" if minutes < 18.0 * 60.0 and minutes >= 6.0 * 60.0 else "Bonsoir"
+		var lines := [
+			"Policier : « %s. Rien à signaler, circulez. »" % greet,
+			"Policier : « %s. Un peu de pluie, hein ? Bonne journée. »" % greet,
+			"Policière : « %s. On fait juste notre ronde autour de la gare. »" % greet,
+		]
+		ui.toast(lines[(camp.police_seen - 1) % lines.size()], 5.0)
+		GameSettings.play_sfx("click")
+		return "police"
+	return ""
+
+
 func _use_spot(id: String) -> String:
+	if id.begins_with("metro_"):
+		return "metro" if open_metro(id.trim_prefix("metro_")) else ""
+	if id.begins_with("bus_"):
+		var bz := id.trim_prefix("bus_")
+		var info: Dictionary = Transit.BUS_STOPS.get(bz, {})
+		ui.toast("Arrêt %s — lignes %s. %s Aucune liaison en bus n'est encore jouable ici." % [Transit.station_name(bz), ", ".join(info.get("lines", [])), info.get("note", "")], 8.0)
+		return "bus"
 	match id:
 		"bed":
 			return sleep()
@@ -820,7 +934,13 @@ func _interaction_now() -> Array:
 						return ["interact", "Replanter (−%s)" % Campaign.fmt(Balance.REPLANT_COST)]
 					var left := int(ceil((float(camp.pot["ready_at"]) - now) / 60.0))
 					return ["interact", "Plante en croissance (encore %d h)" % left]
+			if str(th["id"]).begins_with("metro_"):
+				return ["interact", "Prendre le métro"]
+			if str(th["id"]).begins_with("bus_"):
+				return ["interact", "Lire les lignes de bus"]
 			return ["", ""]
+	if th["type"] == "extra":
+		return ["interact", "Saluer la patrouille"]
 	var k: String = th["id"]
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
 		var qty := int(camp.demands[k]["qty"])
@@ -849,7 +969,14 @@ func _process(delta: float) -> void:
 			_last_clock_min = mi
 			clock_changed.emit(day, minutes)
 			world.set_time(minutes)
+			if zone == "gares":
+				var ann: String = world.rennes.announcement(minutes)
+				if ann != "":
+					ui.toast(ann, 6.0)
 	_emit_interaction()
+	_update_zone()
+	world.follow(player.global_position)
+	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
 	for key in world.npcs:
 		var n: Node3D = world.npcs[key]

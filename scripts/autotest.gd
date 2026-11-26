@@ -8,6 +8,7 @@ extends Node
 
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const Campaign := preload("res://scripts/campaign.gd")
+const Transit := preload("res://scripts/transit.gd")
 
 var failures := 0
 var _game: Node = null
@@ -74,6 +75,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_intro(game)
 		"rent":
 			await _test_rent(game)
+		"transit":
+			await _test_transit(game)
+		"zones":
+			await _shots_zones(game)
 		"pause":
 			await _test_pause(game)
 		"settings":
@@ -528,6 +533,143 @@ func _test_survival(game: Node) -> void:
 	_check(game.world.night > 0.95 and game.world.moon.light_energy < 0.5, "la nuit : lumière nocturne")
 
 
+func _stand_at_spot(game: Node, id: String, dist := 1.2) -> void:
+	var pt: Vector3 = game.world.spots[id]["point"]
+	game.player.global_position = Vector3(pt.x, 0.05, pt.z + dist)
+	var to: Vector3 = pt - game.player.look_origin()
+	game.player.rotation.y = atan2(-to.x, -to.z)
+	game.player.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _test_transit(game: Node) -> void:
+	await _frames(3)
+	var T := Transit
+	var w = game.world
+	for z in ["cdg", "republique", "sainte_anne"]:
+		_check(w.rennes.roots.has(z) and w.spots.has("metro_" + z), "quartier « %s » construit avec sa station" % T.station_name(z))
+	_check(w.spots.has("metro_gares"), "quartier « Gares » : station de métro")
+	_check(w.rennes.board != null, "panneau des départs présent")
+	# tracé des lignes (portion jouable)
+	var og: Array = T.options("gares")
+	_check(og.any(func(o): return o["line"] == "a" and o["dest"] == "cdg" and o["stops"] == 1), "ligne a : Gares → Charles-de-Gaulle")
+	_check(og.any(func(o): return o["line"] == "a" and o["dest"] == "sainte_anne" and o["inter"] == ["cdg", "republique"]), "ligne a : Gares → Sainte-Anne (CDG et République annoncées)")
+	_check(og.any(func(o): return o["line"] == "b" and o["dest"] == "sainte_anne" and o["inter"] == ["saint_germain"]), "ligne b : Gares → Sainte-Anne via Saint-Germain (arrêt intermédiaire)")
+	_check(not og.any(func(o): return o["dest"] == "saint_germain"), "Saint-Germain : annoncé, pas de descente")
+	var osa: Array = T.options("sainte_anne")
+	_check(osa.any(func(o): return o["line"] == "a" and o["dest"] == "gares" and o["inter"] == ["republique", "cdg"]), "sens inverse, ligne a : Sainte-Anne → Gares")
+	_check(osa.any(func(o): return o["line"] == "b" and o["dest"] == "gares"), "sens inverse, ligne b : Sainte-Anne → Gares")
+	var orp: Array = T.options("republique")
+	_check(orp.any(func(o): return o["dest"] == "cdg") and orp.any(func(o): return o["dest"] == "sainte_anne") and not orp.any(func(o): return o["line"] == "b"), "République : ligne a seulement, dans les deux sens")
+	_check(T.TRANSFERS.has("gares") and T.TRANSFERS.has("sainte_anne") and T.lines_at("gares").size() == 2 and T.lines_at("cdg").size() == 1, "correspondances à Gares et Sainte-Anne")
+	# bus : aucune liaison non vérifiée n'est proposée
+	_check(T.options("republique").all(func(o): return o["mode"] == "metro"), "bus : aucune liaison non confirmée proposée")
+	var fake := [{"from": "republique", "to": "cdg", "line": "99", "minutes": 7, "verified": true}, {"from": "republique", "to": "sainte_anne", "line": "98", "minutes": 7, "verified": false}]
+	var ob: Array = T.options("republique", fake)
+	_check(ob.any(func(o): return o["mode"] == "bus" and o["line"] == "99") and not ob.any(func(o): return o["line"] == "98"), "bus : seule une liaison vérifiée est activée")
+	_check(not T.BUS_STOPS["republique"]["lines"].is_empty() and not T.BUS_STOPS["cdg"]["lines"].is_empty(), "arrêts de bus de République et CDG avec leurs lignes")
+	# en jeu : ouvrir la station de Gares
+	game.camp.shutters_open = true
+	_stand_at_spot(game, "metro_gares")
+	await _frames(3)
+	_check(game.interaction_text == "Prendre le métro", "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "metro" and game.metro_open and game.ui.metro_panel.visible, "la station s'ouvre")
+	_check(game.ui.metro_buttons.size() == og.size(), "un bouton par trajet (%d)" % og.size())
+	_check(not game.mouse_captured and not game._can_act(), "souris libre, actions gelées dans la station")
+	game.close_metro()
+	_check(not game.metro_open and game.mouse_captured, "on peut rester à la station")
+	# aller Gares -> Sainte-Anne par la ligne b, puis retour par la ligne a
+	var t0: float = game.minutes
+	var m0: int = game.credits
+	game.open_metro("gares")
+	var ib := -1
+	for i in range(game.metro_options.size()):
+		var o: Dictionary = game.metro_options[i]
+		if o["line"] == "b" and o["dest"] == "sainte_anne":
+			ib = i
+	_check(ib >= 0, "trajet ligne b proposé")
+	_check(await game.ride(game.metro_options[ib]), "trajet Gares → Sainte-Anne (ligne b) effectué")
+	await _frames(4)
+	_check(game.zone == "sainte_anne" and w.zone == "sainte_anne" and w.rennes.roots["sainte_anne"].visible and not w.rennes.roots["cdg"].visible, "arrivée à Sainte-Anne, seul ce quartier est affiché")
+	_check(absf(game.minutes - (t0 + 6.0)) < 0.5, "le temps passe : 2 stations × 3 min (%.1f)" % (game.minutes - t0))
+	_check(game.credits == m0 - 2, "ticket payé : −2 €")
+	_check(game.player.global_position.y > -0.2 and T.zone_at(game.player.global_position) == "sainte_anne", "arrivée à pied devant la station, au sol")
+	_check(game.ui._zone_name == "Sainte-Anne" and "Sainte-Anne" in game.ui._clock_label.text, "HUD : nom du quartier")
+	_stand_at_spot(game, "metro_sainte_anne")
+	await _frames(3)
+	_check(game.interaction_text == "Prendre le métro", "Sainte-Anne : la station est utilisable")
+	game.open_metro("sainte_anne")
+	var ia := -1
+	for i in range(game.metro_options.size()):
+		var o2: Dictionary = game.metro_options[i]
+		if o2["line"] == "a" and o2["dest"] == "gares":
+			ia = i
+	_check(await game.ride(game.metro_options[ia]), "retour Sainte-Anne → Gares (ligne a, sens inverse)")
+	await _frames(4)
+	_check(game.zone == "gares" and w.rennes.roots["sainte_anne"].visible == false, "retour à Gares")
+	var gp: Vector3 = game.player.global_position
+	_check(gp.distance_to(game.world.spots["metro_gares"]["point"]) < 5.0, "sortie à côté de la station de Gares")
+	# parcours dans les deux sens entre CDG et République
+	game.open_metro("gares")
+	var ic := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "cdg":
+			ic = i
+	_check(await game.ride(game.metro_options[ic]), "Gares → Charles-de-Gaulle")
+	game.open_metro("cdg")
+	var ir := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "republique":
+			ir = i
+	_check(await game.ride(game.metro_options[ir]), "Charles-de-Gaulle → République")
+	_check(game.zone == "republique", "à République")
+	game.open_metro("republique")
+	var ib2 := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "cdg":
+			ib2 = i
+	_check(await game.ride(game.metro_options[ib2]), "République → Charles-de-Gaulle (sens inverse)")
+	_check(game.zone == "cdg", "retour à Charles-de-Gaulle")
+	# l'ambiance de Charles-de-Gaulle change entre l'après-midi et la soirée
+	game.minutes = 14.0 * 60.0
+	w.rennes.update(0.0, game.minutes)
+	_check(w.rennes.event_day.visible and not w.rennes.event_eve.visible, "CDG l'après-midi : marché")
+	w.rennes.update(0.0, 20.0 * 60.0)
+	_check(not w.rennes.event_day.visible and w.rennes.event_eve.visible, "CDG le soir : concert")
+	# sauvegarde au milieu d'un quartier puis reprise
+	var sa: Vector3 = Vector3(600.0, 0.05, 5.0)
+	var data := {"camp": game.camp.to_dict(), "day": game.day, "minutes": 700.0, "player": {"pos": [sa.x, sa.y, sa.z], "yaw": 0.0, "pitch": 0.0}}
+	game._apply_save(data)
+	game._update_zone()
+	_check(game.zone == "sainte_anne" and game.player.global_position.x > 590.0, "reprise de sauvegarde dans le bon quartier")
+	game._apply_save({"player": {"pos": [9999.0, 0.0, 9999.0], "yaw": 0.0, "pitch": 0.0}})
+	_check(T.zone_at(game.player.global_position) != "", "position invalide : le joueur reste dans un quartier")
+	# patrouille et annonces
+	game.player.global_position = Vector3(0, 0.05, 3.0)
+	game._update_zone()
+	var p0: float = w.rennes.extras["police_1"].position.x
+	for i in range(120):
+		w.rennes.update(0.1, 450.0)
+	_check(absf(w.rennes.extras["police_1"].position.x - p0) > 0.5, "la patrouille se déplace sur le trottoir")
+	_check("DÉPARTS" in w.rennes.board.text and "Paris" in w.rennes.board.text, "panneau des départs à jour")
+	_check("cinq minutes" in w.rennes.announcement(8.0 * 60.0 + 55.0), "annonce de gare 5 minutes avant un départ")
+	var pn: Node3D = w.rennes.extras["police_1"]
+	_look_at_point(game, pn.global_position + Vector3(0, 1.2, 0), 1.4)
+	await _frames(3)
+	_check(game.interaction_text == "Saluer la patrouille", "HUD : « %s »" % game.interaction_text)
+	var seen0: int = game.camp.police_seen
+	_check(game.interact() == "police" and game.camp.police_seen == seen0 + 1 and ("Policier" in game.ui._toast_text or "Policière" in game.ui._toast_text), "dialogue avec la patrouille (jour 1, aucune conséquence)")
+	_check(game.camp.to_dict()["police_seen"] == game.camp.police_seen, "rencontre policière sauvegardée")
+	# passer minuit en métro ne double pas le loyer
+	game.camp.money = 500
+	game.day = 5
+	game.minutes = 1438.0
+	game.open_metro("gares")
+	game.player.global_position = Vector3(15.6, 0.05, 3.2)
+	var io: Dictionary = game.metro_options[0]
+	await game.ride(io)
+	_check(game.day == 6 and game.camp.rent_paid_count == 1 and game.camp.money == 68, "minuit passé en métro : loyer prélevé une seule fois")
+
+
 func _test_jump(game: Node) -> void:
 	await _frames(10)
 	_check(InputMap.has_action("jump") and GameSettings.key_text("jump") == "Espace", "action « Sauter » = Espace par défaut")
@@ -787,6 +929,37 @@ func _shots_game(game: Node) -> void:
 	game.ui.show_tab("bank")
 	await _shot("jeu_banque")
 	game.toggle_phone()
+
+func _shots_zones(game: Node) -> void:
+	_size_from_args()
+	game.camp.shutters_open = true
+	game.minutes = 16.0 * 60.0
+	game.world.set_time(game.minutes)
+	var views := [
+		["gares", Vector3(14.0, 0.05, 4.0), -0.4, 0.05], ["cdg", Vector3(-10.0, 0.05, 8.0), -1.1, 0.1],
+		["republique", Vector3(8.0, 0.05, 11.0), 0.5, 0.05], ["sainte_anne", Vector3(0.0, 0.05, 4.5), 0.0, 0.12],
+	]
+	for v in views:
+		var z: Dictionary = game.Transit.ZONES[v[0]]
+		game.player.global_position = (z["origin"] as Vector3) + (v[1] as Vector3)
+		game.player.rotation.y = v[2]
+		game.player.set_pitch(v[3])
+		game._update_zone()
+		if game.pause_open:
+			game.close_pause()
+		await _shot("zone_" + v[0])
+		game.minutes = 20.0 * 60.0
+		game.world.set_time(game.minutes)
+		game.world.rennes.update(0.0, game.minutes)
+		await _shot("zone_soir_" + v[0])
+		game.minutes = 16.0 * 60.0
+		game.world.set_time(game.minutes)
+	if game.pause_open:
+		game.close_pause()
+	game.player.global_position = Vector3(15.6, 0.05, 3.2)
+	game.open_metro("gares")
+	await _shot("zone_metro")
+
 
 func _shots_menu(menu: Node) -> void:
 	_size_from_args()

@@ -1,5 +1,7 @@
 ﻿extends Node3D
 const Inventory := preload("res://scripts/inventory.gd")
+const Rennes := preload("res://scripts/rennes.gd")
+const Transit := preload("res://scripts/transit.gd")
 # Décor de Kerdalu (quartier breton fictif) : granite, ardoise, pluie fine, lampadaires au sodium.
 # Studio au centre, arrêt de bus à gauche, laverie Ker Écume en face à droite.
 
@@ -27,6 +29,8 @@ var spots := {}              # id -> {"point", "dot"} : endroits où l'on peut i
 var shutters: Node3D
 var plant_node: Node3D
 var npc_knife := {}
+var rennes: RefCounted
+var zone := "gares"
 var npc_tag := {}
 var night := 1.0
 var _sky_mat: ProceduralSkyMaterial
@@ -176,6 +180,8 @@ func build() -> void:
 	_laverie()
 	_bus_stop()
 	_rain()
+	rennes = Rennes.new()
+	rennes.build(self)
 	npcs["laverie"] = _make_npc("laverie", Vector3(10.2, 0.0, 7.5))
 	npcs["arret"] = _make_npc("arret", Vector3(-11.6, 0.0, 1.2))
 	for k in npcs:
@@ -253,6 +259,20 @@ func calm_npc(key: String) -> void:
 	tw.tween_property(n, "position", npc_home[key], 1.2)
 	_hit_tweens[key] = tw
 	_hit_base[key] = npc_home[key]
+
+
+func zone_id_at(pos: Vector3) -> String:
+	return Transit.zone_at(pos)
+
+
+func set_zone(id: String) -> void:
+	zone = id
+	rennes.show_zone(id)
+
+
+func follow(pos: Vector3) -> void:
+	# La pluie suit le joueur d'un quartier à l'autre.
+	rain.global_position = Vector3(pos.x, 12.0, pos.z)
 
 
 func set_shutters(open: bool) -> void:
@@ -708,8 +728,8 @@ func _bus_stop() -> void:
 	for side in [-1.0, 1.0]:
 		var back: bool = side < 0.0
 		text3d(self, "ARRÊT", Vector3(-10.3, 3.15, 1.9 + side * 0.05), 0.0045, Color(0.05, 0.05, 0.05), back, 0)
-		text3d(self, "KERDALU", Vector3(-10.3, 2.85, 1.9 + side * 0.05), 0.0035, Color(0.05, 0.05, 0.05), back, 0)
-		text3d(self, "LIGNE 7", Vector3(-10.3, 2.45, 1.9 + side * 0.05), 0.004, Color(0.05, 0.05, 0.05), back, 0)
+		text3d(self, "GARES", Vector3(-10.3, 2.85, 1.9 + side * 0.05), 0.0035, Color(0.05, 0.05, 0.05), back, 0)
+		text3d(self, "STAR", Vector3(-10.3, 2.45, 1.9 + side * 0.05), 0.004, Color(0.05, 0.05, 0.05), back, 0)
 
 
 func _make_npc(key: String, pos: Vector3) -> Node3D:

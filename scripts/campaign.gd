@@ -17,6 +17,7 @@ var yanis_debt := 0
 var yanis_friendship := 3
 var yanis_called_day := 0
 var late_count := 0
+var police_seen := 0
 
 
 func _init() -> void:
@@ -194,7 +195,7 @@ func to_dict() -> Dictionary:
 		"money": money, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
 		"shutters_open": shutters_open, "pot": pot.duplicate(), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
-		"yanis_called_day": yanis_called_day, "late_count": late_count,
+		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 	}
 
 
@@ -229,3 +230,4 @@ func from_dict(d: Dictionary) -> void:
 	yanis_friendship = int(d.get("yanis_friendship", 3))
 	yanis_called_day = int(d.get("yanis_called_day", 0))
 	late_count = int(d.get("late_count", 0))
+	police_seen = int(d.get("police_seen", 0))

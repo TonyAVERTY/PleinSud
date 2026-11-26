@@ -1,0 +1,384 @@
+extends RefCounted
+# Les quatre quartiers jouables de Rennes (versions compactes, commerces fictifs).
+# Gares est le décor existant (rue du studio) complété ; les trois autres sont des zones séparées
+# reliées par le métro. Chaque zone est un conteneur qu'on affiche seulement quand le joueur y est.
+
+const Transit := preload("res://scripts/transit.gd")
+
+var w: Node3D
+var roots := {}                 # zone -> Node3D
+var event_day: Node3D           # Charles-de-Gaulle : marché de l'après-midi
+var event_eve: Node3D           # Charles-de-Gaulle : concert du soir
+var crowd_eve: Array = []
+var board: Label3D              # panneau des départs (Gares)
+var patrol: Array = []          # {node, a, b, dir, speed}
+var extras := {}                # id -> Node3D (personnages non jouables : patrouille...)
+var _tag_board := ""
+
+
+func build(world: Node3D) -> void:
+	w = world
+	_gares_additions()
+	_cdg()
+	_republique()
+	_sainte_anne()
+	show_zone("gares")
+
+
+func show_zone(id: String) -> void:
+	for z in roots:
+		roots[z].visible = (z == id)
+
+
+# ---------- outils ----------
+
+func _begin() -> int:
+	return w.get_child_count()
+
+
+func _end(zone: String, n0: int) -> Node3D:
+	# Range dans un conteneur tout ce qui a été ajouté au monde depuis n0.
+	var root := Node3D.new()
+	var moved: Array = []
+	for i in range(n0, w.get_child_count()):
+		moved.append(w.get_child(i))
+	w.add_child(root)
+	for c in moved:
+		w.remove_child(c)
+		root.add_child(c)
+	roots[zone] = root
+	return root
+
+
+func _ground(ox: float, pav_color: Color, shared: Dictionary) -> void:
+	w.box(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), Color.WHITE, true, 0.0, 1.0, shared["asph"])
+	w.box(w, Vector3(ox, 0.02, 0), Vector3(52, 0.04, 36), Color.WHITE, false, 0.0, 1.0, shared["pav"])
+
+
+func _shared(pav: Color) -> Dictionary:
+	return {"asph": w.surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0), "pav": w.surf(3, pav, 1.0, 0.9, 0.0)}
+
+
+func _closing(ox: float, color: Color) -> void:
+	var end = w.surf(0, color, 0.9, 0.95, 0.4)
+	w.box(w, Vector3(ox - 28, 4, 0), Vector3(4, 8, 40), Color.WHITE, true, 0.0, 1.0, end)
+	w.box(w, Vector3(ox + 28, 4, 0), Vector3(4, 8, 40), Color.WHITE, true, 0.0, 1.0, end)
+
+
+func _person(parent: Node, pos: Vector3, color: Color, face := 0.0) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	n.rotation.y = face
+	parent.add_child(n)
+	w.cyl(n, Vector3(0, 0.4, 0), 0.13, 0.8, Color(0.14, 0.15, 0.22))
+	w.capsule(n, Vector3(0, 1.1, 0), 0.26, 0.9, color)
+	w.ball(n, Vector3(0, 1.7, 0), 0.15, Color(0.82, 0.66, 0.55))
+	return n
+
+
+func _metro_entrance(zone: String, ox: float, lx: float, lz: float, yaw: float) -> void:
+	var p := Node3D.new()
+	p.position = Vector3(ox + lx, 0, lz)
+	p.rotation.y = yaw
+	w.add_child(p)
+	var dark := Color(0.14, 0.15, 0.18)
+	w.box(p, Vector3(0, 1.3, 0), Vector3(2.6, 0.12, 1.8), dark, false)                 # auvent
+	for sx in [-1.2, 1.2]:
+		w.box(p, Vector3(sx, 0.65, 0), Vector3(0.1, 1.3, 1.6), Color(0.6, 0.62, 0.66), false, 0.0, 0.5)
+	w.box(p, Vector3(0, 0.06, 0.2), Vector3(2.2, 0.12, 1.2), Color(0.1, 0.1, 0.12), false)
+	w.box(p, Vector3(0, 2.2, 0.1), Vector3(0.16, 2.2, 0.16), dark, false)              # mât
+	w.box(p, Vector3(0, 3.2, 0.1), Vector3(1.4, 0.7, 0.12), Color(0.88, 0.82, 0.2), false, 0.7)
+	w.text3d(p, "MÉTRO", Vector3(0, 3.3, 0.18), 0.0045, Color(0.05, 0.05, 0.05), false, 0)
+	var xoff := -0.35
+	for l in Transit.lines_at(zone):
+		w.cyl(p, Vector3(xoff, 3.05, 0.2), 0.16, 0.04, Transit.LINE_COLORS[l], 0.8, Vector3(PI / 2.0, 0, 0))
+		w.text3d(p, l, Vector3(xoff, 3.05, 0.23), 0.003, Color(1, 1, 1), false, 0)
+		xoff += 0.4
+	w.text3d(p, Transit.station_name(zone).to_upper(), Vector3(0, 2.62, 0.18), 0.0026, Color(0.05, 0.05, 0.05), false, 0)
+	w.omni(Vector3(ox + lx, 2.2, lz + 1.0), Color(1.0, 0.9, 0.6), 0.8, 5.5)
+	w.spots["metro_" + zone] = {"point": Vector3(ox + lx, 1.2, lz), "dot": 0.8}
+
+
+func _facade(ox: float, cx: float, width: float, face_z: float, normal: float, kind: int, color: Color, h := 9.0, door := 1) -> void:
+	var cz: float = face_z - normal * 3.0
+	w._block(ox + cx, cz, width, 6.0, h, kind, color, face_z, normal, door)
+
+
+func _label(parent: Node, text: String, pos: Vector3, size := 0.012, color := Color(1, 1, 1), face_back := false) -> Label3D:
+	return w.text3d(parent, text, pos, size, color, face_back, 6)
+
+
+func _table_set(ox: float, x: float, z: float, parasol: Color) -> void:
+	w.cyl(w, Vector3(ox + x, 0.7, z), 0.4, 0.05, Color(0.85, 0.85, 0.82))
+	w.cyl(w, Vector3(ox + x, 0.35, z), 0.04, 0.7, Color(0.2, 0.2, 0.22))
+	for a in [0.0, PI / 2.0, PI, 3.0 * PI / 2.0]:
+		w.box(w, Vector3(ox + x + cos(a) * 0.65, 0.42, z + sin(a) * 0.65), Vector3(0.38, 0.05, 0.38), Color(0.25, 0.2, 0.15), false)
+		w.box(w, Vector3(ox + x + cos(a) * 0.65, 0.22, z + sin(a) * 0.65), Vector3(0.05, 0.44, 0.05), Color(0.2, 0.2, 0.22), false)
+	w.cyl(w, Vector3(ox + x, 2.3, z), 0.06, 2.2, Color(0.3, 0.3, 0.3))
+	var par = w.cyl(w, Vector3(ox + x, 2.5, z), 1.25, 0.1, parasol)
+	par.scale = Vector3(1.0, 1.0, 1.0)
+
+
+# ---------- Gares : parvis, annonces de départ, patrouille ----------
+
+func _gares_additions() -> void:
+	var n0 := _begin()
+	_metro_entrance("gares", 0.0, 15.6, 1.2, 0.0)
+	# parvis : bandeau de dalles claires et grand panneau « GARE » sur le bout de rue
+	w.box(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), Color(0.62, 0.62, 0.66), false)
+	w.box(w, Vector3(21.9, 4.0, 4.0), Vector3(0.15, 6.5, 8.0), Color(0.12, 0.14, 0.2), false)
+	_label(w, "GARE DE RENNES", Vector3(21.8, 6.2, 4.0), 0.014, Color(1, 1, 1)).rotation.y = -PI / 2.0
+	w.box(w, Vector3(21.8, 3.4, 4.0), Vector3(0.1, 2.6, 4.6), Color(0.02, 0.04, 0.08), false, 0.2)
+	board = w.text3d(w, "", Vector3(21.7, 3.5, 4.0), 0.0058, Color(1.0, 0.8, 0.25), false, 3)
+	board.rotation.y = -PI / 2.0
+	_tag_board = ""
+	w.omni(Vector3(19.5, 3.5, 4.0), Color(1.0, 0.85, 0.55), 0.8, 8.0)
+	# patrouille : deux agents qui font les cent pas sur le trottoir nord
+	var kit := [Color(0.12, 0.17, 0.35), Color(0.12, 0.17, 0.35)]
+	for i in range(2):
+		var pn := _person(w, Vector3(-6.0 + i * 1.2, 0, 1.3), kit[i])
+		w.box(pn, Vector3(0, 1.98, 0), Vector3(0.34, 0.1, 0.34), Color(0.05, 0.08, 0.2), false)     # képi
+		var tag = w.text3d(pn, "Patrouille", Vector3(0, 2.3, 0), 0.0028, Color(0.75, 0.85, 1.0), false, 8)
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var shp := CylinderShape3D.new()
+		shp.radius = 0.3
+		shp.height = 1.8
+		cs.shape = shp
+		cs.position.y = 0.9
+		body.add_child(cs)
+		pn.add_child(body)
+		extras["police_%d" % (i + 1)] = pn
+		patrol.append({"node": pn, "a": -8.0 + i * 1.2, "b": 8.0 + i * 1.2, "dir": 1.0, "speed": 1.0, "z": 1.3})
+	# tout reste dans le monde principal (Gares n'a pas de conteneur)
+	var _unused := n0
+
+
+func update(delta: float, minutes: float) -> void:
+	for p in patrol:
+		var n: Node3D = p["node"]
+		var x: float = n.position.x + float(p["dir"]) * float(p["speed"]) * delta
+		if x > float(p["b"]):
+			p["dir"] = -1.0
+			x = float(p["b"])
+		elif x < float(p["a"]):
+			p["dir"] = 1.0
+			x = float(p["a"])
+		n.position.x = x
+		n.position.z = float(p["z"])
+		n.rotation.y = -PI / 2.0 if float(p["dir"]) > 0.0 else PI / 2.0
+	var key := "%d" % int(minutes / 5.0)
+	if board != null and key != _tag_board:
+		_tag_board = key
+		var lines := ["DÉPARTS"]
+		for d in Transit.next_departures(minutes):
+			lines.append("%s  %-8s %s  %s" % [Transit.hm(d["time"]), d["train"], d["dest"], d["track"]])
+		board.text = "\n".join(lines)
+	_update_cdg(minutes)
+
+
+func announcement(minutes: float) -> String:
+	# Annonce de gare ~5 minutes avant un départ (appelée une fois par minute de jeu).
+	var m := int(minutes) % 1440
+	for d in Transit.next_departures(float(m), 6):
+		if int(d["time"]) - m == 5:
+			return "Annonce : le %s pour %s partira dans cinq minutes, %s." % [d["train"], d["dest"], d["track"]]
+	return ""
+
+
+# ---------- Charles-de-Gaulle : esplanade ----------
+
+func _cdg() -> void:
+	var ox := 200.0
+	var n0 := _begin()
+	var sh := _shared(Color(0.7, 0.7, 0.72))
+	_ground(ox, Color(0.7, 0.7, 0.72), sh)
+	_closing(ox, Color(0.5, 0.52, 0.56))
+	# façades modernes, claires, de part et d'autre de l'esplanade
+	_facade(ox, -16.0, 18.0, -16.0, 1.0, 1, Color(0.66, 0.72, 0.78), 12.0, 3)
+	_facade(ox, 4.0, 20.0, -16.0, 1.0, 1, Color(0.78, 0.76, 0.7), 10.0, 5)
+	_facade(ox, 20.0, 12.0, -16.0, 1.0, 1, Color(0.62, 0.66, 0.7), 12.0, 2)
+	_facade(ox, -10.0, 28.0, 16.0, -1.0, 1, Color(0.72, 0.74, 0.7), 10.0, 6)
+	_facade(ox, 16.0, 20.0, 16.0, -1.0, 0, Color(0.58, 0.6, 0.64), 11.0, 2)
+	# vaste esplanade : fontaine sèche au centre, bancs, arbres en bacs, lampadaires
+	w.cyl(w, Vector3(ox, 0.05, 0), 5.2, 0.1, Color(0.55, 0.57, 0.6), 0.0, Vector3.ZERO, 1.0, 0.5)
+	w.cyl(w, Vector3(ox, 0.09, 0), 4.2, 0.06, Color(0.18, 0.3, 0.4), 0.3, Vector3.ZERO, 1.0, 0.1)
+	for i in range(9):
+		var a := TAU * float(i) / 9.0
+		w.cyl(w, Vector3(ox + cos(a) * 3.2, 0.5, sin(a) * 3.2), 0.05, 1.0, Color(0.7, 0.85, 1.0), 0.8, Vector3.ZERO, 0.5)
+	for bx in [-12.0, -6.0, 6.0, 12.0]:
+		w.box(w, Vector3(ox + bx, 0.45, 7.5), Vector3(2.0, 0.1, 0.5), Color(0.4, 0.28, 0.15), false)
+		w.box(w, Vector3(ox + bx, 0.22, 7.5), Vector3(1.8, 0.44, 0.1), Color(0.15, 0.15, 0.17), false)
+		w.cyl(w, Vector3(ox + bx, 0.4, 11.0), 0.6, 0.8, Color(0.3, 0.3, 0.33))
+		w.ball(w, Vector3(ox + bx, 1.6, 11.0), 0.9, Color(0.22, 0.5, 0.28))
+	for lx in [-18.0, -8.0, 8.0, 18.0]:
+		w._lamp(ox + lx, -12.0)
+		w._lamp(ox + lx, 12.5)
+	var sign_p := Node3D.new()
+	w.add_child(sign_p)
+	_label(sign_p, "ESPLANADE CHARLES-DE-GAULLE", Vector3(ox, 6.0, -12.9), 0.012, Color(1, 1, 1))
+	# marché de l'après-midi (12 h – 17 h)
+	event_day = Node3D.new()
+	w.add_child(event_day)
+	var cols := [Color(0.85, 0.3, 0.25), Color(0.25, 0.55, 0.8), Color(0.9, 0.75, 0.2), Color(0.3, 0.65, 0.4), Color(0.8, 0.45, 0.7)]
+	for i in range(5):
+		var sx := ox - 16.0 + i * 4.2
+		w.box(event_day, Vector3(sx, 0.45, -8.0), Vector3(2.6, 0.9, 1.0), Color(0.5, 0.36, 0.22))
+		var aw = w.box(event_day, Vector3(sx, 2.3, -8.3), Vector3(3.0, 0.08, 1.8), cols[i], false)
+		aw.rotation.x = -0.2
+		for px in [-1.4, 1.4]:
+			w.box(event_day, Vector3(sx + px, 1.15, -8.9), Vector3(0.07, 2.3, 0.07), Color(0.25, 0.25, 0.27), false)
+		for k in range(4):
+			w.ball(event_day, Vector3(sx - 0.8 + k * 0.5, 1.0, -8.0), 0.17, cols[(i + k) % 5])
+	# concert du soir (à partir de 17 h)
+	event_eve = Node3D.new()
+	w.add_child(event_eve)
+	w.box(event_eve, Vector3(ox + 10.0, 0.6, -9.0), Vector3(11.0, 1.2, 5.0), Color(0.12, 0.12, 0.15))
+	w.box(event_eve, Vector3(ox + 10.0, 5.0, -11.2), Vector3(11.0, 6.0, 0.4), Color(0.08, 0.08, 0.12), false)
+	w.box(event_eve, Vector3(ox + 10.0, 5.2, -10.9), Vector3(9.5, 4.2, 0.1), Color(0.5, 0.15, 0.7), false, 1.6)
+	for i in range(6):
+		w.cyl(event_eve, Vector3(ox + 5.5 + i * 1.8, 6.2, -8.5), 0.18, 0.3, Color(1.0, 0.9, 0.4) if i % 2 == 0 else Color(0.3, 0.8, 1.0), 2.2)
+	w.box(event_eve, Vector3(ox + 3.8, 1.8, -8.8), Vector3(1.0, 1.8, 0.8), Color(0.1, 0.1, 0.12))
+	w.box(event_eve, Vector3(ox + 16.2, 1.8, -8.8), Vector3(1.0, 1.8, 0.8), Color(0.1, 0.1, 0.12))
+	w.omni(Vector3(ox + 10.0, 5.0, -6.0), Color(0.8, 0.4, 1.0), 2.0, 14.0)
+	_label(event_eve, "CONCERT · ENTRÉE LIBRE", Vector3(ox + 10.0, 7.6, -11.0), 0.01, Color(1.0, 0.9, 0.5))
+	# foule : plus nombreuse le soir
+	var pc := [Color(0.7, 0.3, 0.3), Color(0.3, 0.4, 0.7), Color(0.75, 0.7, 0.3), Color(0.35, 0.6, 0.45), Color(0.55, 0.35, 0.6)]
+	for i in range(8):
+		_person(w, Vector3(ox - 10.0 + i * 2.7, 0, -4.0 + (i % 3) * 3.0), pc[i % 5], float(i))
+	for i in range(14):
+		var pe := _person(event_eve, Vector3(ox + 3.0 + (i % 7) * 2.0, 0, -5.5 + int(i / 7) * 1.8), pc[(i + 2) % 5], PI)
+		crowd_eve.append(pe)
+	_metro_entrance("cdg", ox, -18.0, 12.0, PI / 2.0)
+	_bus_stop("cdg", ox, 14.0, 14.5, PI)
+	_end("cdg", n0)
+	_update_cdg(15.0 * 60.0)
+
+
+func _update_cdg(minutes: float) -> void:
+	if event_day == null:
+		return
+	var h := fposmod(minutes, 1440.0) / 60.0
+	event_day.visible = h >= 12.0 and h < 17.0
+	event_eve.visible = h >= 17.0 or h < 1.0
+
+
+# ---------- République : quais, ponts, arrêts de bus ----------
+
+func _bus_stop(zone: String, ox: float, x: float, z: float, yaw: float) -> void:
+	var info: Dictionary = Transit.BUS_STOPS.get(zone, {})
+	var p := Node3D.new()
+	p.position = Vector3(ox + x, 0, z)
+	p.rotation.y = yaw
+	w.add_child(p)
+	var dark := Color(0.15, 0.17, 0.2)
+	w.box(p, Vector3(0, 2.45, 0), Vector3(3.4, 0.1, 1.5), dark, false)
+	w.box(p, Vector3(0, 2.52, 0), Vector3(3.5, 0.05, 1.6), Color(0.3, 0.55, 0.5), false)
+	for sx in [-1.6, 1.6]:
+		w.box(p, Vector3(sx, 1.2, 0.6), Vector3(0.08, 2.4, 0.08), dark, false)
+	w.box(p, Vector3(0, 1.3, 0.7), Vector3(3.2, 1.8, 0.04), Color(0.5, 0.75, 0.85), false, 0.15, 0.35)
+	w.box(p, Vector3(0, 0.5, 0.4), Vector3(2.2, 0.08, 0.4), Color(0.4, 0.28, 0.15), false)
+	w.box(p, Vector3(1.0, 3.0, -0.4), Vector3(0.9, 1.1, 0.08), Color(1.0, 0.8, 0.1), false, 0.7)
+	_label(p, Transit.station_name(zone).to_upper(), Vector3(1.0, 3.35, -0.34), 0.0035, Color(0.05, 0.05, 0.05)).rotation.y = 0.0
+	_label(p, " · ".join(info.get("lines", [])), Vector3(1.0, 2.75, -0.34), 0.0045, Color(0.05, 0.05, 0.05))
+	_label(p, Transit.station_name(zone).to_upper(), Vector3(1.0, 3.35, -0.46), 0.0035, Color(0.05, 0.05, 0.05)).rotation.y = PI
+	_label(p, " · ".join(info.get("lines", [])), Vector3(1.0, 2.75, -0.46), 0.0045, Color(0.05, 0.05, 0.05)).rotation.y = PI
+	w.omni(Vector3(ox + x, 2.2, z - 0.5), Color(0.75, 0.95, 1.0), 0.8, 5.0)
+	w.spots["bus_" + zone] = {"point": Vector3(ox + x, 1.3, z), "dot": 0.8}
+
+
+func _republique() -> void:
+	var ox := 400.0
+	var n0 := _begin()
+	var sh := _shared(Color(0.6, 0.58, 0.55))
+	# sol en deux rives ; entre les deux, la rivière (plus bas) et un pont
+	for zc in [-13.5, 13.5]:
+		w.box(w, Vector3(ox, -0.2, zc), Vector3(64, 0.4, 21.0), Color.WHITE, true, 0.0, 1.0, sh["asph"])
+		w.box(w, Vector3(ox, 0.02, zc * 0.8), Vector3(52, 0.04, 14.0), Color.WHITE, false, 0.0, 1.0, sh["pav"])
+	w.box(w, Vector3(ox, -1.6, 0), Vector3(64, 0.4, 6.4), Color(0.1, 0.1, 0.12), true)
+	_closing(ox, Color(0.5, 0.48, 0.46))
+	# la Vilaine, entre deux quais, traversée par un pont
+	var water = w._mat(Color(0.08, 0.16, 0.26), 0.25, 1.0, 0.1)
+	var wm = w.box(w, Vector3(ox, -0.9, 0), Vector3(60, 0.1, 6.0), Color.WHITE, true, 0.0, 1.0, water)
+	wm.name = "Vilaine"
+	for sz in [-3.2, 3.2]:
+		w.box(w, Vector3(ox, -0.6, sz), Vector3(64, 1.2, 0.3), Color(0.45, 0.45, 0.48), false)
+		for sx in [-16.25, 16.25]:
+			w.box(w, Vector3(ox + sx, 0.45, sz), Vector3(27.5, 0.9, 0.2), Color(0.35, 0.36, 0.4), true)      # parapet
+	w.box(w, Vector3(ox, -0.1, 0), Vector3(5.0, 0.2, 6.4), Color(0.55, 0.55, 0.58), true)                  # pont
+	for sx in [-2.5, 2.5]:
+		for sz in [-3.1, 3.1]:
+			w.box(w, Vector3(ox + sx, 0.5, sz), Vector3(0.12, 0.9, 0.12), Color(0.15, 0.15, 0.18), false)
+	_facade(ox, -12.0, 26.0, -16.0, 1.0, 0, Color(0.55, 0.52, 0.5), 11.0, 3)
+	_facade(ox, 12.0, 22.0, -16.0, 1.0, 1, Color(0.72, 0.64, 0.5), 10.0, 4)
+	_facade(ox, -8.0, 30.0, 16.0, -1.0, 1, Color(0.62, 0.7, 0.66), 9.0, 7)
+	_facade(ox, 16.0, 16.0, 16.0, -1.0, 0, Color(0.5, 0.5, 0.55), 10.0, 2)
+	# café fictif des quais (futur lieu de stockage)
+	w.box(w, Vector3(ox - 14.0, 3.0, 15.2), Vector3(7.0, 0.8, 0.3), Color(0.1, 0.25, 0.2), false, 0.3)
+	_label(w, "CAFÉ DES QUAIS", Vector3(ox - 14.0, 3.0, 15.0), 0.0075, Color(1.0, 0.85, 0.4), true)
+	for lx in [-18.0, -6.0, 6.0, 18.0]:
+		w._lamp(ox + lx, -6.0)
+		w._lamp(ox + lx, 6.0)
+	_label(w, "QUAIS · RÉPUBLIQUE", Vector3(ox, 6.5, -12.9), 0.012, Color(1, 1, 1))
+	_bus_stop("republique", ox, -14.0, -9.0, 0.0)
+	_bus_stop("republique", ox, 10.0, 9.0, PI)
+	_metro_entrance("republique", ox, 18.0, 14.0, -PI / 2.0)
+	# beaucoup de monde : c'est là que se trouve la clientèle
+	var pc := [Color(0.8, 0.35, 0.3), Color(0.3, 0.45, 0.75), Color(0.8, 0.75, 0.35), Color(0.35, 0.65, 0.5), Color(0.6, 0.4, 0.65), Color(0.25, 0.25, 0.3)]
+	for i in range(16):
+		var side := -1.0 if i % 2 == 0 else 1.0
+		_person(w, Vector3(ox - 20.0 + float(i) * 2.6, 0, side * 8.5 + sin(float(i)) * 1.4), pc[i % 6], float(i) * 0.7)
+	_end("republique", n0)
+
+
+# ---------- Sainte-Anne : place, terrasses, façades anciennes ----------
+
+func _sainte_anne() -> void:
+	var ox := 600.0
+	var n0 := _begin()
+	var sh := _shared(Color(0.58, 0.54, 0.48))
+	_ground(ox, Color(0.58, 0.54, 0.48), sh)
+	_closing(ox, Color(0.46, 0.43, 0.4))
+	var warm := [Color(0.82, 0.66, 0.46), Color(0.74, 0.55, 0.4), Color(0.85, 0.78, 0.6), Color(0.6, 0.45, 0.38)]
+	var x := -22.0
+	var i := 0
+	while x < 22.0:
+		var wd := 8.0 + float(i % 3) * 2.0
+		_facade(ox, x + wd * 0.5, wd, -16.0, 1.0, 1, warm[i % 4], 8.0 + float(i % 2) * 2.0, i % 3)
+		# colombages sur la façade
+		for k in range(4):
+			w.box(w, Vector3(ox + x + 1.0 + k * (wd / 4.0), 7.0, -15.78), Vector3(0.14, 3.2, 0.1), Color(0.2, 0.13, 0.08), false)
+		w.box(w, Vector3(ox + x + wd * 0.5, 5.6, -15.78), Vector3(wd, 0.14, 0.1), Color(0.2, 0.13, 0.08), false)
+		x += wd
+		i += 1
+	_facade(ox, -8.0, 26.0, 16.0, -1.0, 1, Color(0.8, 0.72, 0.58), 9.0, 5)
+	_facade(ox, 16.0, 14.0, 16.0, -1.0, 1, Color(0.7, 0.55, 0.42), 10.0, 1)
+	# grande façade d'église (volume fictif) au fond de la place
+	var stone = w.surf(0, Color(0.62, 0.6, 0.56), 0.9, 0.95, 0.5)
+	w.box(w, Vector3(ox, 6.0, -12.0), Vector3(9.0, 12.0, 3.0), Color.WHITE, true, 0.0, 1.0, stone)
+	w.box(w, Vector3(ox - 3.0, 9.5, -12.0), Vector3(2.4, 19.0, 2.8), Color.WHITE, true, 0.0, 1.0, stone)
+	w.box(w, Vector3(ox + 3.0, 9.5, -12.0), Vector3(2.4, 19.0, 2.8), Color.WHITE, true, 0.0, 1.0, stone)
+	w.box(w, Vector3(ox, 3.0, -10.45), Vector3(2.4, 4.4, 0.2), Color(0.25, 0.17, 0.1), false)
+	w.cyl(w, Vector3(ox, 9.0, -10.45), 1.0, 0.1, Color(0.9, 0.88, 0.8), 0.4, Vector3(PI / 2.0, 0, 0))
+	w.omni(Vector3(ox, 5.0, -8.5), Color(1.0, 0.85, 0.55), 1.1, 9.0)
+	# terrasses de café avec parasols
+	var par := [Color(0.8, 0.25, 0.25), Color(0.25, 0.5, 0.7), Color(0.85, 0.7, 0.25)]
+	for k in range(6):
+		_table_set(ox, -18.0 + k * 3.4, 11.0 if k % 2 == 0 else 7.5, par[k % 3])
+	for k in range(3):
+		_table_set(ox, 8.0 + k * 3.6, 9.5, par[(k + 1) % 3])
+	_label(w, "LE FUMOIR · TERRASSE", Vector3(ox - 14.0, 3.4, 15.2), 0.007, Color(1.0, 0.85, 0.4), true)
+	# arbre central et pavage en cercle, lampadaires anciens
+	w.cyl(w, Vector3(ox, 0.04, -2.0), 4.0, 0.08, Color(0.48, 0.44, 0.4), 0.0, Vector3.ZERO, 1.0, 0.8)
+	w.cyl(w, Vector3(ox, 1.4, -2.0), 0.35, 2.8, Color(0.3, 0.2, 0.12))
+	w.ball(w, Vector3(ox, 4.0, -2.0), 2.6, Color(0.25, 0.5, 0.25))
+	for lx in [-16.0, -5.0, 5.0, 16.0]:
+		w._lamp(ox + lx, 3.0)
+	_label(w, "PLACE SAINTE-ANNE", Vector3(ox, 6.5, -9.0), 0.012, Color(1, 1, 1))
+	# habitués attablés
+	var pc := [Color(0.5, 0.35, 0.3), Color(0.3, 0.4, 0.55), Color(0.55, 0.5, 0.3), Color(0.4, 0.5, 0.45)]
+	for k in range(5):
+		_person(w, Vector3(ox - 18.0 + k * 3.4 + 0.65, 0, (11.0 if k % 2 == 0 else 7.5)), pc[k % 4], PI * 0.5 + k)
+	_metro_entrance("sainte_anne", ox, 0.0, 13.5, PI)
+	_end("sainte_anne", n0)
