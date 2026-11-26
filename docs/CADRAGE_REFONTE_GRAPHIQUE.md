@@ -1,4 +1,4 @@
-Statut : brouillon
+Statut : validé (2026-11-26)
 
 # Cadrage — Refonte graphique « Plein Sud »
 
@@ -62,4 +62,4 @@ Total : 9,5–18 jours. Chaque jalon est validé par toi sur captures avant de p
 - Style : semi-réaliste via MakeHuman + Blender (plus long : estimation jalon C à 3–5 j, total 9,5–18 j).
 - Téléchargements : autorisés depuis Quaternius, KayKit, Poly Haven, ambientCG (CC0). MakeHuman (makehumancommunity.org) n'est pas dans cette liste : à confirmer.
 - Premier lot : jalons A, B, C à la suite, avec point sur captures après chacun.
-- Reste à valider : la présente version du brief (« validé » écrit par Tony), et l'accord sur MakeHuman.
+- Brief validé par Tony le 2026-11-26 (« Oui, valide »), MakeHuman autorisé.
