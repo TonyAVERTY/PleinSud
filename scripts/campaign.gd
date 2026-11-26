@@ -33,6 +33,10 @@ var decisions: Array = []
 var fx := {}
 var memories: Array = []
 var yanis_calls := 0
+var owns_car := false
+var car_zone := "gares"
+var has_crypto := false
+var police := {}
 
 
 func _init() -> void:
@@ -52,7 +56,13 @@ func _init() -> void:
 		"nino": {"helps": 0, "met": false, "scene": false}}
 	for s in B.NOURRICES:
 		nourrices[s] = {"hired": false, "stock": [], "trust": int(B.NOURRICES[s]["trust"]), "next_pay": 0, "suspended": false, "missed": 0}
+	police = _police_defaults()
 	_make_demands(1)
+
+
+static func _police_defaults() -> Dictionary:
+	return {"level": 0, "ev1_day": 0, "ev2_day": 0, "control_pending": false, "control_done": false,
+		"summon_day": 0, "summon_status": "none", "interrupted": 0, "witness": "", "log": []}
 
 
 static func fmt(n: int) -> String:
@@ -278,8 +288,12 @@ func _make_demands(day: int) -> void:
 		if k == "malo":
 			continue
 		var c: Dictionary = B.CUSTOMERS[k]
+		if int(c.get("act", 1)) > act:
+			continue
 		var extra := int(float(st["dep"]) / 60.0)
-		demands[k] = {"qty": int(c["qty"]) + extra, "unit": int(c["unit"]), "state": "new", "accepted_at": 0.0,
+		var qm: float = float(B.ACT_QTY_MULT[clampi(act - 1, 0, 3)])
+		var pm: float = float(B.ACT_PRICE_MULT[clampi(act - 1, 0, 3)])
+		demands[k] = {"qty": int(round(float(int(c["qty"]) + extra) * qm)), "unit": int(round(float(c["unit"]) * pm)), "state": "new", "accepted_at": 0.0,
 			"special": "", "deadline": 0.0, "min_quality": 0}
 	_malo_demand(day)
 
@@ -639,6 +653,11 @@ func new_day(day: int) -> Array:
 		ev.append("Acte 2 : « Tout le monde se connaît ».")
 		add_notif("acte2_ines", "Inès", "Inès", "Salut, c'est Inès. On m'a dit que tu faisais le tour de République. Passe me dire bonjour sur les quais.")
 		add_notif("acte2_nino", "Nino", "Nino", "Yo ! Nino, Sainte-Anne. Je connais tout le monde ici. Viens boire un truc, je gère !")
+	if act == 2 and day >= B.ACT3_DAY and rent_paid_count >= 1:
+		act = 3
+		ev.append("Acte 3 : « Ça commence à faire du bruit ».")
+		add_notif("acte3_loic", "Loïc", "Loïc", "Dis donc, on parle beaucoup de toi dans le quartier. Fais attention. Si tu as du budget, une voiture et un téléphone plus discret, ça aide.")
+	_police_day(day, ev)
 	# dépendance qui retombe sans livraison, rancune, faveurs
 	for k in customers:
 		var st: Dictionary = customers[k]
@@ -859,6 +878,192 @@ func _remove_stock(site: String, qty: int) -> void:
 	nourrices[site]["stock"] = nourrices[site]["stock"].filter(func(l): return int(l["qty"]) > 0)
 
 
+# ---------- achats : voiture et téléphone chiffré ----------
+
+func can_buy(id: String) -> bool:
+	if act < 3:
+		return false
+	if id == "car":
+		return not owns_car and money >= B.CAR_PRICE
+	if id == "phone":
+		return not has_crypto and money >= B.PHONE_PRICE
+	return false
+
+
+func buy(id: String, zone: String) -> bool:
+	if not can_buy(id):
+		return false
+	if id == "car":
+		money -= B.CAR_PRICE
+		owns_car = true
+		car_zone = zone
+		decide("buy_car", 0, "Tu as acheté une voiture.")
+	else:
+		money -= B.PHONE_PRICE
+		has_crypto = true
+		decide("buy_phone", 0, "Tu as acheté un téléphone chiffré.")
+	return true
+
+
+# ---------- police : une pression qui monte par événements ----------
+
+func police_event1_pending(day: int) -> bool:
+	return act >= 3 and int(police["level"]) == 0 and day >= B.POLICE1_DAY
+
+
+func police_cue(day: int) -> String:
+	# Quartier où l'on voit et entend la police avant l'événement.
+	if police_event1_pending(day):
+		return "gares"
+	if int(police["level"]) == 2 and police["control_pending"] and not police["control_done"]:
+		return "republique"
+	if int(police["level"]) == 3 and police["summon_status"] == "pending" and day >= int(police["summon_day"]) - 1 and day <= int(police["summon_day"]):
+		return "gares"
+	return ""
+
+
+func police_incident(day: int, k: String) -> void:
+	# Palier 1 : incident public pendant une mission, la vente est interrompue.
+	police["level"] = 1
+	police["ev1_day"] = day
+	police["interrupted"] = int(police["interrupted"]) + 1
+	if demands.has(k):
+		demands[k]["state"] = "interrupted"
+	police["log"].append({"day": day, "text": "Incident public pendant une vente : une patrouille t'a repéré."})
+	decide("police_incident", day, "Une patrouille a interrompu une vente en public.")
+
+
+func _police_day(day: int, ev: Array) -> void:
+	# Palier 2 : un témoin est interrogé quelques jours plus tard.
+	if int(police["level"]) == 1 and day >= int(police["ev1_day"]) + B.POLICE2_DELAY:
+		police["level"] = 2
+		police["ev2_day"] = day
+		police["control_pending"] = true
+		var said: String = "Je n'ai rien dit, rassure-toi." if float(customers["laverie"]["trust"]) >= 50.0 else "J'ai dit que tu venais souvent, désolé, ils insistaient."
+		police["witness"] = "silent" if float(customers["laverie"]["trust"]) >= 50.0 else "talked"
+		add_notif("temoin_%d" % day, "Loïc", "Loïc", "Des policiers sont passés à la laverie. Ils m'ont posé des questions sur toi, sur ce que je savais. %s" % said,
+			[{"label": "Merci, je te revaudrai ça", "do": "police_witness:thanks"}, {"label": "Tu aurais dû te taire", "do": "police_witness:blame"}])
+		ev.append("Des policiers ont interrogé Loïc sur toi.")
+		police["log"].append({"day": day, "text": "Un témoin a été interrogé."})
+		decide("police_witness", day, "La police a interrogé Loïc à ton sujet (%s)." % police["witness"])
+	# Palier 3 : convocation quand le contrôle a eu lieu
+	if int(police["level"]) == 2 and police["control_done"] and day >= int(police["ev2_day"]) + B.POLICE3_DELAY:
+		police["level"] = 3
+		police["summon_day"] = day + 1
+		police["summon_status"] = "pending"
+		add_notif("convocation_%d" % day, "Commissariat", "Convocation",
+			"Vous êtes convoqué(e) au commissariat de quartier (Gares) le jour %d à partir de %d h, pour être entendu(e) dans le cadre d'une enquête." % [day + 1, B.SUMMON_HOUR])
+		ev.append("Tu es convoqué au commissariat demain à partir de %d h." % B.SUMMON_HOUR)
+		police["log"].append({"day": day, "text": "Convocation pour le jour %d." % (day + 1)})
+	if int(police["level"]) == 3 and police["summon_status"] == "pending" and day > int(police["summon_day"]):
+		police["summon_status"] = "missed"
+		var fine := int(B.SUMMON_FINE) * 2
+		money -= fine
+		ev.append("Tu as manqué la convocation : amende de %s." % fmt(fine))
+		add_notif("convocation_manquee_%d" % day, "Commissariat", "Absence", "Absence à la convocation constatée. Une amende de %s vous est infligée." % fmt(fine))
+		decide("police_summon_missed", day, "Tu as manqué la convocation de la police.")
+
+
+func police_control(carry: int, day: int) -> Dictionary:
+	# Contrôle scénarisé : amende, temps perdu, unités saisies si on en porte beaucoup.
+	police["control_pending"] = false
+	police["control_done"] = true
+	var seized := B.CONTROL_SEIZE if carry >= B.CONTROL_CARRY else 0
+	money -= B.CONTROL_FINE
+	police["log"].append({"day": day, "text": "Contrôle : amende de %s%s." % [fmt(B.CONTROL_FINE), (", %d unités saisies" % seized) if seized > 0 else ""]})
+	decide("police_control", day, "Contrôle de police (%d unités saisies)." % seized)
+	return {"fine": B.CONTROL_FINE, "seized": seized, "minutes": B.CONTROL_MINUTES}
+
+
+func police_summon_lines() -> Array:
+	# Ce que l'enquête sait : des conséquences précédentes refont surface (moins avec le téléphone chiffré).
+	var out: Array = []
+	if malo_grave() or int(malo["conflict"]) >= 40:
+		out.append("Un certain Malo, qui tient un carnet très précis, a déposé un signalement : un lot décevant et des menaces.")
+	if has_decision("malo_mock"):
+		out.append("Des passants disent que vous vous seriez moqué de lui en public.")
+	for site in nourrices:
+		if nourrices[site]["hired"]:
+			out.append("Le lieu « %s » a été signalé pour un va-et-vient suspect." % B.NOURRICES[site]["name"])
+	if has_decision("police_incident"):
+		out.append("Une patrouille vous a vu lors d'une vente en public, au jour %d." % int(police["ev1_day"]))
+	if str(police["witness"]) == "talked":
+		out.append("Votre client de la laverie a confirmé vous voir souvent.")
+	if not has_crypto and (int(customers["laverie"]["deliveries"]) > 0):
+		out.append("Des messages sur votre téléphone ont été retrouvés par un témoin.")
+	return out
+
+
+func police_summon_resolve(option: String, day: int) -> Dictionary:
+	var lines := police_summon_lines()
+	var fine := 0
+	var minutes := B.SUMMON_MINUTES
+	var text := ""
+	match option:
+		"deny":
+			fine = B.SUMMON_FINE if lines.size() < 3 else int(B.SUMMON_FINE * 1.5)
+			text = "Tu nies tout. L'enquêteur note, sceptique."
+		"cooperate":
+			fine = int(B.SUMMON_FINE * 0.5)
+			text = "Tu réponds partiellement. L'enquêteur apprécie, mais en sait plus."
+			decide("police_cooperate", day, "Tu as coopéré avec l'enquête.")
+		"lawyer":
+			fine = B.SUMMON_LAWYER
+			minutes = B.SUMMON_MINUTES - 60
+			text = "Tu demandes un avocat commis d'office. Ça coûte, mais ça coupe court."
+			decide("police_lawyer", day, "Tu as demandé un avocat.")
+	if has_crypto:
+		fine = int(fine * 0.5)
+		text += " Ton téléphone chiffré a limité ce qu'ils avaient."
+	money -= fine
+	police["summon_status"] = "attended"
+	police["log"].append({"day": day, "text": "Audition : amende de %s." % fmt(fine)})
+	decide("police_summon", day, "Audition au commissariat.")
+	return {"fine": fine, "minutes": minutes, "text": text}
+
+
+# ---------- Malo revient quand le joueur a le plus à perdre ----------
+
+func malo_return_pending(day: int) -> bool:
+	return act >= 3 and day >= B.MALO_RETURN_DAY and not bool(malo.get("returned", false)) and int(malo["conflict"]) > 0 and not bool(malo["resolved"])
+
+
+func malo_return_cost() -> int:
+	return maxi(B.MALO_RETURN_PAY_MIN, int(round(float(maxi(money, 0)) * B.MALO_RETURN_PAY_PCT)))
+
+
+func malo_return_choice(option: String, day: int) -> Dictionary:
+	malo["returned"] = true
+	match option:
+		"pay":
+			var cost := malo_return_cost()
+			if money < cost:
+				malo["returned"] = false
+				return {"ok": false, "text": "Il te faut %s." % fmt(cost)}
+			money -= cost
+			malo["conflict"] = maxi(0, int(malo["conflict"]) - 40)
+			decide("malo_late_pay", day, "Tu as payé Malo %s pour clore l'affaire." % fmt(cost))
+			malo["history"].append({"day": day, "text": "Tu l'as payé %s devant chez toi." % fmt(cost)})
+		"sorry":
+			malo["conflict"] = maxi(0, int(malo["conflict"]) - 20)
+			decide("malo_late_sorry", day, "Tu t'es excusé à nouveau devant Malo, devant chez toi.")
+			malo["history"].append({"day": day, "text": "Tu t'es excusé une dernière fois, devant chez toi."})
+		"defy":
+			malo["conflict"] = mini(100, int(malo["conflict"]) + 30)
+			malo["stage"] = 3
+			decide("malo_defy", day, "Tu as défié Malo.")
+			malo["history"].append({"day": day, "text": "Tu lui as dit qu'il ne te faisait pas peur."})
+		_:
+			malo["conflict"] = mini(100, int(malo["conflict"]) + 10)
+			decide("malo_walkaway", day, "Tu as tourné le dos à Malo.")
+			malo["history"].append({"day": day, "text": "Tu n'as pas pris le temps de l'écouter."})
+	if int(malo["conflict"]) <= B.MALO_CONFLICT_RESOLVED:
+		malo["resolved"] = true
+		malo["stage"] = 0
+		decide("malo_resolved", day, "Le conflit avec Malo est réglé.")
+	return {"ok": true, "text": ""}
+
+
 # ---------- sauvegarde ----------
 
 func to_dict() -> Dictionary:
@@ -871,6 +1076,7 @@ func to_dict() -> Dictionary:
 		"customers": customers.duplicate(true), "malo": malo.duplicate(true), "promises": promises.duplicate(true),
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
+		"owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 	}
 
 
@@ -905,7 +1111,7 @@ func from_dict(d: Dictionary) -> void:
 	if typeof(dm) == TYPE_DICTIONARY:
 		for k in dm:
 			var e: Variant = dm[k]
-			if typeof(e) == TYPE_DICTIONARY and B.CUSTOMERS.has(k) and str(e.get("state", "new")) in ["new", "accepted", "done"]:
+			if typeof(e) == TYPE_DICTIONARY and B.CUSTOMERS.has(k) and str(e.get("state", "new")) in ["new", "accepted", "done", "interrupted"]:
 				demands[k] = {"qty": int(e.get("qty", 2)), "unit": int(e.get("unit", 0)), "state": str(e["state"]),
 					"accepted_at": float(e.get("accepted_at", 0.0)), "special": str(e.get("special", "")),
 					"deadline": float(e.get("deadline", 0.0)), "min_quality": int(e.get("min_quality", 0))}
@@ -950,3 +1156,8 @@ func from_dict(d: Dictionary) -> void:
 			fx[k] = float(fd[k])
 	memories = Array(d.get("memories", []))
 	yanis_calls = int(d.get("yanis_calls", 0))
+	owns_car = bool(d.get("owns_car", false))
+	car_zone = str(d.get("car_zone", "gares"))
+	has_crypto = bool(d.get("has_crypto", false))
+	police = _police_defaults()
+	_merge(police, d.get("police", {}))

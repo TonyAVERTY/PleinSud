@@ -14,6 +14,10 @@ var board: Label3D              # panneau des départs (Gares)
 var patrol: Array = []          # {node, a, b, dir, speed}
 var extras := {}                # id -> Node3D (personnages non jouables : patrouille...)
 var _tag_board := ""
+var vans := {}                  # zone -> Node3D (fourgon de police, visible quand la police rôde)
+var van_lights: Array = []
+var cars := {}                  # zone -> Node3D (voiture du joueur)
+var _t := 0.0
 
 
 func build(world: Node3D) -> void:
@@ -23,6 +27,8 @@ func build(world: Node3D) -> void:
 	_republique()
 	_sainte_anne()
 	show_zone("gares")
+	set_van("")
+	set_car("")
 
 
 func show_zone(id: String) -> void:
@@ -140,6 +146,13 @@ func _table_set(ox: float, x: float, z: float, parasol: Color) -> void:
 func _gares_additions() -> void:
 	var n0 := _begin()
 	_metro_entrance("gares", 0.0, 15.6, 1.2, 0.0)
+	_van("gares", 0.0, 12.5, 5.2, 0.0)
+	_player_car("gares", 0.0)
+	# commissariat de quartier (fictif) sur le parvis
+	w.box(w, Vector3(21.85, 1.2, 1.5), Vector3(0.12, 2.4, 1.6), Color(0.12, 0.2, 0.45), false, 0.2)
+	var csign = w.text3d(w, "COMMISSARIAT", Vector3(21.75, 2.9, 1.5), 0.005, Color(0.9, 0.95, 1.0), false, 4)
+	csign.rotation.y = -PI / 2.0
+	w.spots["commissariat"] = {"point": Vector3(21.6, 1.2, 1.5), "dot": 0.8}
 	# parvis : bandeau de dalles claires et grand panneau « GARE » sur le bout de rue
 	w.box(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), Color(0.62, 0.62, 0.66), false)
 	w.box(w, Vector3(21.9, 4.0, 4.0), Vector3(0.15, 6.5, 8.0), Color(0.12, 0.14, 0.2), false)
@@ -171,7 +184,58 @@ func _gares_additions() -> void:
 	var _unused := n0
 
 
+func set_van(zone: String) -> void:
+	for z in vans:
+		vans[z].visible = (z == zone)
+
+
+func set_car(zone: String) -> void:
+	for z in cars:
+		cars[z].visible = (z == zone)
+
+
+func _van(zone: String, ox: float, lx: float, lz: float, yaw: float) -> void:
+	var v := Node3D.new()
+	v.position = Vector3(ox + lx, 0, lz)
+	v.rotation.y = yaw
+	w.add_child(v)
+	w.box(v, Vector3(0, 0.9, 0), Vector3(4.6, 1.3, 1.9), Color(0.92, 0.93, 0.96))
+	w.box(v, Vector3(0, 1.0, 0.96), Vector3(4.4, 0.3, 0.04), Color(0.12, 0.25, 0.6), false)
+	w.box(v, Vector3(-1.8, 1.25, 0), Vector3(1.0, 0.7, 1.7), Color(0.5, 0.72, 0.85), false, 0.1, 0.6)
+	w.box(v, Vector3(0, 1.6, 0), Vector3(0.5, 0.14, 1.2), Color(0.1, 0.1, 0.12), false)
+	var red = w.box(v, Vector3(0, 1.72, -0.35), Vector3(0.4, 0.14, 0.4), Color(1.0, 0.1, 0.1), false, 3.0)
+	var blue = w.box(v, Vector3(0, 1.72, 0.35), Vector3(0.4, 0.14, 0.4), Color(0.2, 0.4, 1.0), false, 3.0)
+	for wx in [-1.5, 1.5]:
+		for wz in [-0.9, 0.9]:
+			w.cyl(v, Vector3(wx, 0.35, wz), 0.35, 0.22, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
+	w._label_police(v)
+	vans[zone] = v
+	van_lights.append([red, blue])
+
+
+func _player_car(zone: String, ox: float) -> void:
+	var p: Vector3 = Transit.PARKING[zone]
+	var c := Node3D.new()
+	c.position = Vector3(ox + p.x, 0, p.z)
+	w.add_child(c)
+	w.box(c, Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), Color(0.12, 0.35, 0.62))
+	w.box(c, Vector3(-0.2, 1.15, 0), Vector3(2.0, 0.6, 1.5), Color(0.1, 0.3, 0.55), false)
+	w.box(c, Vector3(-0.2, 1.15, 0), Vector3(1.9, 0.45, 1.52), Color(0.5, 0.72, 0.85), false, 0.1, 0.5)
+	for wx in [-1.2, 1.2]:
+		for wz in [-0.85, 0.85]:
+			w.cyl(c, Vector3(wx, 0.3, wz), 0.3, 0.2, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
+	for hz in [-0.6, 0.6]:
+		w.box(c, Vector3(2.0, 0.65, hz), Vector3(0.05, 0.16, 0.3), Color(1.0, 0.95, 0.8), false, 1.2)
+	cars[zone] = c
+	w.spots["car_" + zone] = {"point": Vector3(ox + p.x, 1.0, p.z), "dot": 0.85}
+
+
 func update(delta: float, minutes: float) -> void:
+	_t += delta
+	for pair in van_lights:
+		var on := int(_t * 4.0) % 2 == 0
+		pair[0].visible = on
+		pair[1].visible = not on
 	for p in patrol:
 		var n: Node3D = p["node"]
 		var x: float = n.position.x + float(p["dir"]) * float(p["speed"]) * delta
@@ -268,6 +332,9 @@ func _cdg() -> void:
 		crowd_eve.append(pe)
 	_metro_entrance("cdg", ox, -18.0, 12.0, PI / 2.0)
 	_bus_stop("cdg", ox, 14.0, 14.5, PI)
+	_player_car("cdg", ox)
+	w.npcs["theo"] = w._make_npc("theo", Vector3(ox - 6.0, 0.0, -4.5))
+	w.npc_home["theo"] = w.npcs["theo"].position
 	_end("cdg", n0)
 	_update_cdg(15.0 * 60.0)
 
@@ -339,6 +406,10 @@ func _republique() -> void:
 	_label(w, "QUAIS · RÉPUBLIQUE", Vector3(ox, 6.5, -12.9), 0.012, Color(1, 1, 1))
 	_bus_stop("republique", ox, -14.0, -9.0, 0.0)
 	_bus_stop("republique", ox, 10.0, 9.0, PI)
+	_van("republique", ox, 8.0, -9.5, 0.0)
+	_player_car("republique", ox)
+	w.npcs["nora"] = w._make_npc("nora", Vector3(ox + 4.0, 0.0, 7.0))
+	w.npc_home["nora"] = w.npcs["nora"].position
 	_metro_entrance("republique", ox, 18.0, 14.0, -PI / 2.0)
 	_friend("ines", "Inès", Vector3(ox + 6.0, 0, -6.0), Color(0.75, 0.3, 0.45), PI)
 	w.spots["nourrice_republique"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}
@@ -399,6 +470,7 @@ func _sainte_anne() -> void:
 	for k in range(5):
 		_person(w, Vector3(ox - 18.0 + k * 3.4 + 0.65, 0, (11.0 if k % 2 == 0 else 7.5)), pc[k % 4], PI * 0.5 + k)
 	_metro_entrance("sainte_anne", ox, 0.0, 13.5, PI)
+	_player_car("sainte_anne", ox)
 	_friend("nino", "Nino", Vector3(ox - 8.0, 0, 9.0), Color(0.9, 0.6, 0.15), 0.0)
 	w.spots["nourrice_sainte_anne"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}
 	_end("sainte_anne", n0)

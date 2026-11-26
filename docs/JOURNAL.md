@@ -76,3 +76,13 @@
 - Tests : mode `acte2` (règles pures + scénario en jeu) ; tous les anciens modes passent.
 - À faire : jalons 4 (acte 3 : voiture, téléphone chiffré, police par paliers, retour de Malo), 5 (acte 4 et fins), 6 (économie, outils dev). Équilibrage non simulé (prix, quantités) : jalon 6.
 - Non vérifié : ressenti des dialogues, effets visuels en mouvement, performance GTX 1050.
+
+## 2026-11-26 — Campagne « Plein Sud », jalon 4 : acte 3 (v0.9)
+- Acte 3 « Ça commence à faire du bruit » : s'ouvre au jour 20 (après un loyer réglé). Prix et quantités montent (`ACT_PRICE_MULT`, `ACT_QTY_MULT` dans `balance.gd`). Nouveaux habitués : Nora (République) et Théo (Charles-de-Gaulle), avec leurs goûts.
+- Voiture (3 500 €, onglet Banque) : garée à Gares, visible là où on la laisse, trajets vers les trois autres quartiers (3 € d'essence, 2 min). Elle ne suit pas en métro : on la retrouve là où on l'a garée.
+- Téléphone chiffré (600 €) : onglet Tableau qui regroupe commandes (avec échéances), conversations et alertes (loyer, promesses, police, convocation, conflit Malo). Il réduit aussi de moitié les amendes de l'audition.
+- Police par paliers, déclenchée par des événements et non par l'argent : (1) jour 22, fourgon et sirène à Gares puis incident public pendant une vente (mission interrompue) ; (2) 4 jours plus tard, Loïc est interrogé (a-t-il parlé ou non selon sa confiance) puis contrôle scénarisé à République (amende, 45 min, saisie de 4 unités si on porte 6 unités ou plus) ; (3) 6 jours plus tard, convocation au commissariat de Gares (à partir de 14 h) : l'enquête reprend l'affaire Malo, la nourrice, l'incident et les messages ; nier, coopérer ou avocat ; convocation manquée = amende doublée. Chaque palier change les répliques de la patrouille et est enregistré.
+- Malo revient au jour 26 si le conflit est ouvert : il attend devant l'immeuble, quatre réponses (payer 15 % de la fortune avec un minimum de 300 €, s'excuser, défier, partir). Décisions enregistrées pour les fins.
+- Tests : mode `acte3` ; tous les anciens modes passent.
+- À faire : jalon 5 (acte 4, proposition de Yanis, dernière soirée, Montpellier, trois fins), jalon 6 (économie, outils de test).
+- Non vérifié : ressenti des scènes de police, équilibrage des amendes, performance GTX 1050.

@@ -41,6 +41,22 @@ const BUS_STOPS := {
 const BUS_LINKS: Array = []
 
 
+# stationnement de la voiture, par quartier (position locale)
+const PARKING := {
+	"gares": Vector3(2.0, 0, 5.6), "cdg": Vector3(21.0, 0, 13.0),
+	"republique": Vector3(-4.0, 0, 12.4), "sainte_anne": Vector3(21.0, 0, 12.5),
+}
+
+
+static func car_options(zone: String, fuel: int, minutes: int) -> Array:
+	var out: Array = []
+	for z in ZONES:
+		if z != zone:
+			out.append({"mode": "car", "line": "", "dest": z, "stops": 1, "inter": [], "minutes": minutes, "fare": fuel,
+				"toward": station_name(z)})
+	return out
+
+
 static func station_name(id: String) -> String:
 	return str(STATION_NAMES.get(id, id))
 
@@ -88,6 +104,8 @@ static func options(station: String, bus_links: Array = BUS_LINKS) -> Array:
 
 
 static func ride_text(opt: Dictionary) -> String:
+	if opt["mode"] == "car":
+		return "Voiture → %s · %d min · %d € d'essence" % [station_name(opt["dest"]), opt["minutes"], opt["fare"]]
 	return "%s %s → %s · %d min · %d €" % ["Ligne" if opt["mode"] == "metro" else "Bus", str(opt["line"]).to_upper() if opt["mode"] == "metro" else opt["line"], station_name(opt["dest"]), opt["minutes"], opt["fare"]]
 
 

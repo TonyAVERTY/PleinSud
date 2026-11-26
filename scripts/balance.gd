@@ -40,6 +40,10 @@ const CUSTOMERS := {
 		"sat": 50, "trust": 40, "dep": 10},
 	"malo": {"name": "Malo", "qty": 2, "unit": 25, "quality_min": 55, "patience": 5, "likes": ["phare"], "dislikes": ["comete"], "fan": false, "hater": true,
 		"sat": 55, "trust": 50, "dep": 8},
+	"nora": {"name": "Nora", "zone": "republique", "act": 3, "qty": 3, "unit": 45, "quality_min": 65, "patience": 60, "likes": ["comete"], "dislikes": [],
+		"fan": true, "hater": false, "sat": 50, "trust": 45, "dep": 8},
+	"theo": {"name": "Théo", "zone": "cdg", "act": 3, "qty": 4, "unit": 50, "quality_min": 70, "patience": 45, "likes": ["orage"], "dislikes": ["mouette"],
+		"fan": false, "hater": true, "sat": 50, "trust": 45, "dep": 8},
 }
 const MALO_FIRST_DAY := 2
 const MALO_PERIOD := 2                # il commande un jour sur deux
@@ -63,3 +67,26 @@ const NOURRICES := {
 const NOURRICE_DAYS := 7
 const NOURRICE_LOW_TRUST := 30        # en dessous, des unités « disparaissent » chaque semaine
 const NOURRICE_LOSS := 2
+
+# ---------- acte 3 : « Ça commence à faire du bruit » ----------
+const ACT3_DAY := 20
+const ACT_PRICE_MULT := [1.0, 1.0, 1.5, 2.2]     # selon l'acte (1 à 4)
+const ACT_QTY_MULT := [1.0, 1.0, 1.5, 2.0]
+const CAR_PRICE := 3500
+const CAR_FUEL := 3                    # essence par trajet
+const CAR_MINUTES := 2                 # durée d'un trajet en voiture
+const PHONE_PRICE := 600               # téléphone chiffré
+const POLICE1_DAY := 22                # premier incident public (si l'acte 3 est ouvert)
+const POLICE2_DELAY := 4               # jours avant le témoin interrogé
+const POLICE3_DELAY := 6               # jours avant la convocation
+const CONTROL_FINE := 60
+const CONTROL_SEIZE := 4               # unités saisies si on en porte au moins CONTROL_CARRY
+const CONTROL_CARRY := 6
+const CONTROL_MINUTES := 45
+const SUMMON_FINE := 150
+const SUMMON_MINUTES := 180
+const SUMMON_HOUR := 14
+const SUMMON_LAWYER := 120
+const MALO_RETURN_DAY := 26
+const MALO_RETURN_PAY_MIN := 300
+const MALO_RETURN_PAY_PCT := 0.15

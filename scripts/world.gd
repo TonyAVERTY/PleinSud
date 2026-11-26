@@ -5,6 +5,8 @@ const Transit := preload("res://scripts/transit.gd")
 # Décor de Kerdalu (quartier breton fictif) : granite, ardoise, pluie fine, lampadaires au sodium.
 # Studio au centre, arrêt de bus à gauche, laverie Ker Écume en face à droite.
 
+const NPC_NAMES := {"nora": "Nora", "theo": "Théo"}
+const NPC_TINTS := {"nora": Color(0.85, 0.35, 0.55), "theo": Color(0.3, 0.55, 0.85)}
 const SLATE := Color(0.20, 0.22, 0.27)
 const GRANITE := Color(0.50, 0.52, 0.56)
 const SODIUM := Color(1.0, 0.75, 0.35)
@@ -201,6 +203,12 @@ func apply_quality() -> void:
 	env.glow_enabled = q["glow"]
 	rain.amount = maxi(1, int(q["rain"]))
 	rain.emitting = int(q["rain"]) > 0
+
+
+func _label_police(parent: Node) -> void:
+	var l := text3d(parent, "POLICE", Vector3(0, 1.0, 0.99), 0.0035, Color(0.1, 0.2, 0.55), false, 0)
+	var l2 := text3d(parent, "POLICE", Vector3(0, 1.0, -0.99), 0.0035, Color(0.1, 0.2, 0.55), false, 0)
+	l2.rotation.y = PI
 
 
 func is_staggered(key: String) -> bool:
@@ -772,6 +780,16 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 		ball(n, Vector3(0, 1.72, -0.12), 0.13, Color(0.7, 0.55, 0.45))
 		box(n, Vector3(0, 1.74, -0.24), Vector3(0.24, 0.05, 0.03), Color(0.02, 0.02, 0.03), false)
 		box(n, Vector3(0, 1.4, -0.28), Vector3(0.3, 0.06, 0.04), Color(0.4, 0.45, 0.5), false)
+	if not ["laverie", "arret", "malo"].has(key):
+		tag = str(NPC_NAMES.get(key, key))
+		var tint: Color = NPC_TINTS.get(key, Color(0.5, 0.5, 0.6))
+		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.16, 0.17, 0.24))
+		cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.16, 0.17, 0.24))
+		capsule(n, Vector3(0, 1.15, 0), 0.28, 1.0, tint)
+		capsule(n, Vector3(-0.36, 1.1, 0), 0.08, 0.75, tint)
+		capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, tint)
+		ball(n, Vector3(0, 1.75, 0), 0.17, skin)
+		box(n, Vector3(0, 1.9, 0), Vector3(0.34, 0.08, 0.32), tint.darkened(0.4), false)
 	if key == "malo":
 		tag = "Malo"
 		var jacket := Color(0.32, 0.34, 0.3)

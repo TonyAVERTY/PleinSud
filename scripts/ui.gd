@@ -18,6 +18,7 @@ signal notif_choice(nid: String, idx: int)
 signal lot_selected(id: int)
 signal ingredient_bought(id: String)
 signal dialog_choice(idx: int)
+signal purchase_requested(id: String)
 signal replay_requested
 signal menu_requested
 
@@ -620,20 +621,21 @@ func hide_dialog() -> void:
 	_apply_visibility()
 
 
-func show_metro(station: String, options: Array) -> void:
+func show_metro(station: String, options: Array, title := "") -> void:
 	for c in metro_box.get_children():
 		metro_box.remove_child(c)
 		c.queue_free()
 	metro_buttons.clear()
-	metro_box.add_child(Style.label("Métro — %s" % Transit.station_name(station), 26, Style.ACCENT))
-	metro_box.add_child(Style.wrap_label("Ligne a : Gares · Charles-de-Gaulle · République · Sainte-Anne", 14, Style.DIM, 460))
-	metro_box.add_child(Style.wrap_label("Ligne b : Gares · Saint-Germain · Sainte-Anne", 14, Style.DIM, 460))
-	metro_box.add_child(Style.wrap_label("Correspondances à Gares et à Sainte-Anne.", 13, Style.FAINT, 460))
+	metro_box.add_child(Style.label(title if title != "" else "Métro — %s" % Transit.station_name(station), 26, Style.ACCENT))
+	if title == "":
+		metro_box.add_child(Style.wrap_label("Ligne a : Gares · Charles-de-Gaulle · République · Sainte-Anne", 14, Style.DIM, 460))
+		metro_box.add_child(Style.wrap_label("Ligne b : Gares · Saint-Germain · Sainte-Anne", 14, Style.DIM, 460))
+		metro_box.add_child(Style.wrap_label("Correspondances à Gares et à Sainte-Anne.", 13, Style.FAINT, 460))
 	metro_box.add_child(Style.label("Où vas-tu ?", 18, Style.TEXT))
 	for i in range(options.size()):
 		var o: Dictionary = options[i]
 		var b := Button.new()
-		b.text = "%s   (direction %s)" % [Transit.ride_text(o), o["toward"]]
+		b.text = ("%s   (direction %s)" % [Transit.ride_text(o), o["toward"]]) if o["mode"] != "car" else Transit.ride_text(o)
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var idx := i
@@ -703,9 +705,13 @@ func _build_phone_content(st: Dictionary) -> void:
 	top.add_child(_phone_clock)
 	top.add_child(Style.label("Rennes 4G", 14, Style.DIM))
 	phone_body.add_child(top)
+	if st.get("crypto", false) and _tab == "demandes":
+		_tab = "dash"
 	var tabs := HFlowContainer.new()
 	tabs.add_theme_constant_override("h_separation", 6)
 	tabs.add_theme_constant_override("v_separation", 6)
+	if st.get("crypto", false):
+		tabs.add_child(_tab_button("Tableau", "dash"))
 	tabs.add_child(_tab_button("Demandes", "demandes"))
 	tabs.add_child(_tab_button("Messages", "messages", int(st["unread"]) + int(st.get("pending", 0))))
 	tabs.add_child(_tab_button("Clients", "clients"))
@@ -718,6 +724,8 @@ func _build_phone_content(st: Dictionary) -> void:
 			_messages_view(st)
 		"bank":
 			_bank_view(st)
+		"dash":
+			_dash_view(st)
 		"clients":
 			_clients_view(st)
 		"stock":
@@ -752,6 +760,52 @@ func _gauge(label: String, value: float, color: Color) -> Control:
 	h.add_child(bar)
 	h.add_child(Style.label("%d" % int(value), 12, Style.TEXT))
 	return h
+
+
+func _dash_view(st: Dictionary) -> void:
+	# Téléphone chiffré : commandes, conversations et alertes regroupées.
+	phone_body.add_child(Style.label("Tableau chiffré", 24, Style.TEXT))
+	phone_body.add_child(Style.label("Commandes", 16, Style.ACCENT))
+	var any := false
+	for id in st["demands"]:
+		var dm: Dictionary = st["demands"][id]
+		var o: Dictionary = offers[id]
+		var state: String = {"new": "à accepter", "accepted": "acceptée", "done": "livrée", "interrupted": "interrompue"}.get(dm["state"], "")
+		var dl := ""
+		if float(dm["deadline"]) > 0.0:
+			var m := int(float(dm["deadline"])) % 1440
+			dl = " · avant %02d:%02d" % [m / 60, m % 60]
+		phone_body.add_child(Style.wrap_label("%s · %d unités · %s%s" % [o["name"], int(dm["qty"]), state, dl], 13, Style.TEXT, 300))
+		any = true
+	if not any:
+		phone_body.add_child(Style.label("Aucune commande.", 13, Style.DIM))
+	phone_body.add_child(Style.label("Conversations", 16, Style.ACCENT))
+	var groups := {}
+	for n in st["notifs"]:
+		var g: Dictionary = groups.get(n["from"], {"n": 0, "u": 0})
+		g["n"] = int(g["n"]) + 1
+		if not n["read"]:
+			g["u"] = int(g["u"]) + 1
+		groups[n["from"]] = g
+	for who in groups:
+		phone_body.add_child(Style.label("%s : %d message(s), %d non lu(s)" % [who, int(groups[who]["n"]), int(groups[who]["u"])], 13, Style.TEXT))
+	phone_body.add_child(Style.label("Alertes", 16, Style.ACCENT))
+	var alerts: Array = []
+	alerts.append("Loyer : %s fin du jour %d" % [Campaign.fmt(int(st["rent_total"])), int(st["rent_due_day"])])
+	if int(st["pending"]) > 0:
+		alerts.append("%d réponse(s) attendue(s) dans les messages" % int(st["pending"]))
+	for p in st["promises"]:
+		if p["status"] == "open":
+			alerts.append("Promesse : %s (jour %d)" % [p["text"], int(p["due_day"])])
+	if int(st["police"]) >= 1:
+		alerts.append("Police : palier %d sur 3" % int(st["police"]))
+	if str(st["summon_status"]) == "pending":
+		alerts.append("Convocation au commissariat : jour %d à partir de %d h" % [int(st["summon_day"]), Campaign.B.SUMMON_HOUR])
+	var mm: Dictionary = st["malo"]
+	if int(mm["conflict"]) > 0 and not mm["resolved"]:
+		alerts.append("Malo : conflit %s (réparation avant le jour %d)" % ["grave" if int(mm["conflict"]) >= Campaign.B.MALO_CONFLICT_GRAVE else "ouvert", int(mm["repair_due"])])
+	for a in alerts:
+		phone_body.add_child(Style.wrap_label("• " + a, 13, Style.TEXT, 300))
 
 
 func _clients_view(st: Dictionary) -> void:
@@ -867,6 +921,8 @@ func _offer_card(id: String, st: Dictionary) -> Control:
 	v.add_child(Style.label("%d unités · %s" % [dm["qty"], Campaign.fmt(int(dm["qty"]) * int(dm["unit"]))], 17, Style.ACCENT))
 	if chosen:
 		v.add_child(Style.label("Acceptée : rejoins-le", 15, Style.ACCENT))
+	elif dm["state"] == "interrupted":
+		v.add_child(Style.label("Interrompue par la police", 15, Style.ACCENT))
 	elif done:
 		v.add_child(Style.label("Réglée aujourd'hui", 15, Style.FAINT))
 	elif other:
@@ -948,6 +1004,20 @@ func _bank_view(st: Dictionary) -> void:
 	card.add_child(v)
 	phone_body.add_child(card)
 	phone_body.add_child(Style.wrap_label("Objectif de fond : %s pour partir plein Sud." % Campaign.fmt(Campaign.B.GOAL_MONEY), 14, Style.DIM, 300))
+	if int(st["act"]) >= 3:
+		phone_body.add_child(Style.label("Achats", 16, Style.ACCENT))
+		var bc := Button.new()
+		bc.text = "Voiture achetée ✓" if st["car"] else "Acheter une voiture (%s)" % Campaign.fmt(int(st["car_price"]))
+		bc.disabled = not st["can_buy_car"]
+		bc.focus_mode = Control.FOCUS_NONE
+		bc.pressed.connect(func(): purchase_requested.emit("car"))
+		phone_body.add_child(bc)
+		var bp := Button.new()
+		bp.text = "Téléphone chiffré acheté ✓" if st["crypto"] else "Acheter un téléphone chiffré (%s)" % Campaign.fmt(int(st["phone_price"]))
+		bp.disabled = not st["can_buy_phone"]
+		bp.focus_mode = Control.FOCUS_NONE
+		bp.pressed.connect(func(): purchase_requested.emit("phone"))
+		phone_body.add_child(bp)
 
 
 # ---------- Bilan ----------

@@ -10,6 +10,7 @@ const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Transit := preload("res://scripts/transit.gd")
 const Variants := preload("res://scripts/variants.gd")
+const Balance := preload("res://scripts/balance.gd")
 
 var failures := 0
 var _game: Node = null
@@ -80,6 +81,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_transit(game)
 		"acte2":
 			await _test_acte2(game)
+		"acte3":
+			await _test_acte3(game)
 		"zones":
 			await _shots_zones(game)
 		"pause":
@@ -1007,6 +1010,260 @@ func _test_acte2_game(game: Node) -> void:
 	_check(game.camp.lots.size() == snap["lots"].size() and game.camp.has_decision("malo_meet_apology") and game.camp.nourrices["sainte_anne"]["hired"], "rechargement : lots, décisions et nourrice conservés")
 
 
+func _test_acte3(game: Node) -> void:
+	await _frames(3)
+	var C := Campaign
+	var B := Campaign.B
+	# ---- ouverture de l'acte 3
+	var a := C.new()
+	a.act = 2
+	a.rent_paid_count = 1
+	a.rent_due_day = 999
+	a.new_day(19)
+	_check(a.act == 2, "jour 19 : toujours l'acte 2")
+	a.new_day(20)
+	_check(a.act == 3 and a.notifs.any(func(n): return n["id"] == "acte3_loic"), "jour 20 : acte 3 « Ça commence à faire du bruit »")
+	_check(a.demands.has("nora") and a.demands.has("theo") and int(a.demands["nora"]["qty"]) > 3 and int(a.demands["theo"]["unit"]) > 50, "le réseau s'étend : Nora et Théo, quantités et prix en hausse")
+	# ---- achats
+	_check(not a.can_buy("car"), "voiture : pas assez d'argent")
+	a.money = 5000
+	_check(a.buy("car", "gares") and a.money == 5000 - B.CAR_PRICE and a.owns_car and not a.buy("car", "gares"), "voiture achetée une seule fois")
+	_check(a.buy("phone", "gares") and a.has_crypto and a.money == 5000 - B.CAR_PRICE - B.PHONE_PRICE, "téléphone chiffré acheté")
+	var early := C.new()
+	early.money = 100000
+	_check(not early.buy("car", "gares"), "pas d'achat avant l'acte 3")
+	# ---- la police ne dépend pas de l'argent
+	var rich := C.new()
+	rich.act = 3
+	rich.money = 1000000
+	rich.rent_due_day = 9999
+	_check(not rich.police_event1_pending(21) and rich.police_cue(21) == "", "un million en banque ne déclenche aucune poursuite")
+	# ---- paliers de pression
+	var p := C.new()
+	p.act = 3
+	p.rent_due_day = 9999
+	p.money = 3000
+	p.add_lot([], 60, 20, 22)
+	_check(p.police_event1_pending(22) and p.police_cue(22) == "gares", "jour 22 : une patrouille rôde à Gares (signe visible)")
+	p.new_day(22)
+	p.accept("laverie", 100.0)
+	p.police_incident(22, "laverie")
+	_check(int(p.police["level"]) == 1 and p.demands["laverie"]["state"] == "interrupted" and p.has_decision("police_incident"), "palier 1 : vente interrompue, événement enregistré")
+	p.new_day(25)
+	_check(int(p.police["level"]) == 1, "pas d'escalade avant %d jours" % B.POLICE2_DELAY)
+	p.customers["laverie"]["trust"] = 60.0
+	p.new_day(26)
+	_check(int(p.police["level"]) == 2 and p.notifs.any(func(n): return n["id"] == "temoin_26" and n["choices"].size() == 2) and p.police["witness"] == "silent", "palier 2 : Loïc a été interrogé (il n'a rien dit)")
+	_check(p.police_cue(26) == "republique", "palier 2 : contrôle annoncé à République")
+	var m0: int = p.money
+	var ctl: Dictionary = p.police_control(8, 26)
+	_check(int(ctl["seized"]) == B.CONTROL_SEIZE and p.money == m0 - B.CONTROL_FINE and p.police["control_done"], "contrôle : amende et unités saisies")
+	p.new_day(31)
+	_check(int(p.police["level"]) == 2, "pas de convocation avant %d jours" % B.POLICE3_DELAY)
+	p.new_day(32)
+	_check(int(p.police["level"]) == 3 and int(p.police["summon_day"]) == 33 and p.police_cue(33) == "gares", "palier 3 : convocation pour le jour 33")
+	# l'enquête fait refaire surface les conséquences précédentes
+	p.malo["conflict"] = 60
+	p.decide("malo_mock", 15, "moquerie")
+	p.nourrices["sainte_anne"]["hired"] = true
+	var lines: Array = p.police_summon_lines()
+	_check(lines.size() >= 4 and lines.any(func(l): return "Malo" in l) and lines.any(func(l): return "Fumoir" in l) and lines.any(func(l): return "patrouille" in l), "l'enquête reprend l'affaire Malo, la nourrice et l'incident (%d éléments)" % lines.size())
+	var pd := C.new()
+	pd.from_dict(p.to_dict())
+	var pc := C.new()
+	pc.from_dict(p.to_dict())
+	var pl := C.new()
+	pl.from_dict(p.to_dict())
+	var pk := C.new()
+	pk.from_dict(p.to_dict())
+	pk.has_crypto = true
+	pd.money = 1000
+	pc.money = 1000
+	pl.money = 1000
+	pk.money = 1000
+	var rd: Dictionary = pd.police_summon_resolve("deny", 33)
+	var rc: Dictionary = pc.police_summon_resolve("cooperate", 33)
+	var rl: Dictionary = pl.police_summon_resolve("lawyer", 33)
+	var rk: Dictionary = pk.police_summon_resolve("deny", 33)
+	_check(int(rd["fine"]) == 225 and int(rc["fine"]) == 75 and int(rl["fine"]) == 120, "audition : nier (225 €), coopérer (75 €), avocat (120 €)")
+	_check(int(rk["fine"]) == 112, "le téléphone chiffré réduit les conséquences (112 € au lieu de 225 €)")
+	var pm := C.new()
+	pm.from_dict(p.to_dict())
+	pm.money = 1000
+	pm.nourrices["sainte_anne"]["hired"] = false
+	pm.new_day(34)
+	_check(pm.police["summon_status"] == "missed" and pm.money == 1000 - B.SUMMON_FINE * 2 and pm.has_decision("police_summon_missed"), "convocation manquée : amende doublée")
+	# ---- Malo revient quand le joueur a le plus à perdre
+	var r := C.new()
+	r.act = 3
+	r.rent_due_day = 9999
+	r.money = 10000
+	r.malo["conflict"] = 60
+	r.malo["stage"] = 2
+	_check(not r.malo_return_pending(25) and r.malo_return_pending(26) and r.malo_return_cost() == 1500, "jour 26 : Malo revient (somme proportionnelle à ta fortune : 1 500 €)")
+	var rr: Dictionary = r.malo_return_choice("pay", 26)
+	_check(rr["ok"] and r.money == 8500 and not r.malo_return_pending(27) and int(r.malo["conflict"]) == 20 and r.has_decision("malo_late_pay"), "payer réduit fortement le conflit (%d) et clôt la visite" % int(r.malo["conflict"]))
+	var r2 := C.new()
+	r2.act = 3
+	r2.malo["conflict"] = 60
+	r2.malo_return_choice("defy", 26)
+	_check(int(r2.malo["conflict"]) == 90 and int(r2.malo["stage"]) == 3 and r2.has_decision("malo_defy"), "le défier aggrave le conflit")
+	var r3 := C.new()
+	r3.act = 3
+	r3.malo["conflict"] = 0
+	_check(not r3.malo_return_pending(30), "conflit déjà réglé : Malo ne revient pas")
+	# ---- sauvegarde
+	var sv := C.new()
+	sv.from_dict(p.to_dict())
+	_check(int(sv.police["level"]) == 3 and sv.police["control_done"] and int(sv.police["summon_day"]) == 33 and sv.police["log"].size() >= 3, "sauvegarde : événements policiers déjà vécus")
+	var sv2 := C.new()
+	sv2.from_dict(a.to_dict())
+	_check(sv2.owns_car and sv2.has_crypto and sv2.car_zone == "gares", "sauvegarde : achats")
+	var old := C.new()
+	old.from_dict({"money": 5})
+	_check(int(old.police["level"]) == 0 and not old.owns_car and not old.has_crypto, "ancienne sauvegarde : pas de police, pas d'achats")
+	await _test_acte3_game(game)
+
+
+func _test_acte3_game(game: Node) -> void:
+	var c = game.camp
+	var T := Transit
+	game.camp.shutters_open = true
+	for n in c.notifs:
+		n["read"] = true
+	c.act = 3
+	c.rent_due_day = 9999
+	c.money = 20000
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	game.day = 21
+	# voiture
+	game.buy("car")
+	_check(c.owns_car and game.world.rennes.cars["gares"].visible and not game.world.rennes.cars["cdg"].visible, "voiture garée à Gares, visible là seulement")
+	_stand_at_spot(game, "car_gares", 1.5)
+	await _frames(3)
+	_check(game.interaction_text == "Monter dans la voiture", "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "car" and game.metro_open and game.metro_options.size() == 3, "la voiture propose les 3 autres quartiers")
+	var m0: int = c.money
+	var t0: float = game.minutes
+	var io := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "cdg":
+			io = i
+	_check(await game.ride(game.metro_options[io]), "trajet en voiture jusqu'à Charles-de-Gaulle")
+	await _frames(3)
+	_check(game.zone == "cdg" and c.car_zone == "cdg" and game.world.rennes.cars["cdg"].visible and not game.world.rennes.cars["gares"].visible, "la voiture se gare à l'arrivée")
+	_check(c.money == m0 - Balance.CAR_FUEL and absf(game.minutes - t0 - Balance.CAR_MINUTES) < 0.5, "essence payée, trajet de %d min" % Balance.CAR_MINUTES)
+	# l'ambiance : en métro, la voiture reste où on l'a laissée
+	game.open_metro("cdg")
+	var im := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "gares":
+			im = i
+	await game.ride(game.metro_options[im])
+	_stand_at_spot(game, "car_gares", 1.5)
+	await _frames(3)
+	_check(game.interaction_text == "" and c.car_zone == "cdg", "voiture restée à CDG : rien à faire à Gares")
+	# téléphone chiffré
+	game.buy("phone")
+	game.toggle_phone()
+	_check(c.has_crypto and game.ui._tab == "dash" and game.ui.phone_body.get_child_count() >= 8, "téléphone chiffré : onglet Tableau groupé")
+	game.ui.show_tab("bank")
+	game.toggle_phone()
+	# nouveaux habitués dans leurs quartiers
+	_check(game.world.npcs.has("nora") and game.world.npcs.has("theo"), "Nora (République) et Théo (CDG) sont dans le monde")
+	c.add_lot([], 70, 20, 21)
+	game._sync_stock()
+	c.demands["nora"] = {"qty": 3, "unit": 68, "state": "accepted", "accepted_at": Campaign.abs_time(game.day, game.minutes), "special": "", "deadline": 0.0, "min_quality": 0}
+	_aim(game, "nora")
+	game._update_zone()
+	await _frames(3)
+	var mm: int = c.money
+	_check(game.try_sell() and c.money - mm >= 3 * 68, "vente à Nora, quartier République (+%d €)" % (c.money - mm))
+	game.player.global_position = Vector3(0, 0.05, 3.0)
+	game._update_zone()
+	# palier 1 : incident public pendant une vente
+	game.day = 22
+	c.demands["laverie"] = {"qty": 2, "unit": 45, "state": "accepted", "accepted_at": Campaign.abs_time(game.day, game.minutes), "special": "", "deadline": 0.0, "min_quality": 0}
+	game._update_cue()
+	_check(game.world.rennes.vans["gares"].visible, "avertissement visible : un fourgon de police est garé à Gares")
+	_aim(game, "laverie")
+	game._update_zone()
+	await _frames(3)
+	var stock0: int = c.total_qty()
+	var min0: float = game.minutes
+	_check(not game.try_sell() and game.dialog_open and int(c.police["level"]) == 1 and c.demands["laverie"]["state"] == "interrupted", "palier 1 : la vente est interrompue par une patrouille")
+	_check(c.total_qty() == stock0, "aucune marchandise perdue")
+	game.choose_dialog(0)
+	_check(game.minutes - min0 >= 19.5 and not game.world.rennes.vans["gares"].visible, "temps perdu, le fourgon repart")
+	# nouvelle réplique de la patrouille
+	var pn: Node3D = game.world.rennes.extras["police_1"]
+	_look_at_point(game, pn.global_position + Vector3(0, 1.2, 0), 1.4)
+	await _frames(3)
+	game.interact()
+	_check("l'autre jour" in game.ui._toast_text or "visage" in game.ui._toast_text, "dialogue inédit de la patrouille : « %s »" % game.ui._toast_text)
+	# palier 2 : témoin interrogé quelques jours plus tard
+	c.customers["laverie"]["trust"] = 30.0
+	for i in range(4):
+		game._advance_day()
+	_check(int(c.police["level"]) == 2 and c.police["witness"] == "talked" and c.pending_choices() >= 1, "palier 2 : Loïc interrogé (il a parlé), message à réponse")
+	var nid := ""
+	for n in c.notifs:
+		if str(n["id"]).begins_with("temoin_"):
+			nid = n["id"]
+	var tr0: float = float(c.customers["laverie"]["trust"])
+	game.answer_choice(nid, 1)
+	_check(float(c.customers["laverie"]["trust"]) < tr0, "réponse enregistrée (confiance de Loïc en baisse)")
+	# contrôle scénarisé à République
+	game.player.global_position = Vector3(400.0 + 18.0, 0.05, 11.5)
+	game._update_zone()
+	game._update_cue()
+	_check(game.world.rennes.vans["republique"].visible, "avertissement : fourgon à République")
+	c.add_lot([], 60, 10, game.day)
+	game._sync_stock()
+	var stock1: int = game.inventory.count("brume")
+	var money1: int = c.money
+	game._check_events()
+	_check(game.dialog_open, "contrôle d'identité scénarisé à République")
+	game.choose_dialog(0)
+	_check(c.police["control_done"] and c.money < money1 and game.inventory.count("brume") < stock1, "amende et saisie (%d → %d unités)" % [stock1, game.inventory.count("brume")])
+	# palier 3 : convocation et audition
+	for i in range(6):
+		game._advance_day()
+	_check(int(c.police["level"]) == 3 and c.police["summon_status"] == "pending", "palier 3 : convocation reçue")
+	game.day = int(c.police["summon_day"])
+	game.minutes = 10.0 * 60.0
+	game.player.global_position = Vector3(20.4, 0.05, 1.5)
+	game._update_zone()
+	_look_at_point(game, game.world.spots["commissariat"]["point"], 1.2)
+	await _frames(3)
+	_check(game.interaction_text == "Entrer au commissariat", "HUD : « %s »" % game.interaction_text)
+	game.interact()
+	_check(not game.dialog_open, "trop tôt : il faut revenir à partir de 14 h")
+	game.minutes = 15.0 * 60.0
+	game.interact()
+	_check(game.dialog_open and game._dialog["choices"].size() == 3, "audition : trois attitudes")
+	var money2: int = c.money
+	game.choose_dialog(2)
+	_check(c.police["summon_status"] == "attended" and c.money < money2 and game.minutes > 16.5 * 60.0, "avocat : amende et temps perdu")
+	# Malo revient chez le joueur
+	c.malo["conflict"] = 60
+	c.malo["stage"] = 3
+	c.malo["resolved"] = false
+	c.malo["returned"] = false
+	game.day = 27
+	game.player.global_position = Vector3(0, 0.05, 3.0)
+	game._update_zone()
+	game._check_events()
+	_check(game.dialog_open and game._dialog["choices"].size() == 4, "Malo attend devant chez toi : quatre réponses")
+	var money3: int = c.money
+	game.choose_dialog(0)
+	_check(c.money < money3 and c.has_decision("malo_late_pay"), "tu le paies : décision enregistrée")
+	# sauvegarde
+	var snap: Dictionary = c.to_dict()
+	game._apply_save({"camp": snap, "day": game.day, "minutes": 700.0})
+	_check(game.camp.owns_car and game.camp.has_crypto and int(game.camp.police["level"]) == 3 and game.camp.has_decision("police_incident"), "rechargement : achats et événements policiers conservés")
+
+
 func _test_jump(game: Node) -> void:
 	await _frames(10)
 	_check(InputMap.has_action("jump") and GameSettings.key_text("jump") == "Espace", "action « Sauter » = Espace par défaut")
@@ -1311,6 +1568,16 @@ func _shots_zones(game: Node) -> void:
 	game.player.rotation.y = -PI / 2.0
 	game.player.set_pitch(0.0)
 	await _shot("malo_parvis")
+	game.close_pause() if game.pause_open else null
+	game.camp.owns_car = true
+	game.camp.car_zone = "gares"
+	game.camp.act = 3
+	game.day = 22
+	game._sync_world()
+	game.player.global_position = Vector3(6.0, 0.05, 2.0)
+	game.player.rotation.y = -PI / 2.0
+	game.player.set_pitch(0.05)
+	await _shot("voiture_fourgon")
 	game.open_dialog("Malo", "Malo ouvre son carnet. « Alors. Commande de la dernière fois, je t'écoute. »", [{"label": "Je suis désolé.", "do": "close"}, {"label": "(Te moquer)", "do": "close"}])
 	await _shot("dialogue")
 

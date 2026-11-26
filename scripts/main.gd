@@ -61,6 +61,32 @@ var offers := {
 		"angry": "Loïc : « Ça suffit, je vais t'apprendre à vivre ! »",
 		"knife": "Loïc sort un couteau !",
 	},
+	"nora": {
+		"name": "Nora",
+		"place": "sur les quais de République",
+		"portrait": "res://assets/portraits/nora.jpg",
+		"letter": "N",
+		"color": Color(0.85, 0.35, 0.55),
+		"ask": "Salut, c'est Nora. On m'a dit que tu fais du beau travail. Quais de République, ce soir ?",
+		"reply": "Impeccable, merci. Je dirai à des amis que tu existes. Enfin… pas trop fort.",
+		"talk": "Nora : « Je suis là, fais ton affaire. »",
+		"hit": "Nora : « Hé ! Tu t'es cru où ? »",
+		"angry": "Nora hurle et se jette sur toi !",
+		"knife": "Nora sort un couteau !",
+	},
+	"theo": {
+		"name": "Théo",
+		"place": "sur l'esplanade Charles-de-Gaulle",
+		"portrait": "res://assets/portraits/theo.jpg",
+		"letter": "T",
+		"color": Color(0.3, 0.55, 0.85),
+		"ask": "Théo. Esplanade Charles-de-Gaulle, près de la fontaine. Quatre unités, qualité correcte, c'est pour une soirée.",
+		"reply": "Livraison reçue. Pas mal. J'espère que tu n'as pas pris de photos, hein.",
+		"talk": "Théo : « Vite, il y a du monde. »",
+		"hit": "Théo : « Eh, tout le monde regarde ! »",
+		"angry": "Théo serre les poings et fonce sur toi !",
+		"knife": "Théo sort un couteau !",
+	},
 	"malo": {
 		"name": "Malo",
 		"place": "au parvis de la gare",
@@ -104,6 +130,8 @@ var accepted: String:
 		return camp.accepted_key()
 var phone_open := false
 var metro_open := false
+var _events_timer := 0.0
+var _siren_day := 0
 var dialog_open := false
 var _dialog: Dictionary = {}
 var _gull_count := 0
@@ -163,6 +191,7 @@ func _ready() -> void:
 	ui.lot_selected.connect(select_lot)
 	ui.ingredient_bought.connect(buy_ingredient)
 	ui.dialog_choice.connect(choose_dialog)
+	ui.purchase_requested.connect(buy)
 	_build_fx()
 	ui.replay_requested.connect(restart_slot)
 	ui.menu_requested.connect(go_to_menu)
@@ -212,6 +241,11 @@ func _state() -> Dictionary:
 		"lots": camp.lots, "ingredients": camp.ingredients, "selected_lot": camp.selected_lot,
 		"customers": camp.customers, "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
 		"pending": camp.pending_choices(),
+		"car": camp.owns_car, "crypto": camp.has_crypto, "police": int(camp.police["level"]),
+		"car_price": Balance.CAR_PRICE, "phone_price": Balance.PHONE_PRICE,
+		"can_buy_car": camp.can_buy("car"), "can_buy_phone": camp.can_buy("phone"),
+		"police_log": camp.police["log"], "summon_day": int(camp.police["summon_day"]),
+		"summon_status": str(camp.police["summon_status"]), "decisions": camp.decisions,
 	}
 
 
@@ -220,6 +254,8 @@ func _save_state() -> Dictionary:
 
 
 func _sync_world() -> void:
+	world.rennes.set_car(camp.car_zone if camp.owns_car else "")
+	_update_cue()
 	world.set_shutters(camp.shutters_open)
 	world.set_plant(camp.pot["state"] != "empty")
 
@@ -261,6 +297,7 @@ func _objective() -> String:
 
 func _refresh() -> void:
 	camp.reconcile(inventory.count("brume"), day)
+	_update_cue()
 	state_changed.emit(_state())
 	health_changed.emit(health)
 	_emit_inventory()
@@ -447,6 +484,60 @@ func accept_offer(id: String) -> void:
 		_refresh()
 
 
+func buy(id: String) -> void:
+	var before := camp.money
+	if camp.buy(id, zone):
+		_money_event(before)
+		if id == "car":
+			ui.toast("Tu as une voiture, garée près de la gare. Elle reste là où tu la laisses : monte dedans pour circuler (essence %s)." % Campaign.fmt(Balance.CAR_FUEL), 8.0)
+		else:
+			ui.toast("Téléphone chiffré acheté : onglet Tableau (commandes, conversations et alertes regroupées).", 7.0)
+		GameSettings.play_sfx("sale")
+		_sync_world()
+	else:
+		ui.toast("Achat impossible (acte 3 requis, déjà acheté ou pas assez d'argent).", 3.5)
+		GameSettings.play_sfx("nope")
+	_refresh()
+
+
+func open_car(z: String) -> bool:
+	if not _can_act() or not camp.owns_car or camp.car_zone != z:
+		return false
+	metro_options = Transit.car_options(z, Balance.CAR_FUEL, Balance.CAR_MINUTES)
+	metro_open = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	ui.show_metro(z, metro_options, "Voiture — garée ici (%s)" % Transit.station_name(z))
+	GameSettings.play_sfx("click")
+	return true
+
+
+func _update_cue() -> void:
+	var cz: String = camp.police_cue(day)
+	world.rennes.set_van(cz)
+	if cz != "" and zone == cz and _siren_day != day:
+		_siren_day = day
+		GameSettings.play_sfx("siren")
+		ui.toast("Des gyrophares et une sirène, tout près d'ici. Mieux vaut rester discret.", 6.0)
+
+
+func _check_events() -> void:
+	# Événements scénarisés qui se déclenchent quand le joueur est libre de ses mouvements.
+	if not _can_act():
+		return
+	if zone == "republique" and int(camp.police["level"]) == 2 and camp.police["control_pending"] and not camp.police["control_done"]:
+		open_dialog("Contrôle de police", "Une patrouille barre le quai. « Contrôle d'identité. Vous avez quelque chose sur vous ? » Les passants ralentissent pour regarder.",
+			[{"label": "Présenter tes papiers calmement.", "do": "police_ctrl:calm"}, {"label": "Dire que tu n'as rien du tout.", "do": "police_ctrl:lie"}], false)
+		return
+	if zone == "gares" and camp.malo_return_pending(day):
+		var cost := camp.malo_return_cost()
+		open_dialog("Malo", "Malo t'attend devant ton immeuble, carnet fermé. Il connaît ton quartier, ta voiture, ton téléphone. « Tu as de plus en plus à perdre, tu sais. Alors réglons ça. »",
+			[{"label": "Te payer %s pour en finir." % Campaign.fmt(cost), "do": "malo_ret:pay"},
+				{"label": "Te redire que je suis désolé.", "do": "malo_ret:sorry"},
+				{"label": "Tu ne me fais pas peur.", "do": "malo_ret:defy"},
+				{"label": "(Passer ton chemin.)", "do": "malo_ret:walk"}], false)
+
+
 func select_lot(id: int) -> void:
 	camp.selected_lot = 0 if camp.selected_lot == id else id
 	_refresh()
@@ -506,6 +597,7 @@ func _update_zone() -> void:
 	if z != "" and z != zone:
 		zone = z
 		world.set_zone(z)
+		_update_cue()
 		zone_changed.emit(z, Transit.station_name(z))
 	elif z != "" and world.zone != z:
 		world.set_zone(z)
@@ -565,9 +657,16 @@ func ride(opt: Dictionary) -> bool:
 	ui.toast("%s. Descends ici." % Transit.station_name(dest), 3.0)
 	_add_minutes(float(opt["minutes"]))
 	var z: Dictionary = Transit.ZONES[dest]
-	player.global_position = (z["origin"] as Vector3) + (z["arrive"] as Vector3)
+	if str(opt["mode"]) == "car":
+		var pk: Vector3 = Transit.PARKING[dest]
+		player.global_position = (z["origin"] as Vector3) + Vector3(pk.x, 0.05, pk.z + 1.9)
+		player.rotation.y = 0.0
+		camp.car_zone = dest
+		world.rennes.set_car(dest)
+	else:
+		player.global_position = (z["origin"] as Vector3) + (z["arrive"] as Vector3)
+		player.rotation.y = float(z["yaw"])
 	player.velocity = Vector3.ZERO
-	player.rotation.y = float(z["yaw"])
 	player.set_pitch(0.0)
 	_update_zone()
 	_refresh()
@@ -884,6 +983,20 @@ func interact() -> String:
 	return "talk"
 
 
+func _commissariat() -> void:
+	var p: Dictionary = camp.police
+	if p["summon_status"] == "pending" and day == int(p["summon_day"]):
+		if minutes < float(Balance.SUMMON_HOUR) * 60.0:
+			ui.toast("L'accueil : « Votre audition est à partir de %d h. Revenez plus tard. »" % Balance.SUMMON_HOUR, 5.0)
+			return
+		var lines := camp.police_summon_lines()
+		var txt := "L'enquêteur ouvre un dossier. " + (" ".join(lines) if not lines.is_empty() else "Il n'a pas grand-chose pour l'instant.")
+		open_dialog("Audition", txt, [{"label": "Tout nier.", "do": "summon:deny"}, {"label": "Coopérer en partie.", "do": "summon:cooperate"},
+			{"label": "Demander un avocat (−%s)." % Campaign.fmt(Balance.SUMMON_LAWYER), "do": "summon:lawyer"}], false)
+		return
+	ui.toast("Accueil : « Aucune convocation pour vous aujourd'hui. »", 4.0)
+
+
 func _gull(text: String) -> String:
 	# Écho de mouette : une mouette invisible répond à certaines répliques.
 	if camp.fx_active("mouette", Campaign.abs_time(day, minutes)):
@@ -903,6 +1016,15 @@ func talk_extra(id: String) -> String:
 			"Policier : « %s. Un peu de pluie, hein ? Bonne journée. »" % greet,
 			"Policière : « %s. On fait juste notre ronde autour de la gare. »" % greet,
 		]
+		match int(camp.police["level"]):
+			1:
+				lines = ["Policier : « Vous êtes le jeune de l'autre jour, près du parvis. On se reverra sûrement. »",
+					"Policière : « On a votre visage en tête. Soyez sage. »"]
+			2:
+				lines = ["Policier : « On a discuté avec du monde dans le quartier. Beaucoup de gens parlent de vous. »",
+					"Policière : « Une convocation ne devrait plus tarder, restez joignable. »"]
+			3:
+				lines = ["Policier : « Le dossier avance. Ne quittez pas la ville. »", "Policière : « Vous avez fait le bon choix de venir. Ou pas. »"]
 		ui.toast(_gull(lines[(camp.police_seen - 1) % lines.size()]), 5.0)
 		GameSettings.play_sfx("click")
 		return "police"
@@ -1072,6 +1194,39 @@ func _do(action: String) -> void:
 		"malo_m":
 			var r2 := camp.malo_meeting(arg, day)
 			ui.toast(str(r2["text"]), 7.0)
+		"malo_ret":
+			var r4 := camp.malo_return_choice(arg, day)
+			if not r4["ok"]:
+				ui.toast(str(r4["text"]), 3.5)
+				GameSettings.play_sfx("nope")
+			else:
+				var txts := {"pay": "Malo compte les billets, coche une case, ferme son carnet. « Affaire classée. »", "sorry": "Malo te regarde longtemps. « Je note. Je ne promets rien. »",
+					"defy": "Malo sourit à peine. « Très bien. Je note aussi ça. »", "walk": "Malo ne te suit pas. Il note quelque chose, calmement."}
+				ui.toast(str(txts.get(arg, "")), 8.0)
+		"police_witness":
+			camp.customers["laverie"]["trust"] = clampf(float(camp.customers["laverie"]["trust"]) + (6.0 if arg == "thanks" else -10.0), 0.0, 100.0)
+			camp.decide("police_witness_reply_" + arg, day, "Ta réponse à Loïc après son interrogatoire : %s." % ("merci" if arg == "thanks" else "reproche"))
+			ui.toast("Loïc : « %s »" % ("Entre nous, ça reste ici." if arg == "thanks" else "Je fais ce que je peux, hein."), 5.0)
+		"police_inc":
+			_add_minutes(10.0 if arg == "run" else 20.0)
+			if arg == "run":
+				camp.customers["laverie"]["trust"] = maxf(0.0, float(camp.customers["laverie"]["trust"]) - 5.0)
+			ui.toast("La patrouille te laisse partir, pour cette fois. Ils ont noté ton visage.", 7.0)
+		"police_ctrl":
+			var carry := inventory.count("brume")
+			var res := camp.police_control(carry, day)
+			if arg == "lie" and carry >= Balance.CONTROL_CARRY:
+				camp.money -= Balance.CONTROL_FINE
+				res["fine"] = int(res["fine"]) + Balance.CONTROL_FINE
+			if int(res["seized"]) > 0:
+				camp.take(int(res["seized"]), -1)
+				_sync_stock()
+			_add_minutes(float(res["minutes"]))
+			ui.toast("Contrôle : amende de %s%s. Quarante-cinq minutes perdues." % [Campaign.fmt(int(res["fine"])), (", %d unités saisies" % int(res["seized"])) if int(res["seized"]) > 0 else ""], 8.0)
+		"summon":
+			var rs := camp.police_summon_resolve(arg, day)
+			_add_minutes(float(rs["minutes"]))
+			ui.toast("%s Amende : %s. Tu sors du commissariat deux ou trois heures plus tard." % [rs["text"], Campaign.fmt(int(rs["fine"]))], 10.0)
 		"plant_go":
 			_plant_go(arg)
 		"plant_one":
@@ -1277,6 +1432,11 @@ func _sync_stock() -> void:
 func _use_spot(id: String) -> String:
 	if id.begins_with("metro_"):
 		return "metro" if open_metro(id.trim_prefix("metro_")) else ""
+	if id.begins_with("car_"):
+		return "car" if open_car(id.trim_prefix("car_")) else ""
+	if id == "commissariat":
+		_commissariat()
+		return "commissariat"
 	if id.begins_with("nourrice_"):
 		_nourrice_menu(id.trim_prefix("nourrice_"))
 		return "nourrice"
@@ -1348,6 +1508,14 @@ func try_sell() -> bool:
 		ui.toast("Il t'en faut %d unité(s) de Brume (tu en as %d)." % [qty, inventory.count("brume")], 4.0)
 		GameSettings.play_sfx("nope")
 		return false
+	if zone == "gares" and camp.police_event1_pending(day):
+		# palier 1 : incident public, la mission est interrompue
+		camp.police_incident(day, k)
+		GameSettings.play_sfx("siren")
+		_refresh()
+		open_dialog("Patrouille", "Une patrouille surgit au moment de l'échange. « Contrôle de routine. On vous a vu donner quelque chose à ce monsieur. » L'acheteur s'éloigne déjà.",
+			[{"label": "« Je lui donnais l'heure. »", "do": "police_inc:calm"}, {"label": "(Prendre la fuite)", "do": "police_inc:run"}], false)
+		return false
 	var before := camp.money
 	var now := Campaign.abs_time(day, minutes)
 	var res := camp.complete(k, now, day)         # verrou : la demande ne paie qu'une fois
@@ -1413,6 +1581,10 @@ func _interaction_now() -> Array:
 					if int(camp.pot["care_day"]) != day and int(camp.pot["care"]) < Variants.MAX_CARE:
 						return ["interact", "Arroser (encore %d h)" % left]
 					return ["interact", "Plante en croissance (encore %d h)" % left]
+			if str(th["id"]).begins_with("car_"):
+				return ["interact", "Monter dans la voiture"] if camp.owns_car and camp.car_zone == str(th["id"]).trim_prefix("car_") else ["", ""]
+			if th["id"] == "commissariat":
+				return ["interact", "Entrer au commissariat"]
 			if str(th["id"]).begins_with("nourrice_"):
 				return ["interact", "Parler à %s" % Balance.NOURRICES[str(th["id"]).trim_prefix("nourrice_")]["keeper"]]
 			if str(th["id"]).begins_with("metro_"):
@@ -1461,6 +1633,10 @@ func _process(delta: float) -> void:
 	_emit_interaction()
 	_update_zone()
 	_update_fx()
+	_events_timer -= delta
+	if _events_timer <= 0.0:
+		_events_timer = 0.5
+		_check_events()
 	world.follow(player.global_position)
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)

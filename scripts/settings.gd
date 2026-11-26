@@ -386,6 +386,7 @@ func _setup_sounds() -> void:
 		"hit": AudioGen.hit(),
 		"hurt": AudioGen.hurt(),
 		"gull": AudioGen.gull(),
+		"siren": AudioGen.siren(),
 	}
 	for i in range(4):
 		var p := AudioStreamPlayer.new()
