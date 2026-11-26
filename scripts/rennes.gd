@@ -13,6 +13,7 @@ var crowd_eve: Array = []
 var board: Label3D              # panneau des départs (Gares)
 var patrol: Array = []          # {node, a, b, dir, speed}
 var extras := {}                # id -> Node3D (personnages non jouables : patrouille...)
+var hostile := {}               # id -> true quand le personnage est en colère (la ronde s'arrête)
 var _tag_board := ""
 var vans := {}                  # zone -> Node3D (fourgon de police, visible quand la police rôde)
 var van_lights: Array = []
@@ -191,6 +192,13 @@ func _montpellier() -> void:
 	_end("montpellier", n0)
 
 
+func _crowd(parent: Node, pos: Vector3, color: Color, face := 0.0) -> Node3D:
+	# Passant : décor vivant, mais on peut le frapper comme tout le monde.
+	var n := _person(parent, pos, color, face)
+	extras["foule_%d" % extras.size()] = n
+	return n
+
+
 func _facade(ox: float, cx: float, width: float, face_z: float, normal: float, kind: int, color: Color, h := 9.0, door := 1) -> void:
 	var cz: float = face_z - normal * 3.0
 	w._block(ox + cx, cz, width, 6.0, h, kind, color, face_z, normal, door)
@@ -254,7 +262,7 @@ func _gares_additions() -> void:
 		body.add_child(cs)
 		pn.add_child(body)
 		extras["police_%d" % (i + 1)] = pn
-		patrol.append({"node": pn, "a": -8.0 + i * 1.2, "b": 8.0 + i * 1.2, "dir": 1.0, "speed": 1.0, "z": 1.3})
+		patrol.append({"key": "police_%d" % (i + 1), "node": pn, "a": -8.0 + i * 1.2, "b": 8.0 + i * 1.2, "dir": 1.0, "speed": 1.0, "z": 1.3})
 	# tout reste dans le monde principal (Gares n'a pas de conteneur)
 	var _unused := n0
 
@@ -312,6 +320,8 @@ func update(delta: float, minutes: float) -> void:
 		pair[0].visible = on
 		pair[1].visible = not on
 	for p in patrol:
+		if hostile.has(p["key"]):
+			continue
 		var n: Node3D = p["node"]
 		var x: float = n.position.x + float(p["dir"]) * float(p["speed"]) * delta
 		if x > float(p["b"]):
@@ -401,9 +411,9 @@ func _cdg() -> void:
 	# foule : plus nombreuse le soir
 	var pc := [Color(0.7, 0.3, 0.3), Color(0.3, 0.4, 0.7), Color(0.75, 0.7, 0.3), Color(0.35, 0.6, 0.45), Color(0.55, 0.35, 0.6)]
 	for i in range(8):
-		_person(w, Vector3(ox - 10.0 + i * 2.7, 0, -4.0 + (i % 3) * 3.0), pc[i % 5], float(i))
+		_crowd(w, Vector3(ox - 10.0 + i * 2.7, 0, -4.0 + (i % 3) * 3.0), pc[i % 5], float(i))
 	for i in range(14):
-		var pe := _person(event_eve, Vector3(ox + 3.0 + (i % 7) * 2.0, 0, -5.5 + int(i / 7) * 1.8), pc[(i + 2) % 5], PI)
+		var pe := _crowd(event_eve, Vector3(ox + 3.0 + (i % 7) * 2.0, 0, -5.5 + int(i / 7) * 1.8), pc[(i + 2) % 5], PI)
 		crowd_eve.append(pe)
 	_metro_entrance("cdg", ox, -18.0, 12.0, PI / 2.0)
 	_bus_stop("cdg", ox, 14.0, 14.5, PI)
@@ -492,7 +502,7 @@ func _republique() -> void:
 	var pc := [Color(0.8, 0.35, 0.3), Color(0.3, 0.45, 0.75), Color(0.8, 0.75, 0.35), Color(0.35, 0.65, 0.5), Color(0.6, 0.4, 0.65), Color(0.25, 0.25, 0.3)]
 	for i in range(16):
 		var side := -1.0 if i % 2 == 0 else 1.0
-		_person(w, Vector3(ox - 20.0 + float(i) * 2.6, 0, side * 8.5 + sin(float(i)) * 1.4), pc[i % 6], float(i) * 0.7)
+		_crowd(w, Vector3(ox - 20.0 + float(i) * 2.6, 0, side * 8.5 + sin(float(i)) * 1.4), pc[i % 6], float(i) * 0.7)
 	_end("republique", n0)
 
 
@@ -543,7 +553,7 @@ func _sainte_anne() -> void:
 	# habitués attablés
 	var pc := [Color(0.5, 0.35, 0.3), Color(0.3, 0.4, 0.55), Color(0.55, 0.5, 0.3), Color(0.4, 0.5, 0.45)]
 	for k in range(5):
-		_person(w, Vector3(ox - 18.0 + k * 3.4 + 0.65, 0, (11.0 if k % 2 == 0 else 7.5)), pc[k % 4], PI * 0.5 + k)
+		_crowd(w, Vector3(ox - 18.0 + k * 3.4 + 0.65, 0, (11.0 if k % 2 == 0 else 7.5)), pc[k % 4], PI * 0.5 + k)
 	_metro_entrance("sainte_anne", ox, 0.0, 13.5, PI)
 	_player_car("sainte_anne", ox)
 	_friend("nino", "Nino", Vector3(ox - 8.0, 0, 9.0), Color(0.9, 0.6, 0.15), 0.0)

@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://brq7hr1dkqelw"
-path="res://.godot/imported/enseigne_ker_ecume.jpg-f8c83cd5210de9377b2a8acd3bfc0aa0.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/textures/enseigne_ker_ecume.jpg"
-dest_files=["res://.godot/imported/enseigne_ker_ecume.jpg-f8c83cd5210de9377b2a8acd3bfc0aa0.ctex"]
 
 [params]
 

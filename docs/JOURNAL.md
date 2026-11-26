@@ -126,3 +126,11 @@
 - Une demande acceptée peut être annulée (Téléphone → Demandes → Annuler la demande).
 - L'objectif explique quoi faire quand il manque de la weed pour une demande acceptée (récolter, attendre la plante, replanter ou annuler).
 - Test : mode `attente` (cas réel du jour 3 sans weed).
+
+## 2026-11-26 — Violence, porte du studio, police réaliste, appels avec Yanis
+- On peut frapper tout le monde : clients, Inès, Nino, passants (43 dans les quartiers) et policiers. Les règles habituelles s'appliquent (1/10 de colère, 1/100 de couteau). Les policiers s'énervent tout de suite, sortent un pistolet et se vengent à distance (une balle = 2 cœurs, toutes les 1,5 s, portée 12 m). Agression enregistrée. À l'épilogue, Yanis ne se fâche pas (la scène reste jouable). La poursuite reste dans le quartier du personnage (bug de limites corrigé pour les quartiers hors Gares).
+- Studio : vraie porte (fermée au départ, solide). E l'ouvre ou la ferme ; avec les clés on peut la fermer à clé (personne n'entre, personne ne frappe ni ne tire à travers le mur) et la déverrouiller. État sauvegardé.
+- Police réaliste : parler à un policier avec de la weed sur soi le rend soupçonneux, avec 1 chance sur 4 de fouille (weed saisie, 80 € d'amende, 30 min). Weed en main sous les yeux d'une patrouille (9 m, 1,5 s) : les agents courent pour t'arrêter, sans tirer ; si on te rattrape : garde à vue (weed saisie, 150 €, 3 h, retour devant le studio). Ranger la weed ou s'éloigner évite l'arrestation.
+- Appels avec Yanis : vraie conversation à lire, avec des réponses à choisir, qui établit qu'il est le meilleur ami d'enfance (maternelle, rue des Goélands, balcon aux deux chaises, le million pour le rejoindre). Quatre appels écrits, puis des appels variés selon l'argent et les souvenirs. Chaque appel est conservé dans les messages. Souvenirs, promesses et confidences conservés.
+- Image : l'enseigne de la laverie est un fichier WebP nommé .jpg : le chargement reconnaît maintenant le vrai format.
+- Tests : modes `violence`, `intro` (appel), `clicks`.

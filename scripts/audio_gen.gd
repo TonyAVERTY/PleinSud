@@ -71,6 +71,10 @@ static func siren() -> AudioStreamWAV:
 	return render([[700.0, 0.0, 0.25, 0.5], [950.0, 0.25, 0.25, 0.5], [700.0, 0.5, 0.25, 0.5], [950.0, 0.75, 0.25, 0.5]], 1.0)
 
 
+static func shot() -> AudioStreamWAV:
+	return render([[900.0, 0.0, 0.03, 1.0], [300.0, 0.0, 0.12, 0.9], [110.0, 0.02, 0.2, 0.8]], 0.3)
+
+
 static func nope() -> AudioStreamWAV:
 	return render([[190.0, 0.0, 0.18, 0.5]], 0.2)
 

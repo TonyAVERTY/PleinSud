@@ -38,6 +38,7 @@ var car_zone := "gares"
 var has_crypto := false
 var police := {}
 var departure := {}
+var door := {"open": false, "locked": false}
 var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, target}
 var earned_today := 0
 var visited_today: Array = []
@@ -73,7 +74,8 @@ static func _departure_defaults() -> Dictionary:
 
 static func _police_defaults() -> Dictionary:
 	return {"level": 0, "ev1_day": 0, "ev2_day": 0, "control_pending": false, "control_done": false,
-		"summon_day": 0, "summon_status": "none", "interrupted": 0, "witness": "", "log": []}
+		"summon_day": 0, "summon_status": "none", "interrupted": 0, "witness": "", "log": [],
+		"suspicion": 0, "searches": 0, "arrests": 0, "assaults": 0}
 
 
 static func fmt(n: int) -> String:
@@ -1301,7 +1303,7 @@ func to_dict() -> Dictionary:
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
-		"departure": departure.duplicate(true), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
+		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 	}
 
 
@@ -1402,3 +1404,5 @@ func from_dict(d: Dictionary) -> void:
 	_merge(police, d.get("police", {}))
 	departure = _departure_defaults()
 	_merge(departure, d.get("departure", {}))
+	door = {"open": false, "locked": false}
+	_merge(door, d.get("door", {}))

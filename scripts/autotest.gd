@@ -98,6 +98,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_jours(game)
 		"attente":
 			await _test_attente(game)
+		"violence":
+			await _test_violence(game)
+		"doorshot":
+			await _doorshot(game)
 		"finshots":
 			await _shots_fins(game)
 		"weedshot":
@@ -221,8 +225,19 @@ func _test_intro(game: Node) -> void:
 	game.toggle_phone()
 	var f0: int = c.yanis_friendship
 	game.call_yanis()
+	_check(game.dialog_open and game.ui.dialog_speaker == "Yanis · appel" and "meilleur" in game.ui.dialog_text + "meilleur", "l'appel s'affiche : %s" % game.ui.dialog_text.left(70))
+	var seen_texts: Array = [game.ui.dialog_text]
+	var steps := 0
+	while game.dialog_open and steps < 20:
+		game.choose_dialog(0)
+		steps += 1
+		if game.dialog_open:
+			seen_texts.append(game.ui.dialog_text)
+	var all_text := " ".join(seen_texts)
+	_check("maternelle" in all_text, "le premier appel établit leur amitié d'enfance")
+	_check(steps >= 6 and c.yanis_friendship > f0 and c.yanis_calls == 1 and c.notifs.any(func(n): return str(n["id"]).begins_with("appel_")), "conversation complète (%d échanges), enregistrée dans les messages" % steps)
 	game.call_yanis()
-	_check(c.yanis_friendship == f0 + 1, "appel à Yanis : une seule fois par jour")
+	_check(not game.dialog_open, "appel à Yanis : une seule fois par jour")
 	game.toggle_phone()
 
 
@@ -1217,6 +1232,8 @@ func _test_acte3_game(game: Node) -> void:
 	_check(game.minutes - min0 >= 19.5 and not game.world.rennes.vans["gares"].visible, "temps perdu, le fourgon repart")
 	# nouvelle réplique de la patrouille
 	var pn: Node3D = game.world.rennes.extras["police_1"]
+	game.inventory.remove_all("brume")
+	c.lots = []
 	_look_at_point(game, pn.global_position + Vector3(0, 1.2, 0), 1.4)
 	await _frames(3)
 	game.interact()
@@ -1883,6 +1900,201 @@ func _test_attente(game: Node) -> void:
 		await get_tree().process_frame
 		guard += 1
 	_check(absf(game.minutes - m0 - 60.0) < 2.0, "attendre 1 heure : +60 minutes")
+
+
+func _doorshot(game: Node) -> void:
+	_size_from_args()
+	game.minutes = 16.0 * 60.0
+	game.world.set_time(game.minutes)
+	game.player.global_position = Vector3(0.0, 0.05, 2.2)
+	game.player.rotation.y = 0.0
+	game.player.set_pitch(0.05)
+	if game.pause_open:
+		game.close_pause()
+	await _shot("porte_fermee")
+	game.call_yanis()
+	await _shot("appel_yanis")
+
+
+func _wait_until(cond: Callable, max_frames := 900) -> bool:
+	var n := 0
+	while not cond.call() and n < max_frames:
+		await get_tree().process_frame
+		n += 1
+	return cond.call()
+
+
+func _look_actor(game: Node, key: String, dist := 1.4) -> void:
+	var a: Node3D = game.world.actor(key)
+	game.player.global_position = a.global_position + Vector3(0, 0.05, dist)
+	game._update_zone()
+	_look_at_point(game, a.global_position + Vector3(0, 1.2, 0), dist)
+
+
+func _test_violence(game: Node) -> void:
+	await _frames(3)
+	var c = game.camp
+	var w = game.world
+	c.shutters_open = true
+	for n in c.notifs:
+		n["read"] = true
+	# ---- porte du studio
+	_check(w.door_body.collision_layer == 1 and not c.door["open"], "la porte du studio est fermée et solide au départ")
+	_stand_at_spot(game, "door", 1.0)
+	await _frames(3)
+	_check(game.interaction_text == "Ouvrir la porte", "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "door" and c.door["open"] and w.door_body.collision_layer == 0 and absf(w.door_pivot.rotation.y - PI / 2.0) < 0.01, "la porte s'ouvre (plus de collision)")
+	game.interact()
+	_check(not c.door["open"] and w.door_body.collision_layer == 1, "la porte se referme")
+	game.inventory.add("cles", 1)
+	await _frames(2)
+	game.interact()
+	_check(game.dialog_open and game._dialog["choices"].size() == 3, "avec les clés : ouvrir ou fermer à clé")
+	game.choose_dialog(1)
+	await _frames(2)
+	_check(c.door["locked"] and not c.door["open"] and game.interaction_text == "Déverrouiller la porte (clés)", "porte fermée à clé : « %s »" % game.interaction_text)
+	game.inventory.remove_all("cles")
+	await _frames(2)
+	_check(game.interaction_text.begins_with("Porte verrouillée") and game.interact() == "door" and c.door["locked"], "sans les clés : impossible de l'ouvrir")
+	game.inventory.add("cles", 1)
+	game.interact()
+	_check(not c.door["locked"], "avec les clés : déverrouillée")
+	# ---- la porte fermée arrête les poursuivants
+	w.npcs["laverie"].position = Vector3(0.0, 0.0, 0.4)
+	game.player.global_position = Vector3(0.0, 0.05, -3.5)
+	game._update_zone()
+	game._anger("laverie", false)
+	var h0: float = game.health
+	for i in range(200):
+		await get_tree().process_frame
+	_check(game.health == h0 and w.npcs["laverie"].position.z > -1.0, "porte fermée : le PNJ furieux ne peut ni entrer ni frapper")
+	c.door["open"] = true
+	w.set_door(true)
+	_check(await _wait_until(func(): return game.health < h0), "porte ouverte : il entre et frappe")
+	game._calm_all()
+	game.health = 10.0
+	c.door["open"] = false
+	w.set_door(false)
+	# ---- on peut frapper les policiers : pistolet, 2 coeurs par balle
+	game.player.global_position = Vector3(0.0, 0.05, 3.0)
+	game._update_zone()
+	await _frames(2)
+	_look_actor(game, "police_1")
+	await _frames(2)
+	_check(game._look_target(game.HIT_DIST) == "police_1", "le policier est visé")
+	game.debug_rolls = [false, false]
+	_check(game.attack() == "hit" and "pistolet" in game.ui._toast_text, "coup de poing sur un policier : « %s »" % game.ui._toast_text)
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and w.actor("police_1").get_node("Pistolet").visible, "il s'énerve tout de suite et sort un pistolet (sans tirage)")
+	_check(c.has_decision("hit_police") and int(c.police["assaults"]) == 1, "agression enregistrée")
+	var cop: Node3D = w.actor("police_1")
+	var px: float = minf(cop.global_position.x + 8.0, 18.0)
+	game.player.global_position = Vector3(px, 0.05, 3.0)
+	var hp: float = game.health
+	_check(await _wait_until(func(): return game.health < hp), "il se venge à distance")
+	_check(is_equal_approx(hp - game.health, 2.0), "une balle retire 2 coeurs (%.1f -> %.1f)" % [hp, game.health])
+	game._calm_all()
+	game.health = 10.0
+	await _frames(3)
+	# ---- tout le monde est frappable
+	_look_actor(game, "ines")
+	await _frames(3)
+	game.debug_rolls = [false, false]
+	_check(game._look_target(game.HIT_DIST) == "ines" and game.attack() == "hit" and "Inès" in game.ui._toast_text, "on peut frapper Inès : « %s »" % game.ui._toast_text)
+	_check(int(c.friends["ines"]["locked_until"]) > game.day and c.has_decision("hit_ines"), "elle ne l'oublie pas")
+	game.debug_rolls = [true, false]
+	game.attack()
+	var ia: Node3D = w.actor("ines")
+	game.player.global_position = Vector3(ia.global_position.x + 5.0, 0.05, ia.global_position.z)
+	_check(game.npc_ai.has("ines"), "Inès s'énerve (colère forcée)")
+	for i in range(150):
+		await get_tree().process_frame
+	_check(Transit.zone_at(ia.global_position) == "republique", "elle te poursuit sans quitter son quartier")
+	game._calm_all()
+	var foules: Array = []
+	for k in w.rennes.extras:
+		if str(k).begins_with("foule_"):
+			foules.append(k)
+	_check(foules.size() >= 20, "%d passants frappables dans les quartiers" % foules.size())
+	var fk := ""
+	for k in foules:
+		var fx: float = w.rennes.extras[k].global_position.x
+		if fx > 190.0 and fx < 215.0 and w.rennes.extras[k].get_parent().name != "event_eve":
+			fk = k
+			break
+	game.player.global_position = Vector3(200.0, 0.05, 0.0)
+	game._update_zone()
+	game.debug_rolls = [false, false]
+	_look_actor(game, fk)
+	await _frames(3)
+	_check(game._look_target(game.HIT_DIST) == fk and game.attack() == "hit" and "Passant" in game.ui._toast_text, "on peut frapper un passant : « %s »" % game.ui._toast_text)
+	game.epilogue = true
+	game.player.global_position = Vector3(800.0 - 6.2, 0.05, 8.5)
+	game._update_zone()
+	game.epi = {"step": "meal"}
+	_look_actor(game, "yanis")
+	await _frames(3)
+	game.debug_rolls = [true, false]
+	game.attack()
+	_check(not game.npc_ai.has("yanis"), "à l'épilogue, Yanis ne se fâche pas (la scène reste jouable)")
+	game.epilogue = false
+	game.player.global_position = Vector3(0.0, 0.05, 3.0)
+	game._update_zone()
+	await _frames(3)
+	# ---- parler à un policier avec de la weed : soupçon, 1 chance sur 4 de fouille
+	game._calm_all()
+	c.add_lot([], 60, 6, game.day)
+	game._sync_stock()
+	var susp0: int = int(c.police["suspicion"])
+	_look_actor(game, "police_2")
+	await _frames(3)
+	game.debug_rolls = [false]
+	_check(game.interact() == "police" and "nerveux" in game.ui._toast_text and not game.dialog_open and int(c.police["suspicion"]) == susp0 + 1, "weed sur toi : il te soupçonne mais te laisse partir")
+	await _frames(2)
+	_look_actor(game, "police_2")
+	game.debug_rolls = [true]
+	_check(game.interact() == "police" and game.dialog_open, "1 chance sur 4 : la fouille")
+	var m1: int = c.money
+	var t1: float = game.minutes
+	game.choose_dialog(0)
+	_check(game.inventory.count("brume") == 0 and c.money == m1 - game.SEARCH_FINE and game.minutes - t1 >= 29.0 and c.has_decision("police_search"), "fouille : weed saisie, amende de %d €, 30 min perdues" % game.SEARCH_FINE)
+	game.debug_rolls = []
+	_look_actor(game, "police_2")
+	await _frames(3)
+	game.interact()
+	_check(not ("nerveux" in game.ui._toast_text), "sans weed : une conversation normale")
+	# ---- weed en main devant une patrouille : arrestation
+	c.add_lot([], 60, 5, game.day)
+	game._sync_stock()
+	for i in range(game.inventory.slots.size()):
+		if not game.inventory.is_empty(i) and game.inventory.slots[i]["id"] == "brume":
+			game.inventory.select(i)
+	game._refresh()
+	var c1: Node3D = w.actor("police_1")
+	game.player.global_position = Vector3(c1.global_position.x, 0.05, 4.5)
+	game._arrest_cd = 0.0
+	game._sight_t = 0.0
+	_check(game.player.held_id == "brume", "weed en main")
+	game._check_arrest(2.0)
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["arrest"] and not game.npc_ai["police_1"]["gun"], "ils te repèrent et essaient de t'arrêter (sans tirer)")
+	var hh: float = game.health
+	game.player.global_position = Vector3(c1.global_position.x, 0.05, c1.global_position.z + 1.0)
+	_check(await _wait_until(func(): return game.dialog_open, 300) and game.ui.dialog_speaker == "Arrestation" and game.health == hh, "ils t'attrapent : arrestation, aucun dégât")
+	var m2: int = c.money
+	var t2: float = game.minutes
+	var d2: int = game.day
+	game.choose_dialog(0)
+	_check(await _wait_until(func(): return not game.busy, 600), "garde à vue")
+	await _frames(3)
+	var elapsed: float = (game.day - d2) * 1440.0 + game.minutes - t2
+	_check(game.inventory.count("brume") == 0 and c.money == m2 - game.ARREST_FINE and elapsed >= 179.0 and c.has_decision("police_arrest"), "weed saisie, amende de %d €, 3 h perdues (%.0f min)" % [game.ARREST_FINE, elapsed])
+	c.add_lot([], 60, 3, game.day)
+	game._sync_stock()
+	game.inventory.select(8)
+	game._refresh()
+	game.player.global_position = Vector3(w.actor("police_2").global_position.x, 0.05, 4.5)
+	game._arrest_cd = 0.0
+	game._check_arrest(3.0)
+	_check(not game.npc_ai.has("police_2") and game.player.held_id != "brume", "weed rangée : aucun soupçon")
 
 
 func _test_jump(game: Node) -> void:

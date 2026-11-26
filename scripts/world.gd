@@ -30,6 +30,8 @@ var bed_point := Vector3(-2.4, 0.6, -5.6)
 var spots := {}              # id -> {"point", "dot"} : endroits où l'on peut interagir
 var shutters: Node3D
 var plant_node: Node3D
+var door_pivot: Node3D
+var door_body: StaticBody3D
 var npc_knife := {}
 var rennes: RefCounted
 var zone := "gares"
@@ -43,8 +45,19 @@ static func load_tex(path: String) -> Texture2D:
 	# Charge une image déposée dans assets/ sans passer par l'import de l'éditeur.
 	if not FileAccess.file_exists(path):
 		return null
-	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
-	if img == null or img.is_empty():
+	# on lit les octets et on reconnaît le vrai format (une image WebP peut porter l'extension .jpg)
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 12:
+		return null
+	var img := Image.new()
+	var err := ERR_FILE_UNRECOGNIZED
+	if bytes.slice(0, 4).get_string_from_ascii() == "RIFF" and bytes.slice(8, 12).get_string_from_ascii() == "WEBP":
+		err = img.load_webp_from_buffer(bytes)
+	elif bytes[0] == 0x89 and bytes[1] == 0x50:
+		err = img.load_png_from_buffer(bytes)
+	else:
+		err = img.load_jpg_from_buffer(bytes)
+	if err != OK or img.is_empty():
 		return null
 	return ImageTexture.create_from_image(img)
 
@@ -211,6 +224,62 @@ func _label_police(parent: Node) -> void:
 	l2.rotation.y = PI
 
 
+func actor(key: String) -> Node3D:
+	# Tout personnage que le joueur peut frapper : clients, patrouille, amis, passants.
+	if npcs.has(key):
+		return npcs[key]
+	if rennes != null and rennes.extras.has(key):
+		return rennes.extras[key]
+	return null
+
+
+func actor_keys() -> Array:
+	var out: Array = npcs.keys()
+	if rennes != null:
+		out.append_array(rennes.extras.keys())
+	return out
+
+
+func _tag_of(key: String) -> Label3D:
+	if npc_tag.has(key):
+		return npc_tag[key]
+	var a := actor(key)
+	if a != null:
+		for c in a.get_children():
+			if c is Label3D:
+				return c
+	return null
+
+
+func _weapon_of(key: String, gun: bool) -> Node3D:
+	if npc_knife.has(key) and not gun:
+		return npc_knife[key]
+	var a := actor(key)
+	if a == null:
+		return null
+	var nm := "Pistolet" if gun else "Couteau"
+	var wp := a.get_node_or_null(nm) as Node3D
+	if wp == null:
+		wp = Node3D.new()
+		wp.name = nm
+		wp.position = Vector3(0.4, 0.95, -0.35)
+		a.add_child(wp)
+		if gun:
+			box(wp, Vector3(0, 0, -0.1), Vector3(0.05, 0.08, 0.26), Color(0.1, 0.1, 0.12), false)
+			box(wp, Vector3(0, -0.07, 0.02), Vector3(0.05, 0.14, 0.06), Color(0.1, 0.1, 0.12), false)
+		else:
+			box(wp, Vector3(0, 0, -0.12), Vector3(0.025, 0.045, 0.28), Color(0.86, 0.88, 0.92), false)
+			box(wp, Vector3(0, 0, 0.06), Vector3(0.04, 0.055, 0.1), Color(0.2, 0.12, 0.08), false)
+		wp.visible = false
+	return wp
+
+
+func _home_of(key: String) -> Vector3:
+	if not npc_home.has(key):
+		npc_home[key] = actor(key).position
+	return npc_home[key]
+
+
 func is_staggered(key: String) -> bool:
 	if not _hit_tweens.has(key) or _hit_tweens[key] == null:
 		return false
@@ -219,8 +288,10 @@ func is_staggered(key: String) -> bool:
 
 
 func _nudge(key: String, offset: Vector3, roll: float, t_out: float, t_back: float) -> void:
-	# Déplace un PNJ d'un cran puis le ramène à sa position de départ (recul, élan).
-	var n: Node3D = npcs[key]
+	# Déplace un personnage d'un cran puis le ramène à sa position de départ (recul, élan).
+	var n := actor(key)
+	if n == null:
+		return
 	var base: Vector3 = n.position
 	if is_staggered(key):
 		(_hit_tweens[key] as Tween).kill()
@@ -237,37 +308,62 @@ func _nudge(key: String, offset: Vector3, roll: float, t_out: float, t_back: flo
 
 
 func hit_npc(key: String, from: Vector3) -> void:
-	# Réaction visuelle quand le joueur frappe un PNJ : recul + secousse.
-	if not npcs.has(key):
+	# Réaction visuelle quand le joueur frappe quelqu'un : recul + secousse.
+	var n := actor(key)
+	if n == null:
 		return
-	var away: Vector3 = npcs[key].global_position - from
+	var away: Vector3 = n.global_position - from
 	away.y = 0.0
 	_nudge(key, away.normalized() * 0.3, 0.3, 0.08, 0.35)
 
 
 func npc_lunge(key: String, toward: Vector3) -> void:
-	# Le PNJ en colère se fend vers le joueur quand il frappe.
-	var fwd: Vector3 = toward - npcs[key].global_position
+	# Le personnage en colère se fend vers le joueur quand il frappe ou tire.
+	var n := actor(key)
+	if n == null:
+		return
+	var fwd: Vector3 = toward - n.global_position
 	fwd.y = 0.0
 	_nudge(key, fwd.normalized() * 0.22, -0.18, 0.08, 0.2)
 
 
-func set_angry(key: String, angry: bool, armed: bool) -> void:
-	(npc_tag[key] as Label3D).modulate = Color(1.0, 0.35, 0.3) if angry else Color(1, 1, 1)
-	(npc_knife[key] as Node3D).visible = angry and armed
+func set_angry(key: String, angry: bool, armed: bool, gun := false) -> void:
+	var tag := _tag_of(key)
+	if tag != null:
+		tag.modulate = Color(1.0, 0.35, 0.3) if angry else Color(1, 1, 1)
+	var wp := _weapon_of(key, gun)
+	if wp != null:
+		wp.visible = angry and (armed or gun)
+	if not gun:
+		var pistol := actor(key).get_node_or_null("Pistolet") if actor(key) != null else null
+		if pistol != null:
+			pistol.visible = false
 
 
 func calm_npc(key: String) -> void:
-	# Le PNJ se calme et retourne à sa place.
+	# Le personnage se calme et retourne à sa place (la patrouille reprend sa ronde).
 	set_angry(key, false, false)
-	var n: Node3D = npcs[key]
+	set_angry(key, false, false, true)
+	var n := actor(key)
+	if n == null:
+		return
 	if is_staggered(key):
 		(_hit_tweens[key] as Tween).kill()
 	n.rotation.z = 0.0
+	if key.begins_with("police") or key.begins_with("foule_"):
+		return
 	var tw := create_tween()
-	tw.tween_property(n, "position", npc_home[key], 1.2)
+	tw.tween_property(n, "position", _home_of(key), 1.2)
 	_hit_tweens[key] = tw
-	_hit_base[key] = npc_home[key]
+	_hit_base[key] = _home_of(key)
+
+
+func set_door(open: bool) -> void:
+	if door_pivot == null:
+		return
+	door_pivot.rotation.y = PI / 2.0 if open else 0.0
+	if door_body != null:
+		door_body.collision_layer = 0 if open else 1
 
 
 func zone_id_at(pos: Vector3) -> String:
@@ -504,6 +600,15 @@ func _studio() -> void:
 	box(self, Vector3(-1.9, 1.6, -1.1), Vector3(2.6, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(1.9, 1.6, -1.1), Vector3(2.6, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(0, 2.75, -1.1), Vector3(1.2, 0.9, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	# porte d'entrée du studio (fermée au départ ; les clés la verrouillent)
+	door_pivot = Node3D.new()
+	door_pivot.position = Vector3(-0.58, 0.0, -1.1)
+	add_child(door_pivot)
+	var dm := box(door_pivot, Vector3(0.58, 1.15, 0.0), Vector3(1.16, 2.3, 0.07), Color(0.34, 0.22, 0.13), true)
+	door_body = dm.get_child(0) as StaticBody3D
+	box(door_pivot, Vector3(1.0, 1.1, -0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
+	box(door_pivot, Vector3(1.0, 1.1, 0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
+	spots["door"] = {"point": Vector3(0, 1.1, -1.1), "dot": 0.8}
 	box(self, Vector3(0, 3.3, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))
 	box(self, Vector3(0, 5.45, -4.05), Vector3(6.4, 4.1, 6.1), Color.WHITE, true, 0.0, 1.0, surf(0, Color(0.52, 0.54, 0.58), 0.9, 0.95, 0.4))
 	var roof := MeshInstance3D.new()

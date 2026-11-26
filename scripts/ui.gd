@@ -1074,7 +1074,7 @@ func _messages_view(st: Dictionary) -> void:
 		card.add_child(v)
 		phone_body.add_child(card)
 	var call := Button.new()
-	call.text = "Appeler Yanis" if st["can_call"] else "Yanis : déjà appelé aujourd'hui"
+	call.text = "Appeler Yanis, ton meilleur ami" if st["can_call"] else "Yanis : déjà appelé aujourd'hui"
 	call.disabled = not st["can_call"]
 	call.focus_mode = Control.FOCUS_NONE
 	call.pressed.connect(func(): call_requested.emit())

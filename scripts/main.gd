@@ -12,6 +12,7 @@ const Campaign := preload("res://scripts/campaign.gd")
 const Balance := preload("res://scripts/balance.gd")
 const Transit := preload("res://scripts/transit.gd")
 const Variants := preload("res://scripts/variants.gd")
+const YanisCalls := preload("res://scripts/yanis_calls.gd")
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -21,6 +22,24 @@ const MENU_SCENE := "res://scenes/menu.tscn"
 const MAX_HEALTH := 10.0
 const PUNCH_DAMAGE := 0.5         # un coup de poing = 0,5 cœur
 const KNIFE_DAMAGE := 2.0         # un coup de couteau = 2 cœurs
+const GUN_DAMAGE := 2.0           # une balle de pistolet = 2 cœurs
+const GUN_RANGE := 12.0
+const GUN_COOLDOWN := 1.5
+const ARREST_SIGHT := 9.0         # distance à laquelle la patrouille repère de la weed en main
+const ARREST_SECONDS := 1.5
+const SEARCH_CHANCE := 0.25       # parler à un policier avec de la weed sur soi : 1 chance sur 4 d'être fouillé
+const SEARCH_FINE := 80
+const ARREST_FINE := 150
+const ARREST_MINUTES := 180.0
+const SEARCH_MINUTES := 30.0
+const EXTRA_LINES := {
+	"police": {"hit": "Policier : « Vous venez de frapper un agent ! »", "angry": "Le policier dégaine son pistolet : « Plus un geste ! »", "knife": "Le policier dégaine son pistolet !", "shoot": "Le policier tire !"},
+	"ines": {"hit": "Inès : « Sérieusement ?! »", "angry": "Inès, furieuse, se jette sur toi !", "knife": "Inès sort un couteau !"},
+	"nino": {"hit": "Nino : « Hé, doucement ! »", "angry": "Nino s'énerve et te court après !", "knife": "Nino sort un couteau !"},
+	"yanis": {"hit": "Yanis : « Ah ! Qu'est-ce qui te prend ? »", "angry": "Yanis s'énerve !", "knife": "Yanis sort un couteau !"},
+	"mtp_malo": {"hit": "Malo : « Noté. »", "angry": "Malo serre son carnet et se jette sur toi !", "knife": "Malo sort un couteau !"},
+	"foule": {"hit": "Passant : « Mais ça va pas ? »", "angry": "Le passant s'énerve et te court après !", "knife": "Le passant sort un couteau !"},
+}
 const ANGER_CHANCE := 0.10        # 1 chance sur 10 qu'un PNJ frappé s'énerve
 const KNIFE_CHANCE := 0.01        # 1 chance sur 100 qu'il sorte un couteau
 const DEATH_LOSS := 0.10          # mort : on perd 10 % de l'argent
@@ -137,6 +156,9 @@ var card_open := false
 var _card_cb: Callable = Callable()
 var epi := {}
 var _events_timer := 0.0
+var _sight_t := 0.0
+var _yc := {}
+var _arrest_cd := 0.0
 var _siren_day := 0
 var dialog_open := false
 var _dialog: Dictionary = {}
@@ -271,6 +293,7 @@ func _save_state() -> Dictionary:
 
 
 func _sync_world() -> void:
+	world.set_door(bool(camp.door["open"]))
 	world.rennes.set_car(camp.car_zone if camp.owns_car else "")
 	_update_cue()
 	world.set_shutters(camp.shutters_open)
@@ -611,39 +634,72 @@ func read_notif(id: String) -> void:
 
 
 func call_yanis() -> void:
+	# Appel à Yanis, le meilleur ami d'enfance : une vraie conversation à lire, avec des réponses à choisir.
 	if camp.yanis_called_day == day:
 		ui.toast("Tu as déjà parlé à Yanis aujourd'hui.", 3.0)
 		return
+	if dialog_open or card_open:
+		return
 	camp.yanis_called_day = day
-	camp.yanis_friendship += 1
-	var memos := [
-		"le bus de nuit où vous vous êtes endormis jusqu'au terminus",
-		"la fois où vous avez monté un meuble à deux sans notice",
-		"le premier soir où vous avez parlé de partir dans le Sud",
-	]
-	var lines: Array = []
+	if phone_open:
+		toggle_phone()
+	GameSettings.play_sfx("phone")
+	var sc := YanisCalls.scene(camp.yanis_calls, camp.money, camp.yanis_friendship, camp.memories)
+	_yc = {"scene": sc, "step": 0, "log": [], "index": camp.yanis_calls}
 	if camp.promise_open("yanis_rappel"):
 		camp.keep_promise("yanis_rappel")
 		camp.yanis_friendship += 1
-		lines.append("Yanis : « Tu as rappelé comme promis. Ça compte, tu sais. »")
+		_yc["log"].append("Yanis : « Tu as rappelé comme promis. Ça compte, tu sais. »")
 		camp.decide("yanis_promise_kept", day, "Tu as rappelé Yanis comme promis.")
-	if camp.yanis_calls < memos.size():
-		camp.memories.append(memos[camp.yanis_calls])
-		lines.append("Yanis : « Tu te souviens de %s ? J'y repense tout le temps. »" % memos[camp.yanis_calls])
-	else:
-		var m: String = camp.memories[(camp.yanis_calls) % camp.memories.size()]
-		lines.append("Yanis : « Dis, tu te rappelles de %s ? Ici je parle de toi à tout le monde. »" % m)
+		open_dialog("Yanis · appel", "« Tu as rappelé comme promis. Ça compte, tu sais. Plus que tu ne le crois. »", [{"label": "Continuer", "do": "yc:next"}], false)
+		return
+	_yc_show()
+
+
+func _yc_show() -> void:
+	var steps: Array = _yc["scene"]["steps"]
+	var i: int = int(_yc["step"])
+	if i >= steps.size():
+		_yc_end()
+		return
+	var st: Dictionary = steps[i]
+	var ch: Array = []
+	for k in range(st["choices"].size()):
+		ch.append({"label": str(st["choices"][k]["label"]), "do": "yc:pick:%d" % k})
+	_yc["log"].append("Yanis : « %s »" % st["y"])
+	GameSettings.play_sfx("message")
+	open_dialog("Yanis · appel", "« %s »" % _gull(str(st["y"])), ch, false)
+
+
+func _yc_pick(k: int) -> void:
+	var st: Dictionary = _yc["scene"]["steps"][int(_yc["step"])]
+	var c: Dictionary = st["choices"][k]
+	camp.yanis_friendship += int(c["f"])
+	_yc["log"].append("Toi : « %s »" % c["label"])
+	_yc["log"].append("Yanis : « %s »" % c["reply"])
+	_yc["step"] = int(_yc["step"]) + 1
+	GameSettings.play_sfx("click")
+	open_dialog("Yanis · appel", "Toi : « %s »\n\nYanis : « %s »" % [c["label"], _gull(str(c["reply"]))], [{"label": "Continuer", "do": "yc:next"}], false)
+
+
+func _yc_end() -> void:
+	var idx: int = int(_yc["index"])
+	camp.yanis_friendship += 1
+	var memo: String = str(_yc["scene"].get("memory", ""))
+	if memo != "":
+		camp.memories.append(memo)
 	camp.yanis_calls += 1
 	if camp.yanis_calls == 3:
 		camp.add_promise("yanis_rappel", "yanis", day + 3, "Rappeler Yanis dans 3 jours")
-		lines.append("Yanis : « Rappelle-moi dans trois jours, hein ? Promis ? »")
-	ui.toast(_gull(" ".join(lines)), 9.0)
+	# la conversation reste lisible dans les messages
+	camp.add_notif("appel_%d_%d" % [day, idx], "Yanis", "Appel avec Yanis", "Appel du jour %d.\n%s" % [day, "\n".join(_yc["log"])])
+	camp.read_notif("appel_%d_%d" % [day, idx])
 	GameSettings.play_sfx("message")
+	ui.toast("Tu raccroches. Yanis est toujours là, même à huit cents kilomètres.", 5.0)
+	_yc = {}
 	_refresh()
 	if camp.can_confide() and not bool(camp.departure["told"]):
-		if phone_open:
-			toggle_phone()
-		open_dialog("Yanis", "Yanis entend ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas seul avec ça. »",
+		open_dialog("Yanis · appel", "Yanis a senti ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas seul avec ça. »",
 			[{"label": "Lui montrer le dernier message de Malo.", "do": "confide_yes"}, {"label": "Ne rien dire.", "do": "confide_no"}], false)
 
 
@@ -770,14 +826,19 @@ func change_view() -> void:
 
 # ---------- ce que le joueur regarde ----------
 
-func _look_target(max_dist := INTERACT_DIST) -> String:
-	# PNJ à portée et dans l'axe du regard (calculé depuis la tête, quelle que soit la vue).
+func _look_target(max_dist := INTERACT_DIST, customers_only := false) -> String:
+	# Personnage à portée et dans l'axe du regard (calculé depuis la tête, quelle que soit la vue).
 	var origin: Vector3 = player.look_origin()
 	var fwd: Vector3 = player.look_dir()
 	var best := ""
 	var best_dot := 0.9
-	for key in world.npcs:
-		var p: Vector3 = world.npcs[key].global_position + Vector3(0, 1.2, 0)
+	for key in world.actor_keys():
+		if customers_only and not offers.has(key):
+			continue
+		var a: Node3D = world.actor(key)
+		if a == null or not a.is_visible_in_tree():
+			continue
+		var p: Vector3 = a.global_position + Vector3(0, 1.2, 0)
 		var to: Vector3 = p - origin
 		if Vector2(to.x, to.z).length() > max_dist:
 			continue
@@ -800,7 +861,7 @@ func _look_thing(max_dist := INTERACT_DIST) -> Dictionary:
 			var pk: Dictionary = world.pickups[id]
 			cands.append(["pickup", id, (pk["node"] as Node3D).global_position + (pk["offset"] as Vector3), 0.93])
 	for eid in world.rennes.extras:
-		if not world.rennes.extras[eid].visible:
+		if str(eid).begins_with("foule_") or not world.rennes.extras[eid].is_visible_in_tree():
 			continue
 		cands.append(["extra", eid, world.rennes.extras[eid].global_position + Vector3(0, 1.2, 0), 0.9])
 	for sid in world.spots:
@@ -831,8 +892,15 @@ func _roll(p: float) -> bool:
 	return rng.randf() < p
 
 
+func _lines(k: String) -> Dictionary:
+	if offers.has(k):
+		return offers[k]
+	var base := "foule" if k.begins_with("foule_") else ("police" if k.begins_with("police") else k)
+	return EXTRA_LINES.get(base, EXTRA_LINES["foule"])
+
+
 func attack() -> String:
-	# Clic gauche : coup de poing. Retourne "hit" ou "miss".
+	# Clic gauche : coup de poing sur n'importe qui. Retourne "hit" ou "miss".
 	if not _can_act():
 		return ""
 	player.punch()
@@ -842,34 +910,58 @@ func attack() -> String:
 	hits[k] = int(hits.get(k, 0)) + 1
 	world.hit_npc(k, player.global_position)
 	GameSettings.play_sfx("hit")
-	var angry := _roll(ANGER_CHANCE)
-	var armed := _roll(KNIFE_CHANCE)
+	var L: Dictionary = _lines(k)
+	if epilogue and (k == "yanis" or k == "mtp_malo"):
+		ui.toast("Yanis : « Hé ! Pas aujourd'hui, s'il te plaît. »", 3.0)
+		return "hit"
+	var cop := k.begins_with("police")
+	var angry := true if cop else _roll(ANGER_CHANCE)
+	var armed := false if cop else _roll(KNIFE_CHANCE)
 	if armed:
 		angry = true
-	if armed:
-		ui.toast(str(offers[k]["knife"]), 3.5)
+	if cop:
+		camp.police["assaults"] = int(camp.police["assaults"]) + 1
+		if not camp.has_decision("hit_police"):
+			camp.decide("hit_police", day, "Tu as frappé un policier : il a sorti son arme.")
+		if not npc_ai.has(k):
+			ui.toast(str(L["angry"]), 3.5)
+			GameSettings.play_sfx("nope")
+	elif armed:
+		ui.toast(str(L["knife"]), 3.5)
 		GameSettings.play_sfx("nope")
 	elif angry and not npc_ai.has(k):
-		ui.toast(str(offers[k]["angry"]), 3.5)
+		ui.toast(str(L["angry"]), 3.5)
 		GameSettings.play_sfx("nope")
 	else:
-		ui.toast(_gull(str(offers[k]["hit"])), 3.0)
+		ui.toast(_gull(str(L["hit"])), 3.0)
+	if k == "ines" or k == "nino":
+		var f: Dictionary = camp.friends[k]
+		f["locked_until"] = day + 2
+		if k == "ines":
+			f["trust"] = maxi(0, int(f["trust"]) - 1)
+		if not camp.has_decision("hit_" + k):
+			camp.decide("hit_" + k, day, "Tu as frappé %s." % ("Inès" if k == "ines" else "Nino"))
 	if angry:
-		_anger(k, armed)
+		_anger(k, armed, cop)
 	return "hit"
 
 
-func _anger(key: String, armed: bool) -> void:
-	var st: Dictionary = npc_ai.get(key, {"armed": false, "t": ANGER_SECONDS, "cd": 0.6})
+func _anger(key: String, armed: bool, gun := false, arrest := false) -> void:
+	var st: Dictionary = npc_ai.get(key, {"armed": false, "gun": false, "arrest": false, "t": ANGER_SECONDS, "cd": 0.6})
 	st["armed"] = bool(st["armed"]) or armed
-	st["t"] = ANGER_SECONDS
+	st["gun"] = bool(st["gun"]) or gun
+	if arrest and not bool(st["gun"]):
+		st["arrest"] = true
+	st["t"] = 40.0 if st["gun"] else ANGER_SECONDS
 	npc_ai[key] = st
-	world.set_angry(key, true, st["armed"])
+	world.set_angry(key, true, st["armed"], st["gun"])
+	world.rennes.hostile[key] = true
 
 
 func _calm(key: String) -> void:
 	if npc_ai.has(key):
 		npc_ai.erase(key)
+		world.rennes.hostile.erase(key)
 		world.calm_npc(key)
 
 
@@ -878,32 +970,155 @@ func _calm_all() -> void:
 		_calm(k)
 
 
+func _zone_clamp(n: Node3D, np: Vector3) -> Vector3:
+	# Garde le personnage dans son quartier.
+	var zid := Transit.zone_at(n.global_position)
+	if zid == "gares":
+		if bool(camp.door["open"]) and np.z < -0.4 and absf(np.x) < 0.7:
+			# porte ouverte : on peut entrer dans le studio par la porte
+			np.z = clampf(np.z, -6.5, 8.6)
+			np.x = clampf(np.x, -2.9, 2.9)
+		elif bool(camp.door["open"]) and n.position.z < -0.4:
+			np.z = clampf(np.z, -6.5, 8.6)
+			np.x = clampf(np.x, -2.9, 2.9)
+		else:
+			np.x = clampf(np.x, -20.0, 20.0)
+			np.z = clampf(np.z, -0.4, 8.6)
+	elif zid != "":
+		var z: Dictionary = Transit.ZONES[zid]
+		var o: Vector3 = z["origin"]
+		var r: Rect2 = z["rect"]
+		np.x = clampf(np.x, o.x + r.position.x + 1.0, o.x + r.end.x - 1.0)
+		np.z = clampf(np.z, r.position.y + 1.0, r.end.y - 1.0)
+	np.y = 0.0
+	return np
+
+
+func _wall_blocks(a: Vector3, b: Vector3) -> bool:
+	# Porte du studio fermée : personne ne passe, personne ne frappe ni ne tire à travers le mur.
+	if bool(camp.door["open"]):
+		return false
+	var in_a := a.z < -1.1 and absf(a.x) < 3.1 and a.z > -7.0
+	var in_b := b.z < -1.1 and absf(b.x) < 3.1 and b.z > -7.0
+	return in_a != in_b
+
+
 func _update_npcs(delta: float) -> void:
-	# PNJ en colère : ils poursuivent le joueur et le frappent (0,5 cœur, ou 2 cœurs avec un couteau).
+	# Personnages en colère : ils poursuivent le joueur et le frappent (0,5 cœur, couteau 2 cœurs) ou tirent (pistolet 2 cœurs).
 	for key in npc_ai.keys():
 		var st: Dictionary = npc_ai[key]
-		var n: Node3D = world.npcs[key]
+		var n: Node3D = world.actor(key)
+		if n == null:
+			npc_ai.erase(key)
+			continue
 		st["t"] = float(st["t"]) - delta
 		var to: Vector3 = player.global_position - n.global_position
 		to.y = 0.0
 		var dist := to.length()
-		if float(st["t"]) <= 0.0 or dist > 20.0:
+		var gun: bool = bool(st["gun"])
+		var arrest: bool = bool(st["arrest"])
+		if float(st["t"]) <= 0.0 or dist > (30.0 if (gun or arrest) else 20.0):
 			_calm(key)
 			continue
 		if world.is_staggered(key):
 			continue
-		if dist > NPC_REACH:
-			var np: Vector3 = n.position + to.normalized() * NPC_SPEED * delta
-			np.x = clampf(np.x, -20.0, 20.0)
-			np.z = clampf(np.z, -0.4, 8.6)
-			np.y = 0.0
-			n.position = np
-		else:
+		var blocked := _wall_blocks(n.global_position, player.global_position)
+		var stop := 6.0 if gun else (1.2 if arrest else NPC_REACH)
+		if dist > 0.01:
+			n.rotation.y = atan2(-to.x, -to.z)
+		if dist > stop:
+			var np: Vector3 = n.position + to.normalized() * (NPC_SPEED + (0.3 if gun else 0.0)) * delta
+			if blocked and np.z < -0.8 and n.position.z > -1.0:
+				np.z = -0.8
+			n.position = _zone_clamp(n, np)
+		if arrest:
+			if dist <= 1.6 and not blocked:
+				_arrest()
+				return
+			continue
+		if gun:
+			if dist <= GUN_RANGE and not blocked:
+				st["cd"] = float(st["cd"]) - delta
+				if float(st["cd"]) <= 0.0:
+					st["cd"] = GUN_COOLDOWN
+					world.npc_lunge(key, player.global_position)
+					GameSettings.play_sfx("shot")
+					ui.toast(str(_lines(key).get("shoot", "Il tire !")), 1.5)
+					damage(GUN_DAMAGE, key)
+		elif dist <= NPC_REACH and not blocked:
 			st["cd"] = float(st["cd"]) - delta
 			if float(st["cd"]) <= 0.0:
 				st["cd"] = NPC_COOLDOWN
 				world.npc_lunge(key, player.global_position)
 				damage(KNIFE_DAMAGE if st["armed"] else PUNCH_DAMAGE, key)
+
+
+# ---------- police : soupçons, fouille, arrestation ----------
+
+func _check_arrest(delta: float) -> void:
+	# Weed en main devant une patrouille : elle te repère et essaie de t'arrêter.
+	_arrest_cd = maxf(0.0, _arrest_cd - delta)
+	if epilogue or not _can_act() or _arrest_cd > 0.0 or player.held_id != "brume" or inventory.count("brume") <= 0:
+		_sight_t = 0.0
+		return
+	var seen := false
+	for key in ["police_1", "police_2"]:
+		var a: Node3D = world.actor(key)
+		if a == null or npc_ai.has(key) or not a.is_visible_in_tree():
+			continue
+		var d: Vector3 = a.global_position - player.global_position
+		d.y = 0.0
+		if d.length() <= ARREST_SIGHT and not _wall_blocks(a.global_position, player.global_position):
+			seen = true
+	if seen:
+		_sight_t += delta
+	else:
+		_sight_t = 0.0
+	if _sight_t >= ARREST_SECONDS:
+		_sight_t = 0.0
+		_arrest_cd = 60.0
+		camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
+		if not camp.has_decision("police_saw_weed"):
+			camp.decide("police_saw_weed", day, "Une patrouille t'a vu avec de la weed en main.")
+		for key in ["police_1", "police_2"]:
+			_anger(key, false, false, true)
+		GameSettings.play_sfx("siren")
+		ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
+
+
+func _arrest() -> void:
+	_calm_all()
+	var carried := inventory.count("brume")
+	open_dialog("Arrestation", "Le policier te plaque contre le mur. « Vous aviez %d unité(s) sur vous. Vous nous suivez. » Garde à vue, amende, et la marchandise saisie." % carried,
+		[{"label": "Suivre sans résister.", "do": "arrest_go"}], false)
+
+
+func _arrest_sequence() -> void:
+	camp.police["arrests"] = int(camp.police["arrests"]) + 1
+	camp.decide("police_arrest", day, "Arrêté avec de la weed sur toi : garde à vue.")
+	busy = true
+	player.controls_enabled = false
+	await ui.fade_to(1.0, 0.7)
+	camp.reconcile(inventory.count("brume"), day)
+	camp.take(camp.total_qty(), -1)
+	_sync_stock()
+	camp.money -= ARREST_FINE
+	_add_minutes(ARREST_MINUTES)
+	player.global_position = Vector3(0.0, 0.05, 0.6)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = PI
+	_refresh()
+	await ui.fade_to(0.0, 0.7)
+	busy = false
+	player.controls_enabled = true
+	_set_mouse(true)
+	money_changed.emit(camp.money, -ARREST_FINE)
+	ui.toast("Garde à vue : trois heures perdues, %s d'amende, ta weed est saisie. Tu es relâché devant chez toi." % Campaign.fmt(ARREST_FINE), 9.0)
+
+
+func _search(_key: String) -> void:
+	open_dialog("Fouille", "« Contrôle. Videz vos poches. » Il fouille ton sac, ta veste, ton téléphone. Autour de toi, les passants ralentissent.",
+		[{"label": "Te laisser fouiller.", "do": "search_go"}], false)
 
 
 func damage(amount: float, _source := "") -> void:
@@ -1363,6 +1578,48 @@ func resume_before_departure() -> void:
 	get_tree().reload_current_scene()
 
 
+func _door_use() -> String:
+	var d: Dictionary = camp.door
+	var keys := inventory.count("cles") > 0
+	if bool(d["locked"]):
+		if keys:
+			d["locked"] = false
+			ui.toast("Tu déverrouilles la porte avec tes clés.", 3.0)
+			GameSettings.play_sfx("click")
+		else:
+			ui.toast("La porte est verrouillée. Il te faut les clés du studio.", 3.5)
+			GameSettings.play_sfx("nope")
+		_refresh()
+		return "door"
+	if bool(d["open"]):
+		_door_do("close")
+		return "door"
+	if keys:
+		open_dialog("Porte du studio", "La porte est fermée.", [{"label": "L'ouvrir.", "do": "door:open"},
+			{"label": "La fermer à clé (personne n'entre).", "do": "door:lock"}, {"label": "Laisser.", "do": "close"}])
+	else:
+		_door_do("open")
+	return "door"
+
+
+func _door_do(what: String) -> void:
+	var d: Dictionary = camp.door
+	match what:
+		"open":
+			d["open"] = true
+			ui.toast("Tu ouvres la porte du studio.", 2.5)
+		"close":
+			d["open"] = false
+			ui.toast("Tu fermes la porte du studio.", 2.5)
+		"lock":
+			d["open"] = false
+			d["locked"] = true
+			ui.toast("Tu fermes la porte à clé. Personne ne peut entrer, ni tirer à travers le mur.", 4.0)
+	world.set_door(bool(d["open"]))
+	GameSettings.play_sfx("click")
+	_refresh()
+
+
 func _commissariat() -> void:
 	var p: Dictionary = camp.police
 	if p["summon_status"] == "pending" and day == int(p["summon_day"]):
@@ -1391,6 +1648,14 @@ func talk_extra(id: String) -> String:
 	if id.begins_with("police"):
 		camp.police_seen += 1
 		var greet := "Bonjour" if minutes < 18.0 * 60.0 and minutes >= 6.0 * 60.0 else "Bonsoir"
+		if inventory.count("brume") > 0 and not epilogue:
+			# de la weed sur toi : le policier te soupçonne, et 1 chance sur 4 de passer à la fouille
+			camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
+			ui.toast("Policier : « %s. Vous avez l'air nerveux. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
+			GameSettings.play_sfx("nope")
+			if _roll(SEARCH_CHANCE):
+				_search(id)
+			return "police"
 		var lines := [
 			"Policier : « %s. Rien à signaler, circulez. »" % greet,
 			"Policier : « %s. Un peu de pluie, hein ? Bonne journée. »" % greet,
@@ -1536,8 +1801,29 @@ func _do(action: String) -> void:
 	match a:
 		"close":
 			pass
+		"yc":
+			if arg == "pick":
+				_yc_pick(int(arg2))
+			elif _yc.is_empty():
+				pass
+			else:
+				_yc_show()
 		"rest":
 			_rest(float(arg))
+		"search_go":
+			var carried := inventory.count("brume")
+			camp.reconcile(carried, day)
+			camp.take(camp.total_qty(), -1)
+			_sync_stock()
+			camp.money -= SEARCH_FINE
+			camp.police["searches"] = int(camp.police["searches"]) + 1
+			camp.decide("police_search", day, "Fouillé par la police avec de la weed sur toi.")
+			_add_minutes(SEARCH_MINUTES)
+			ui.toast("Fouille : %d unité(s) saisie(s), amende de %s, trente minutes perdues." % [carried, Campaign.fmt(SEARCH_FINE)], 8.0)
+		"arrest_go":
+			_arrest_sequence()
+		"door":
+			_door_do(arg)
 		"ines_met":
 			camp.friends["ines"]["met"] = true
 			camp.friends["ines"]["trust"] = 1 if arg == "warm" else 0
@@ -1840,6 +2126,8 @@ func _use_spot(id: String) -> String:
 		return "metro" if open_metro(id.trim_prefix("metro_")) else ""
 	if id == "train":
 		return _train_gate()
+	if id == "door":
+		return _door_use()
 	if id.begins_with("mtp_"):
 		return _mtp_spot(id)
 	if id.begins_with("car_"):
@@ -1905,7 +2193,7 @@ func _use_spot(id: String) -> String:
 
 
 func try_sell() -> bool:
-	var k := _look_target()
+	var k := _look_target(INTERACT_DIST, true)
 	if not _can_act() or k == "" or not camp.demands.has(k) or camp.demands[k]["state"] != "accepted":
 		return false
 	if npc_ai.has(k):
@@ -1991,6 +2279,11 @@ func _interaction_now() -> Array:
 					if int(camp.pot["care_day"]) != day and int(camp.pot["care"]) < Variants.MAX_CARE:
 						return ["interact", "Arroser (encore %d h)" % left]
 					return ["interact", "Plante en croissance (encore %d h)" % left]
+			if th["id"] == "door":
+				var dk := inventory.count("cles") > 0
+				if bool(camp.door["locked"]):
+					return ["interact", "Déverrouiller la porte (clés)" if dk else "Porte verrouillée (il faut les clés)"]
+				return ["interact", "Fermer la porte" if bool(camp.door["open"]) else "Ouvrir la porte"]
 			if th["id"] == "train":
 				return ["interact", "Prendre le train pour Montpellier" if camp.last_evening(day, minutes) else "Quais (pas de billet pour l'instant)"]
 			if str(th["id"]).begins_with("mtp_"):
@@ -2052,6 +2345,7 @@ func _process(delta: float) -> void:
 	_emit_interaction()
 	_update_zone()
 	_update_fx()
+	_check_arrest(delta)
 	_events_timer -= delta
 	if _events_timer <= 0.0:
 		_events_timer = 0.5
