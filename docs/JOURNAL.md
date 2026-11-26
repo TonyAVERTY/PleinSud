@@ -114,3 +114,9 @@
 - Montpellier (zone d'épilogue) : retrouvailles à la gare, repas en terrasse (3 échanges avec souvenirs et balcon), plage, retardateur raté deux fois, puis la scène de fin. Fin 1 : voix de Malo, coupure à l'impact, photo prise avant. Fin 2 : Yanis reconnaît Malo, s'interpose, quelques jours plus tard sur le balcon avec deux chaises. Fin 3 : retour à la voiture, choix de la musique, photo enfin réussie.
 - Test : mode `fins` (conditions du départ, 56 combinaisons de choix, les trois parcours complets en jeu, sauvegarde intacte) ; captures `finshots`.
 - Non vérifié : ressenti des scènes, texte à relire par Tony (ton et durée), performances GTX 1050.
+
+## 2026-11-26 — Correctif : clics bloqués dans les dialogues
+- Cause : un clic gauche pendant un dialogue, une station de métro ou une carte plein écran était pris par le jeu comme « recapturer la souris » (`main.gd`, entrée souris). La souris disparaissait et le clic n'atteignait jamais le bouton. Le téléphone n'était pas touché (il avait déjà sa condition). Corrigé : le jeu ne recapture plus la souris tant qu'un dialogue, le métro/voiture ou une carte est ouvert.
+- Test avec de vrais clics (fenêtre réelle) : mode `clicks` (dialogue de plantation, Échap, métro, carte).
+- Jours : le compteur suit exactement l'horloge (test `jours` sur 3 journées : minuit = jour suivant, dormir avant ou après minuit ne compte qu'un jour). L'étiquette « journée 5/7 » prêtait à confusion avec le numéro du jour : elle devient « objectifs du jour 5/7 ».
+- Réglages vidéo : un avertissement s'affiche quand le jeu est lancé dans la vue Game de l'éditeur (plein écran et taille de fenêtre y sont ignorés).

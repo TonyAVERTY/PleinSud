@@ -297,6 +297,9 @@ func is_busy() -> bool:
 func _build_video_tab() -> void:
 	var t := _tab()
 	t.name = "Vidéo"
+	if Engine.has_method("is_embedded_in_editor") and bool(Engine.call("is_embedded_in_editor")):
+		var warn := Style.wrap_label("Le jeu est lancé dans la vue « Game » de l'éditeur : le plein écran et la taille de la fenêtre sont ignorés ici. Désactive « Embed Game on Next Play » dans la barre de cette vue, puis relance : ces réglages s'appliqueront. La qualité graphique, la limite de FPS et le FOV fonctionnent déjà.", 16, Style.ACCENT, 760)
+		t.add_child(warn)
 	var mode := _option(["Fenêtré", "Plein écran"], func(i: int): _video_change(func(): GameSettings.set_display_mode(i)))
 	ctl["mode"] = mode
 	_row(t, "Mode d'affichage", mode)

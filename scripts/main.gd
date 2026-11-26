@@ -318,7 +318,7 @@ func _objective() -> String:
 	var nxt: Dictionary = camp.daily_next(day)
 	if nxt.is_empty():
 		return "Plus rien à faire aujourd'hui : va te coucher ([%s] sur le lit du studio). %s" % [use, rent]
-	return "%s  (journée : %d/%d). %s" % [nxt["text"], dp[0], dp[1], rent]
+	return "%s  (objectifs du jour : %d/%d). %s" % [nxt["text"], dp[0], dp[1], rent]
 
 
 func _refresh() -> void:
@@ -460,7 +460,7 @@ func _input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_captured and _can_act():
 				attack()
-			elif not phone_open and not pause_open and not mouse_captured and not busy:
+			elif not phone_open and not pause_open and not mouse_captured and not busy and not dialog_open and not metro_open and not card_open:
 				_set_mouse(true)
 
 
@@ -482,7 +482,7 @@ func close_pause() -> void:
 	pause_menu.close()
 	get_tree().paused = false
 	player.controls_enabled = not phone_open
-	_set_mouse(not phone_open and not metro_open)
+	_set_mouse(not phone_open and not metro_open and not dialog_open and not card_open)
 	ui.set_overlay(phone_open, false)
 
 

@@ -92,6 +92,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_journee(game)
 		"fins":
 			await _test_fins(game)
+		"clicks":
+			await _test_clicks(game)
+		"jours":
+			await _test_jours(game)
 		"finshots":
 			await _shots_fins(game)
 		"weedshot":
@@ -1406,7 +1410,7 @@ func _test_journee(game: Node) -> void:
 	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
 	g.build_daily(1)
 	game._refresh()
-	_check("journée" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
+	_check("objectifs du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	_check(game.interaction_text.begins_with("Dormir (à partir de 20 h)"), "il reste des choses : le lit dit « %s »" % game.interaction_text)
@@ -1415,7 +1419,7 @@ func _test_journee(game: Node) -> void:
 	game.ui.show_tab("daily")
 	var labels: Array = []
 	_collect_labels(game.ui.phone_body, labels)
-	_check(labels.any(func(t): return str(t).begins_with("Journée :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
+	_check(labels.any(func(t): return str(t).begins_with("Objectifs du jour :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
 	game.toggle_phone()
 	# tout terminer
 	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
@@ -1713,6 +1717,118 @@ func _shots_fins(game: Node) -> void:
 	game._on_card(0)
 	game._show_ending(3)
 	await _shot("carte_fin3")
+
+
+func _real_click(pos: Vector2) -> void:
+	var mv := InputEventMouseMotion.new()
+	mv.position = pos
+	mv.global_position = pos
+	Input.parse_input_event(mv)
+	await _frames(2)
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = pos
+		ev.global_position = pos
+		Input.parse_input_event(ev)
+		await _frames(2)
+
+
+func _test_clicks(game: Node) -> void:
+	# Vrais clics de souris sur les boutons des dialogues (fenêtre réelle).
+	await _frames(5)
+	var c = game.camp
+	c.shutters_open = true
+	c.money = 80
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	for n in c.notifs:
+		n["read"] = true
+	game.inventory.add("brume", 6)
+	game._refresh()
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(4)
+	_check(game.interact() == "plantmenu" and game.dialog_open, "dialogue de plantation ouvert")
+	await _frames(3)
+	var b: Button = game.ui.dialog_buttons[0]
+	var r := b.get_global_rect()
+	print("bouton : ", b.text, " rect=", r, " visible=", b.is_visible_in_tree(), " fenêtre=", get_window().size)
+	await _real_click(r.get_center())
+	_check(not game.dialog_open and c.pot["state"] == "growing" and c.money == 60, "vrai clic sur « Weed nature » : plantation faite (état %s, argent %d)" % [c.pot["state"], c.money])
+	# Échap ferme un dialogue annulable
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	game.interact()
+	await _frames(2)
+	_check(game.dialog_open, "dialogue rouvert")
+	await _tap(KEY_ESCAPE)
+	_check(not game.dialog_open and game.mouse_captured, "Échap ferme le dialogue")
+	# vrai clic sur « Pas maintenant. »
+	game.interact()
+	await _frames(3)
+	var last: Button = game.ui.dialog_buttons[game.ui.dialog_buttons.size() - 1]
+	await _real_click(last.get_global_rect().get_center())
+	_check(not game.dialog_open, "vrai clic sur « Pas maintenant. » : dialogue fermé")
+	# métro : vrai clic sur le premier trajet
+	game.player.global_position = Vector3(15.6, 0.05, 3.2)
+	game.open_metro("gares")
+	await _frames(3)
+	_check(game.metro_open and not game.mouse_captured, "station ouverte, souris libre")
+	var mb: Button = game.ui.metro_buttons[0]
+	await _real_click(mb.get_global_rect().get_center())
+	var wait_n := 0
+	while game.zone == "gares" and wait_n < 600:
+		await get_tree().process_frame
+		wait_n += 1
+	_check(game.zone != "gares", "vrai clic sur un trajet : le métro part (arrivée : %s)" % game.zone)
+	# carte plein écran : vrai clic sur « Continuer »
+	game._card("Test", "Texte", "", ["Continuer"], func(_i): pass)
+	await _frames(3)
+	var cb: Button = game.ui.card_buttons[0]
+	await _real_click(cb.get_global_rect().get_center())
+	_check(not game.card_open, "vrai clic sur une carte : elle se ferme")
+
+
+func _test_jours(game: Node) -> void:
+	# Le compteur de jours suit exactement l'horloge : 1 minute de jeu = 1 seconde, minuit = jour suivant.
+	await _frames(3)
+	game.day = 1
+	game.minutes = 450.0
+	game._last_clock_min = -1
+	game.camp.rent_due_day = 999
+	var elapsed := 0.0
+	var wrong := 0
+	var first_change := -1.0
+	var last_day: int = game.day
+	while elapsed < 3.0 * 1440.0:
+		game._process(10.0)
+		elapsed += 10.0
+		var expect := 1 + int(floor((450.0 + elapsed) / 1440.0))
+		if game.day != expect:
+			wrong += 1
+		if game.day != last_day and first_change < 0.0:
+			first_change = elapsed
+		last_day = game.day
+		var shown: String = game.ui._day_text
+		if shown != "Jour %d" % game.day:
+			wrong += 1
+	_check(wrong == 0, "3 journées d'horloge : le jour affiché et compté est toujours exact (%d écarts)" % wrong)
+	_check(absf(first_change - 990.0) < 11.0, "le jour 2 commence 990 s après 07:30 (minuit) : mesuré %.0f s" % first_change)
+	# dormir avant minuit puis après minuit : un seul changement de jour
+	game.day = 10
+	game.minutes = 23.0 * 60.0
+	game.camp.ensure_daily(10)
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	game.interact()
+	await _wait_signal(game.slept)
+	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 23 h : jour 11, 07:00")
+	game.minutes = 2.0 * 60.0
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	game.interact()
+	await _wait_signal(game.slept)
+	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 02 h (déjà après minuit) : on reste au jour 11, 07:00")
+	_check(game.ui._day_text == "Jour 11", "le HUD affiche « %s »" % game.ui._day_text)
 
 
 func _test_jump(game: Node) -> void:
