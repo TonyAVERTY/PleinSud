@@ -130,6 +130,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_combat(game)
 		"shots":
 			await _shots_game(game)
+		"refonte":
+			await _shots_refonte(game)
 	_finish(mode)
 
 
@@ -2354,6 +2356,36 @@ func _shot(name: String) -> void:
 	var img := get_viewport().get_texture().get_image()
 	var sz := get_window().size
 	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
+
+
+func _shots_refonte(game: Node) -> void:
+	# Trois vues de référence du parcours (même position avant/après) : --prefix=avant|apres
+	var pre := "avant"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--prefix="):
+			pre = a.get_slice("=", 1)
+	_items(game)
+	game._sync_world()
+	game.minutes = 10.0 * 60.0
+	game.world.set_time(game.minutes)
+	# 1. la fenêtre côté rue, vue depuis le lit
+	game.player.global_position = Vector3(-2.0, 0.05, -5.2)
+	var tgt := Vector3(-1.9, 1.5, -1.2)
+	var to: Vector3 = tgt - game.player.look_origin()
+	game.player.rotation.y = atan2(-to.x, -to.z)
+	game.player.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+	await _shot(pre + "_1_fenetre_depuis_le_lit")
+	# 2. la façade du studio depuis le trottoir
+	game.player.global_position = Vector3(1.0, 0.05, 5.0)
+	game.player.rotation.y = 0.0
+	game.player.set_pitch(0.12)
+	await _shot(pre + "_2_facade_depuis_la_rue")
+	# 3. Malo à distance de conversation
+	var mn: Node3D = game.world.actor("malo")
+	game.world.set_time(game.minutes)
+	_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.6)
+	await _frames(40)
+	await _shot(pre + "_3_malo_conversation")
 
 
 func _size_from_args() -> void:
