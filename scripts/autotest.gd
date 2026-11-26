@@ -90,6 +90,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_weed(game)
 		"journee":
 			await _test_journee(game)
+		"fins":
+			await _test_fins(game)
+		"finshots":
+			await _shots_fins(game)
 		"weedshot":
 			await _weedshot(game)
 		"zones":
@@ -1435,6 +1439,280 @@ func _collect_labels(n: Node, out: Array) -> void:
 		out.append((n as Label).text)
 	for ch in n.get_children():
 		_collect_labels(ch, out)
+
+
+func _epi_reset(game: Node, ending: int, tone_friend := 6) -> void:
+	# état de départ pour un des trois parcours
+	game.epilogue = false
+	game.card_open = false
+	game.dialog_open = false
+	game.busy = false
+	game.epi = {}
+	game.ui.hide_card()
+	game.ui.hide_dialog()
+	game.camp = Campaign.new()
+	var c = game.camp
+	c.act = 3
+	c.rent_due_day = 9999
+	c.rent_paid_count = 2
+	c.money = 1000000
+	c.yanis_friendship = tone_friend
+	c.shutters_open = true
+	for n in c.notifs:
+		n["read"] = true
+	c.malo["met"] = true
+	c.malo["returned"] = true      # la scène du retour de Malo a déjà eu lieu
+	match ending:
+		1:
+			c.malo["conflict"] = 80
+			c.malo["stage"] = 3
+		2:
+			c.malo["conflict"] = 80
+			c.malo["stage"] = 3
+			c.confide(10)
+		_:
+			c.malo["conflict"] = 0
+	c.departure["state"] = "accepted"
+	c.departure["day"] = 31
+	game.day = 30
+	game.minutes = 19.0 * 60.0
+	game.world.rennes.extras["mtp_malo"].visible = false
+	game.player.global_position = Vector3(20.8, 0.05, 8.4)
+	game._update_zone()
+	game.world.set_zone("gares")
+	game.zone = "gares"
+	game._refresh()
+
+
+func _epi_cards(game: Node, log: Array) -> void:
+	# fait défiler les cartes jusqu'à l'écran de fin (deux boutons)
+	var guard := 0
+	while game.card_open and guard < 40:
+		guard += 1
+		log.append({"title": game.ui.card_title_text, "text": game.ui.card_text, "photo": game.ui.card_photo, "buttons": game.ui.card_buttons.size()})
+		if game.ui.card_buttons.size() >= 2:
+			return
+		game._on_card(0)
+		await _frames(3)
+		if not game.card_open:
+			await _frames(70)          # fondus éventuels (balcon)
+
+
+func _epi_dialogs(game: Node, max_n := 8) -> int:
+	var n := 0
+	while game.dialog_open and n < max_n:
+		game.choose_dialog(0)
+		n += 1
+		await _frames(2)
+	return n
+
+
+func _epi_run(game: Node, ending: int, tone_friend := 6) -> Array:
+	var log: Array = []
+	_epi_reset(game, ending, tone_friend)
+	var c = game.camp
+	_check(c.ending_id() == ending, "parcours %d : la fin calculée est bien la fin %d" % [ending, ending])
+	SaveManager.active_slot = 3
+	SaveManager.current_data = SaveManager.new_data("Test fins")
+	_stand_at_spot(game, "train", 1.0)
+	await _frames(3)
+	_check(game.interaction_text == "Prendre le train pour Montpellier", "HUD : « %s » (agir=%s, phone=%s, pause=%s, busy=%s, metro=%s, dialog=%s, carte=%s, fini=%s, jour %d %.0f, fin_soirée=%s)" % [game.interaction_text, game._can_act(), game.phone_open, game.pause_open, game.busy, game.metro_open, game.dialog_open, game.card_open, game.finished, game.day, game.minutes, game.camp.last_evening(game.day, game.minutes)])
+	_check(game.interact() == "train" and game.dialog_open, "portillon des quais : confirmation")
+	game.choose_dialog(0)
+	_check(await _wait_signal(game.epilogue_started, 6.0), "départ en train, arrivée à Montpellier")
+	_check(game.zone == "montpellier" and game.epilogue and absf(game.minutes - 14.0 * 60.0) < 1.0, "zone Montpellier, heure fixe de l'après-midi")
+	var snap_text := ""
+	if FileAccess.file_exists(SaveManager.slot_path(3)):
+		snap_text = FileAccess.get_file_as_string(SaveManager.slot_path(3))
+	_check(snap_text != "" and FileAccess.file_exists(SaveManager.snapshot_path(3)) and FileAccess.get_file_as_string(SaveManager.snapshot_path(3)) == snap_text, "sauvegarde avant le départ écrite et copiée")
+	var saved: Dictionary = JSON.parse_string(snap_text)
+	_check(not bool(saved["camp"]["departure"]["train_taken"]), "la sauvegarde reprend avant le départ (train non pris)")
+	_check(game.save_game() != "" and FileAccess.get_file_as_string(SaveManager.slot_path(3)) == snap_text, "l'épilogue ne peut pas écraser la sauvegarde")
+	# retrouvailles
+	_check(game.dialog_open, "Yanis vient te chercher à la gare")
+	game.choose_dialog(0)
+	await _frames(2)
+	_check(game.epi["step"] == "meal", "étape : la terrasse")
+	_stand_at_spot(game, "mtp_terrasse", 1.2)
+	await _frames(3)
+	_check(game.interaction_text == "S'attabler avec Yanis", "HUD : « %s »" % game.interaction_text)
+	game.interact()
+	var meal_n := await _epi_dialogs(game)
+	_check(meal_n == 3 and game.epi["step"] == "beach", "repas en terrasse (%d échanges), puis la mer" % meal_n)
+	# retardateur : deux échecs
+	_stand_at_spot(game, "mtp_photo", 1.2)
+	await _frames(3)
+	game.interact()
+	await _epi_dialogs(game, 1)
+	_check(game.card_open and game.ui.card_photo == "failed1", "photo 1 : cadrage raté")
+	game._on_card(0)
+	await _frames(3)
+	game.interact()
+	await _epi_dialogs(game, 1)
+	_check(game.card_open and game.ui.card_photo == "failed2", "photo 2 : cadrage raté une seconde fois")
+	game._on_card(0)
+	await _frames(3)
+	game.interact()
+	_check(game.card_open, "troisième essai : la scène de fin commence")
+	await _epi_cards(game, log)
+	return log
+
+
+func _test_fins(game: Node) -> void:
+	await _frames(3)
+	var C := Campaign
+	var B := Campaign.B
+	# ---- départ proposé par Yanis
+	var a := C.new()
+	a.act = 3
+	a.rent_paid_count = 1
+	a.rent_due_day = 999
+	a.money = 999999
+	_check(not a.departure_ready(40), "999 999 € : pas encore")
+	a.money = 1000000
+	a.rent_status = "late"
+	_check(not a.departure_ready(40), "un million mais loyer en retard : Yanis ne propose rien")
+	a.rent_status = "pending"
+	_check(a.departure_ready(40), "un million et logement à jour : proposition possible")
+	a.new_day(40)
+	_check(a.act == 4 and a.departure["state"] == "offered" and a.notifs.any(func(n): return str(n["id"]).begins_with("yanis_depart") and n["choices"].size() == 2), "acte 4 : Yanis propose une date (accepter ou rester)")
+	a.decline_departure(40)
+	_check(a.departure["state"] == "declined" and not a.departure_ready(44) and a.departure_ready(45), "refus : il attend %d jours avant de reproposer" % B.REOFFER_DAYS)
+	a.new_day(45)
+	_check(a.departure["state"] == "offered", "nouvelle proposition")
+	a.accept_departure(45)
+	_check(int(a.departure["day"]) == 45 + B.DEPARTURE_DELAY and a.promise_open("yanis_depart") and a.daily["tasks"].any(func(t): return t["id"] == "depart"), "date acceptée : jour %d, promesse et objectif du jour" % int(a.departure["day"]))
+	_check(not a.last_evening(47, 17.0 * 60.0) and a.last_evening(47, 18.0 * 60.0) and a.last_evening(48, 8.0 * 60.0), "la dernière soirée commence la veille à 18 h")
+	var bk := C.new()
+	bk.from_dict(a.to_dict())
+	_check(bk.departure["state"] == "accepted" and int(bk.departure["day"]) == 48, "sauvegarde : état du départ conservé")
+	# ---- une seule fin par parcours, sans aléatoire
+	var bad := 0
+	for conflict in [0, 20, 40, 59, 60, 80, 100]:
+		for resolved in [false, true]:
+			for told in [false, true]:
+				for met in [false, true]:
+					var x := C.new()
+					x.malo["conflict"] = conflict
+					x.malo["resolved"] = resolved
+					x.malo["met"] = met
+					x.departure["told"] = told
+					var e := x.ending_id()
+					var grave: bool = conflict >= 60 and not resolved
+					var expect := 3 if not grave else (2 if (told and met) else 1)
+					if e != expect or e != x.ending_id():
+						bad += 1
+	_check(bad == 0, "56 combinaisons : une seule fin chacune, toujours la même")
+	var f1 := C.new()
+	f1.malo["conflict"] = 80
+	var f2 := C.new()
+	f2.malo["conflict"] = 80
+	f2.malo["met"] = true
+	f2.confide(9)
+	var f3 := C.new()
+	f3.malo["conflict"] = 80
+	f3.malo["resolved"] = true
+	var f4 := C.new()
+	f4.malo["conflict"] = 45
+	_check(f1.ending_id() == 1 and f2.ending_id() == 2 and f3.ending_id() == 3 and f4.ending_id() == 3, "fin 1 (grave, rien dit), fin 2 (grave, Yanis prévenu), fin 3 (réglé ou jamais grave)")
+	var low := C.new()
+	low.yanis_friendship = 1
+	low.malo["conflict"] = 0
+	_check(low.ending_id() == 3 and low.tone() == "low", "amitié faible mais conflit réglé : fin 3, ton réservé")
+	var lowg := C.new()
+	lowg.yanis_friendship = 1
+	lowg.malo["conflict"] = 80
+	lowg.malo["stage"] = 3
+	_check(not lowg.can_confide() and lowg.ending_id() == 1, "amitié trop faible pour se confier : fin 1")
+	var highg := C.new()
+	highg.yanis_friendship = 6
+	highg.malo["conflict"] = 80
+	highg.malo["stage"] = 3
+	_check(highg.can_confide() and highg.tone() == "mid", "amitié suffisante : on peut se confier")
+	# ---- les trois parcours en jeu
+	var l1: Array = await _epi_run(game, 1)
+	var txt1 := ""
+	for e in l1:
+		txt1 += str(e["text"]) + " "
+	_check("Je note tout" in txt1 and "écharpe verte" in txt1 and l1.any(func(e): return e["photo"] == "ok"), "fin 1 : la voix de Malo, l'impact, puis la photo prise avant")
+	_check(str(l1[l1.size() - 1]["title"]).begins_with("FIN 1") and "meurt" in str(l1[l1.size() - 1]["text"]), "fin 1 : « %s »" % l1[l1.size() - 1]["title"])
+	_check(game.ui.card_buttons.size() == 2 and SaveManager.endings_seen().has(1), "fin 1 enregistrée, retour menu ou reprise avant le départ")
+	var l2: Array = await _epi_run(game, 2)
+	var txt2 := ""
+	for e in l2:
+		txt2 += str(e["text"]) + " "
+	_check("C'est lui" in txt2 and "Yanis est tombé à ta place" in txt2, "fin 2 : Yanis reconnaît Malo grâce à l'écharpe et au carnet, il s'interpose")
+	_check(l2.any(func(e): return e["title"] == "Quelques jours plus tard"), "fin 2 : ellipse de quelques jours")
+	var guard := 0
+	while str(game.epi.get("step", "")) != "balcony" and guard < 200:
+		await get_tree().process_frame
+		guard += 1
+	_check(game.epi["step"] == "balcony" and absf(game.minutes - 19.5 * 60.0) < 1.0, "fin 2 : sur le balcon, au crépuscule")
+	_stand_at_spot(game, "mtp_chaise", 1.0)
+	await _frames(3)
+	_check(game.interaction_text == "S'asseoir sur le balcon", "HUD : « %s »" % game.interaction_text)
+	game.interact()
+	await _epi_dialogs(game, 1)
+	var l2b: Array = []
+	await _epi_cards(game, l2b)
+	_check(str(l2b[l2b.size() - 1]["title"]).begins_with("FIN 2") and "deux chaises" in str(l2b[l2b.size() - 1]["text"]), "fin 2 : « %s » (deux chaises)" % l2b[l2b.size() - 1]["title"])
+	_check(SaveManager.endings_seen().has(2), "fin 2 enregistrée")
+	# fin 3, amitié forte puis faible
+	for tone_friend in [8, 1]:
+		var l3: Array = await _epi_run(game, 3, tone_friend)
+		_check(game.epi["step"] == "car", "fin 3 : retour à la voiture de Yanis")
+		_stand_at_spot(game, "mtp_car", 1.2)
+		await _frames(3)
+		_check(game.interaction_text == "Monter dans la voiture de Yanis", "HUD : « %s »" % game.interaction_text)
+		game.interact()
+		_check(game.dialog_open and game._dialog["choices"].size() == 3, "choix de la musique : trois possibilités")
+		game.choose_dialog(1)
+		var l3b: Array = []
+		await _epi_cards(game, l3b)
+		var t3 := ""
+		for e in l3b:
+			t3 += str(e["text"]) + " "
+		_check(l3b.any(func(e): return e["photo"] == "ok") and "Dès les premières notes" in t3, "fin 3 : la musique choisie, puis la photo enfin réussie")
+		if tone_friend == 1:
+			_check("réapprendre" in t3, "amitié faible : retrouvailles plus réservées, mais ils vivent tous les deux")
+		else:
+			_check("fond d'écran" in t3, "amitié forte : retrouvailles chaleureuses")
+		_check(str(l3b[l3b.size() - 1]["title"]).begins_with("FIN 3"), "fin 3 : « %s »" % l3b[l3b.size() - 1]["title"])
+	_check(SaveManager.endings_seen().has(3), "fin 3 enregistrée")
+	# la partie d'avant le départ est intacte et rechargeable
+	var info := SaveManager.read_slot(3)
+	_check(info["status"] == "ok" and not bool(info["data"]["camp"]["departure"]["train_taken"]), "l'emplacement contient toujours la partie d'avant le départ")
+	SaveManager.delete_slot(3)
+	if FileAccess.file_exists(SaveManager.snapshot_path(3)):
+		DirAccess.remove_absolute(SaveManager.snapshot_path(3))
+	SaveManager.active_slot = 0
+
+
+func _shots_fins(game: Node) -> void:
+	_size_from_args()
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	var z: Dictionary = Transit.ZONES["montpellier"]
+	var o: Vector3 = z["origin"]
+	game.epilogue = true
+	game.epi = {"step": "meal"}
+	for v in [["mtp_plage", Vector3(8.0, 0.05, 2.0), -PI / 2.0, 0.05], ["mtp_terrasse", Vector3(-12.0, 0.05, 10.5), 0.3, 0.1], ["mtp_balcon", Vector3(-19.0, 0.3, -12.2), -PI / 2.0, 0.0]]:
+		game.player.global_position = o + (v[1] as Vector3)
+		game.player.rotation.y = v[2]
+		game.player.set_pitch(v[3])
+		game._update_zone()
+		if game.pause_open:
+			game.close_pause()
+		await _shot(v[0])
+	game.world.rennes.extras["mtp_malo"].visible = true
+	game._card("Photo 2", "Deuxième essai. Yanis glisse sur le sable en courant. Photo floue : tu ris, il est par terre, un enfant applaudit.", "failed2", ["On recommence !"], func(_i): pass)
+	await _shot("carte_photo_ratee")
+	game._on_card(0)
+	game._card("La photo", "Prise quelques secondes avant.", "ok", ["Continuer"], func(_i): pass)
+	await _shot("carte_photo_ok")
+	game._on_card(0)
+	game._show_ending(3)
+	await _shot("carte_fin3")
 
 
 func _test_jump(game: Node) -> void:

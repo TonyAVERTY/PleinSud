@@ -26,6 +26,7 @@ func build(world: Node3D) -> void:
 	_cdg()
 	_republique()
 	_sainte_anne()
+	_montpellier()
 	show_zone("gares")
 	set_van("")
 	set_car("")
@@ -121,6 +122,75 @@ func _friend(id: String, label: String, pos: Vector3, color: Color, face: float)
 	extras[id] = pn
 
 
+func _montpellier() -> void:
+	# Épilogue : un autre ciel, la mer au bout de la place. Zone séparée, atteinte uniquement en train.
+	var ox := 800.0
+	var n0 := _begin()
+	var sand := Color(0.66, 0.56, 0.38)
+	w.box(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), Color.WHITE, true, 0.0, 1.0, w.surf(3, Color(0.5, 0.44, 0.34), 1.0, 0.9, 0.0))
+	w.box(w, Vector3(ox + 14.5, 0.01, 0), Vector3(8, 0.04, 36), sand, false)                       # plage
+	var sea = w.box(w, Vector3(ox + 70.0, 0.06, 0), Vector3(100, 0.1, 160), Color(0.06, 0.32, 0.58), false, 0.5)
+	sea.name = "Mer"
+	w.box(w, Vector3(ox + 19.0, 0.4, 0), Vector3(0.4, 0.8, 40), Color(0.7, 0.66, 0.55), true)      # muret : on ne se baigne pas
+	var wall = w.surf(0, Color(0.8, 0.7, 0.52), 0.9, 0.95, 0.4)
+	w.box(w, Vector3(ox - 28.0, 4, 0), Vector3(4, 8, 40), Color.WHITE, true, 0.0, 1.0, wall)       # mur ouest
+	for zz in [-19.5, 19.5]:
+		w.box(w, Vector3(ox, 4, zz), Vector3(64, 8, 4), Color.WHITE, true, 0.0, 1.0, wall)         # murs nord et sud
+	var ochre := [Color(0.88, 0.68, 0.42), Color(0.9, 0.78, 0.55), Color(0.82, 0.55, 0.38)]
+	_facade(ox, -14.0, 20.0, -16.0, 1.0, 1, ochre[0], 9.0, 1)
+	_facade(ox, 6.0, 20.0, -16.0, 1.0, 1, ochre[1], 10.0, 4)
+	_facade(ox, -10.0, 28.0, 16.0, -1.0, 1, ochre[2], 9.0, 6)
+	_facade(ox, 14.0, 12.0, 16.0, -1.0, 1, ochre[0], 8.0, 2)
+	_label(w, "MONTPELLIER · SAINT-ROCH", Vector3(ox - 22.5, 4.2, 1.0), 0.008, Color(1, 1, 1)).rotation.y = PI / 2.0
+	# palmiers
+	for px in [-14.0, -2.0, 10.0]:
+		for pz in [-6.0, 12.0]:
+			w.cyl(w, Vector3(ox + px, 2.0, pz), 0.18, 4.0, Color(0.45, 0.33, 0.2))
+			for i in range(6):
+				var a := TAU * float(i) / 6.0
+				var leaf = w.box(w, Vector3(ox + px + cos(a) * 0.9, 4.1, pz + sin(a) * 0.9), Vector3(1.8, 0.06, 0.4), Color(0.2, 0.55, 0.28), false)
+				leaf.rotation.y = -a
+				leaf.rotation.z = 0.25
+	# terrasse
+	var par := [Color(0.95, 0.9, 0.8), Color(0.9, 0.5, 0.3), Color(0.3, 0.6, 0.75)]
+	for k in range(4):
+		_table_set(ox, -10.0 + k * 3.6, 6.0 + (k % 2) * 3.0, par[k % 3])
+	_label(w, "LA TERRASSE", Vector3(ox - 6.0, 3.4, 15.2), 0.008, Color(1.0, 0.85, 0.4), true)
+	w.spots["mtp_terrasse"] = {"point": Vector3(ox - 5.4, 0.9, 7.5), "dot": 0.85}
+	_friend("yanis", "Yanis", Vector3(ox - 6.2, 0, 7.0), Color(0.25, 0.55, 0.7), 0.0)
+	# plage : trépied du retardateur
+	w.cyl(w, Vector3(ox + 14.0, 0.5, 0.0), 0.03, 1.0, Color(0.1, 0.1, 0.12))
+	w.box(w, Vector3(ox + 14.0, 1.05, 0.0), Vector3(0.1, 0.18, 0.06), Color(0.15, 0.15, 0.18), false)
+	w.spots["mtp_photo"] = {"point": Vector3(ox + 14.0, 1.0, 0.0), "dot": 0.85}
+	# voiture de Yanis
+	var cr := Node3D.new()
+	cr.position = Vector3(ox + 4.0, 0, 12.0)
+	w.add_child(cr)
+	w.box(cr, Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), Color(0.85, 0.3, 0.25))
+	w.box(cr, Vector3(-0.2, 1.15, 0), Vector3(2.0, 0.6, 1.5), Color(0.75, 0.25, 0.2), false)
+	w.box(cr, Vector3(-0.2, 1.15, 0), Vector3(1.9, 0.45, 1.52), Color(0.5, 0.72, 0.85), false, 0.1, 0.5)
+	for wx in [-1.2, 1.2]:
+		for wz in [-0.85, 0.85]:
+			w.cyl(cr, Vector3(wx, 0.3, wz), 0.3, 0.2, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
+	w.spots["mtp_car"] = {"point": Vector3(ox + 4.0, 1.0, 12.0), "dot": 0.85}
+	# balcon : deux chaises (fin 2)
+	w.box(w, Vector3(ox - 20.0, 0.1, -13.0), Vector3(6.0, 0.2, 4.0), Color(0.5, 0.42, 0.34), true)
+	w.box(w, Vector3(ox - 17.1, 0.6, -13.0), Vector3(0.12, 1.0, 4.0), Color(0.2, 0.22, 0.26), false)
+	for cz in [-14.0, -12.0]:
+		w.box(w, Vector3(ox - 21.0, 0.4, cz), Vector3(0.6, 0.08, 0.6), Color(0.6, 0.42, 0.25), false)
+		w.box(w, Vector3(ox - 21.3, 0.75, cz), Vector3(0.08, 0.7, 0.6), Color(0.6, 0.42, 0.25), false)
+	w.cyl(w, Vector3(ox - 20.0, 0.35, -13.0), 0.3, 0.05, Color(0.85, 0.85, 0.82))
+	w.spots["mtp_chaise"] = {"point": Vector3(ox - 21.0, 0.8, -12.0), "dot": 0.85}
+	# Malo (fin 1 et 2), caché jusqu'au moment venu
+	var mm := _person(w, Vector3(ox + 10.5, 0, 6.0), Color(0.32, 0.34, 0.3), PI)
+	w.cyl(mm, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))
+	w.box(mm, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)
+	mm.visible = false
+	extras["mtp_malo"] = mm
+	w.omni(Vector3(ox + 6.0, 6.0, 0.0), Color(1.0, 0.95, 0.8), 0.9, 30.0)
+	_end("montpellier", n0)
+
+
 func _facade(ox: float, cx: float, width: float, face_z: float, normal: float, kind: int, color: Color, h := 9.0, door := 1) -> void:
 	var cz: float = face_z - normal * 3.0
 	w._block(ox + cx, cz, width, 6.0, h, kind, color, face_z, normal, door)
@@ -153,6 +223,11 @@ func _gares_additions() -> void:
 	var csign = w.text3d(w, "COMMISSARIAT", Vector3(21.75, 2.9, 1.5), 0.005, Color(0.9, 0.95, 1.0), false, 4)
 	csign.rotation.y = -PI / 2.0
 	w.spots["commissariat"] = {"point": Vector3(21.6, 1.2, 1.5), "dot": 0.8}
+	# portillon des quais : train pour Montpellier (ouvert pour la dernière soirée)
+	w.box(w, Vector3(21.2, 0.6, 7.6), Vector3(0.5, 1.2, 1.6), Color(0.2, 0.22, 0.28), false)
+	var tsign = w.text3d(w, "QUAIS · TGV MONTPELLIER", Vector3(21.55, 2.3, 7.6), 0.0045, Color(0.9, 0.95, 1.0), false, 4)
+	tsign.rotation.y = -PI / 2.0
+	w.spots["train"] = {"point": Vector3(20.8, 1.2, 7.6), "dot": 0.8}
 	# parvis : bandeau de dalles claires et grand panneau « GARE » sur le bout de rue
 	w.box(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), Color(0.62, 0.62, 0.66), false)
 	w.box(w, Vector3(21.9, 4.0, 4.0), Vector3(0.15, 6.5, 8.0), Color(0.12, 0.14, 0.2), false)

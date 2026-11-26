@@ -15,9 +15,12 @@ const ZONES := {
 		"arrive": Vector3(18.0, 0.05, 11.5), "yaw": PI / 2.0},
 	"sainte_anne": {"name": "Sainte-Anne", "origin": Vector3(600, 0, 0), "rect": Rect2(-26, -18, 52, 36),
 		"arrive": Vector3(0.0, 0.05, 11.0), "yaw": 0.0},
+	"montpellier": {"name": "Montpellier", "origin": Vector3(800, 0, 0), "rect": Rect2(-26, -18, 52, 36),
+		"arrive": Vector3(-20.0, 0.05, 2.0), "yaw": -PI / 2.0},
 }
 
 const STATION_NAMES := {
+	"montpellier": "Montpellier",
 	"gares": "Gares", "cdg": "Charles-de-Gaulle", "republique": "République",
 	"sainte_anne": "Sainte-Anne", "saint_germain": "Saint-Germain",
 }
@@ -51,7 +54,7 @@ const PARKING := {
 static func car_options(zone: String, fuel: int, minutes: int) -> Array:
 	var out: Array = []
 	for z in ZONES:
-		if z != zone:
+		if z != zone and z != "montpellier":
 			out.append({"mode": "car", "line": "", "dest": z, "stops": 1, "inter": [], "minutes": minutes, "fare": fuel,
 				"toward": station_name(z)})
 	return out

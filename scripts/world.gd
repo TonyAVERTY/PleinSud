@@ -277,6 +277,8 @@ func zone_id_at(pos: Vector3) -> String:
 func set_zone(id: String) -> void:
 	zone = id
 	rennes.show_zone(id)
+	# pas de pluie à Montpellier
+	rain.emitting = id != "montpellier" and int(GameSettings.quality_params()["rain"]) > 0
 
 
 func follow(pos: Vector3) -> void:

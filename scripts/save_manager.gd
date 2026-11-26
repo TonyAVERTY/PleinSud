@@ -111,6 +111,55 @@ func write_slot(slot: int, data: Dictionary) -> String:
 	return ""
 
 
+func snapshot_path(slot: int) -> String:
+	return "%s/slot_%d.depart.json" % [dir, slot]
+
+
+func snapshot(slot: int) -> bool:
+	# Copie de la partie juste avant le départ : l'épilogue ne l'écrase jamais.
+	var src := slot_path(slot)
+	if not FileAccess.file_exists(src):
+		return false
+	var f := FileAccess.open(src, FileAccess.READ)
+	if f == null:
+		return false
+	var text := f.get_as_text()
+	f.close()
+	var o := FileAccess.open(snapshot_path(slot), FileAccess.WRITE)
+	if o == null:
+		return false
+	o.store_string(text)
+	o.close()
+	return true
+
+
+func endings_path() -> String:
+	return "user://_test_endings.json" if dir.contains("_test") else "user://endings.json"
+
+
+func endings_seen() -> Array:
+	if not FileAccess.file_exists(endings_path()):
+		return []
+	var f := FileAccess.open(endings_path(), FileAccess.READ)
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	var out: Array = []
+	if typeof(parsed) == TYPE_ARRAY:
+		for v in parsed:
+			out.append(int(v))
+	return out
+
+
+func record_ending(id: int) -> void:
+	var a := endings_seen()
+	if not a.has(id):
+		a.append(id)
+	var f := FileAccess.open(endings_path(), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(a))
+		f.close()
+
+
 func delete_slot(slot: int) -> bool:
 	for p in [slot_path(slot), slot_path(slot) + ".tmp"]:
 		if FileAccess.file_exists(p):

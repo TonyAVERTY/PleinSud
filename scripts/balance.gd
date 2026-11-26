@@ -94,3 +94,10 @@ const SUMMON_LAWYER := 120
 const MALO_RETURN_DAY := 26
 const MALO_RETURN_PAY_MIN := 300
 const MALO_RETURN_PAY_PCT := 0.15
+
+# ---------- acte 4 : « Le départ » ----------
+const DEPARTURE_DELAY := 3             # jours entre l'acceptation et la date proposée par Yanis
+const REOFFER_DAYS := 5                # si tu refuses, nouvelle proposition après ce délai
+const CONFIDE_FRIENDSHIP := 4          # amitié minimale pour oser se confier à Yanis
+const LAST_EVENING_HOUR := 18          # la dernière soirée commence à cette heure la veille du départ
+const EPILOGUE_MINUTES := 14 * 60      # heure fixe de l'épilogue à Montpellier

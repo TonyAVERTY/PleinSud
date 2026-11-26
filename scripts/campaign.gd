@@ -37,6 +37,7 @@ var owns_car := false
 var car_zone := "gares"
 var has_crypto := false
 var police := {}
+var departure := {}
 var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, target}
 var earned_today := 0
 var visited_today: Array = []
@@ -61,8 +62,13 @@ func _init() -> void:
 	for s in B.NOURRICES:
 		nourrices[s] = {"hired": false, "stock": [], "trust": int(B.NOURRICES[s]["trust"]), "next_pay": 0, "suspended": false, "missed": 0}
 	police = _police_defaults()
+	departure = _departure_defaults()
 	_make_demands(1)
 	build_daily(1)
+
+
+static func _departure_defaults() -> Dictionary:
+	return {"state": "none", "day": 0, "offer_day": 0, "declined": 0, "told": false, "evening_toast": false, "train_taken": false, "ending": 0}
 
 
 static func _police_defaults() -> Dictionary:
@@ -664,6 +670,7 @@ func new_day(day: int) -> Array:
 		ev.append("Acte 3 : « Ça commence à faire du bruit ».")
 		add_notif("acte3_loic", "Loïc", "Loïc", "Dis donc, on parle beaucoup de toi dans le quartier. Fais attention. Si tu as du budget, une voiture et un téléphone plus discret, ça aide.")
 	_police_day(day, ev)
+	_departure_day(day, ev)
 	# dépendance qui retombe sans livraison, rancune, faveurs
 	for k in customers:
 		var st: Dictionary = customers[k]
@@ -1073,6 +1080,86 @@ func malo_return_choice(option: String, day: int) -> Dictionary:
 	return {"ok": true, "text": ""}
 
 
+# ---------- acte 4 : le départ et les fins ----------
+
+func housing_ok() -> bool:
+	# logement à jour : aucun loyer en retard ni impayé
+	return rent_status == "pending" and rent_paid_count >= 1
+
+
+func departure_ready(day: int) -> bool:
+	if act < 3 or money < B.GOAL_MONEY or not housing_ok():
+		return false
+	var st: String = departure["state"]
+	if st == "none":
+		return true
+	return st == "declined" and day >= int(departure["offer_day"]) + B.REOFFER_DAYS
+
+
+func offer_departure(day: int) -> void:
+	act = 4
+	departure["state"] = "offered"
+	departure["offer_day"] = day
+	add_notif("yanis_depart_%d_%d" % [day, int(departure["declined"])], "Yanis", "Yanis",
+		"Tu as le million et ton loyer est à jour, tu m'as dit que ce serait le signal. Je te propose de venir dans %d jours : jour %d. Je te retrouve à la gare, on mange en terrasse, on va voir la mer. Tu viens ?" % [B.DEPARTURE_DELAY, day + B.DEPARTURE_DELAY],
+		[{"label": "Je viens, c'est décidé", "do": "depart_yes"}, {"label": "Pas encore, je veux continuer", "do": "depart_no"}])
+
+
+func accept_departure(day: int) -> void:
+	departure["state"] = "accepted"
+	departure["day"] = day + B.DEPARTURE_DELAY
+	decide("depart_accepted", day, "Tu as accepté la date de départ proposée par Yanis (jour %d)." % int(departure["day"]))
+	add_promise("yanis_depart", "yanis", int(departure["day"]), "Prendre le train pour Montpellier")
+	build_daily(day)
+
+
+func decline_departure(day: int) -> void:
+	departure["state"] = "declined"
+	departure["declined"] = int(departure["declined"]) + 1
+	departure["offer_day"] = day
+	decide("depart_declined", day, "Tu as préféré rester à Rennes pour continuer à t'enrichir.")
+
+
+func _departure_day(day: int, ev: Array) -> void:
+	if departure_ready(day):
+		offer_departure(day)
+		ev.append("Yanis te propose une date pour venir dans le Sud.")
+
+
+func last_evening(day: int, minutes: float) -> bool:
+	# La dernière soirée libre : la veille du départ à partir de 18 h, puis jusqu'au départ.
+	if departure["state"] != "accepted" or bool(departure["train_taken"]):
+		return false
+	var d: int = int(departure["day"])
+	return day >= d or (day == d - 1 and minutes >= float(B.LAST_EVENING_HOUR) * 60.0)
+
+
+func can_confide() -> bool:
+	return yanis_friendship >= B.CONFIDE_FRIENDSHIP and (int(malo["stage"]) >= 2 or malo_grave())
+
+
+func confide(day: int) -> void:
+	departure["told"] = true
+	decide("told_yanis", day, "Tu as parlé des menaces de Malo à Yanis et tu lui as montré le dernier message.")
+
+
+func ending_id() -> int:
+	# 1 : conflit grave et tu n'as rien dit. 2 : conflit grave mais Yanis sait. 3 : conflit réglé ou jamais devenu grave.
+	if not malo_grave():
+		return 3
+	if bool(departure["told"]) and bool(malo["met"]):
+		return 2
+	return 1
+
+
+func tone() -> String:
+	if yanis_friendship >= 7:
+		return "high"
+	if yanis_friendship >= 4:
+		return "mid"
+	return "low"
+
+
 # ---------- objectifs du jour ----------
 
 func build_daily(day: int) -> void:
@@ -1098,6 +1185,8 @@ func build_daily(day: int) -> void:
 		var goal := mini(int(B.DAILY_GOAL[clampi(act - 1, 0, 3)]), int(total * 0.8))
 		t.append({"id": "earn", "text": "Gagner %s de ventes aujourd'hui" % fmt(goal), "target": goal})
 	t.append({"id": "call_yanis", "text": "Appeler Yanis"})
+	if departure["state"] == "accepted" and not bool(departure["train_taken"]):
+		t.append({"id": "depart", "text": "Dernière soirée à Rennes : promesses, amis, Malo… ou prendre directement le train (quais de la gare)"})
 	if act >= 2:
 		var who := "ines" if day % 2 == 0 else "nino"
 		var nm := "Inès (République)" if who == "ines" else "Nino (Sainte-Anne)"
@@ -1149,6 +1238,8 @@ func task_done(task: Dictionary, day: int) -> bool:
 			return earned_today >= int(task.get("target", 0)) or not _can_supply(day)
 		"call_yanis":
 			return yanis_called_day == day
+		"depart":
+			return bool(departure["train_taken"])
 		"visit":
 			return int(friends[parts[1]].get("visit_day", 0)) == day
 		"nourrice":
@@ -1201,7 +1292,7 @@ func to_dict() -> Dictionary:
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
-		"owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
+		"departure": departure.duplicate(true), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 	}
 
 
@@ -1300,3 +1391,5 @@ func from_dict(d: Dictionary) -> void:
 	has_crypto = bool(d.get("has_crypto", false))
 	police = _police_defaults()
 	_merge(police, d.get("police", {}))
+	departure = _departure_defaults()
+	_merge(departure, d.get("departure", {}))

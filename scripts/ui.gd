@@ -7,6 +7,7 @@ const Inventory := preload("res://scripts/inventory.gd")
 const HeartsScript := preload("res://scripts/hearts.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Transit := preload("res://scripts/transit.gd")
+const PhotoScript := preload("res://scripts/photo.gd")
 const Variants := preload("res://scripts/variants.gd")
 
 signal offer_accepted(id: String)
@@ -19,6 +20,7 @@ signal lot_selected(id: int)
 signal ingredient_bought(id: String)
 signal dialog_choice(idx: int)
 signal purchase_requested(id: String)
+signal card_choice(idx: int)
 signal replay_requested
 signal menu_requested
 
@@ -68,6 +70,12 @@ var _zone_name := "Gares"
 var metro_panel: PanelContainer
 var metro_box: VBoxContainer
 var metro_buttons: Array = []
+var card_root: ColorRect
+var card_box: VBoxContainer
+var card_buttons: Array = []
+var card_title_text := ""
+var card_text := ""
+var card_photo := ""
 var dialog_panel: PanelContainer
 var dialog_box: VBoxContainer
 var dialog_buttons: Array = []
@@ -99,6 +107,7 @@ func setup(offers_data: Dictionary) -> void:
 	_build_bilan()
 	_build_metro()
 	_build_dialog()
+	_build_card()
 	_flash = ColorRect.new()
 	_flash.color = Color(0.8, 0.05, 0.08, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -589,6 +598,69 @@ func _build_dialog() -> void:
 	dialog_box.add_theme_constant_override("separation", 10)
 	dialog_box.custom_minimum_size = Vector2(520, 0)
 	mc.add_child(dialog_box)
+
+
+func _build_card() -> void:
+	card_root = ColorRect.new()
+	card_root.color = Color(0, 0, 0, 1)
+	card_root.theme = Style.theme()
+	add_child(card_root)
+	card_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	card_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	card_root.visible = false
+	var center := CenterContainer.new()
+	card_root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	card_box = VBoxContainer.new()
+	card_box.add_theme_constant_override("separation", 16)
+	card_box.custom_minimum_size = Vector2(600, 0)
+	center.add_child(card_box)
+
+
+func show_card(title: String, text: String, photo := "", buttons: Array = ["Continuer"]) -> void:
+	# Écran plein (noir) : titre, texte, photo éventuelle, boutons.
+	for c in card_box.get_children():
+		card_box.remove_child(c)
+		c.queue_free()
+	card_buttons.clear()
+	card_title_text = title
+	card_text = text
+	card_photo = photo
+	if title != "":
+		var tl := Style.label(title, 34, Style.ACCENT)
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card_box.add_child(tl)
+	if photo != "":
+		var ph: Control = PhotoScript.new()
+		ph.set_kind(photo)
+		ph.custom_minimum_size = Vector2(460, 300)
+		ph.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card_box.add_child(ph)
+	if text != "":
+		var tx := Style.wrap_label(text, 19, Style.TEXT, 600)
+		tx.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card_box.add_child(tx)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	for i in range(buttons.size()):
+		var b := Button.new()
+		b.text = str(buttons[i])
+		b.custom_minimum_size = Vector2(220, 46)
+		b.focus_mode = Control.FOCUS_NONE
+		var idx := i
+		b.pressed.connect(func(): card_choice.emit(idx))
+		row.add_child(b)
+		card_buttons.append(b)
+	card_box.add_child(row)
+	card_root.visible = true
+	hud_root.visible = false
+	phone.visible = false
+
+
+func hide_card() -> void:
+	card_root.visible = false
+	_apply_visibility()
 
 
 func show_dialog(speaker: String, text: String, labels: Array) -> void:
