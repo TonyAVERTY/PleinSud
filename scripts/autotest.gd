@@ -96,6 +96,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_clicks(game)
 		"jours":
 			await _test_jours(game)
+		"attente":
+			await _test_attente(game)
 		"finshots":
 			await _shots_fins(game)
 		"weedshot":
@@ -543,8 +545,9 @@ func _test_survival(game: Node) -> void:
 	game.health = 4.0
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
-	_check("20 h" in game.interaction_text, "de jour : « %s »" % game.interaction_text)
-	_check(game.interact() == "toosoon" and game.health == 4.0, "de jour : impossible de dormir")
+	_check("Se reposer" in game.interaction_text, "de jour : « %s »" % game.interaction_text)
+	_check(game.interact() == "toosoon" and game.health == 4.0 and game.dialog_open, "de jour : impossible de dormir, le lit propose d'attendre")
+	game._close_dialog()
 	game.minutes = 23.0 * 60.0
 	game.world.set_time(game.minutes)
 	await _frames(3)
@@ -1413,8 +1416,9 @@ func _test_journee(game: Node) -> void:
 	_check("objectifs du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
-	_check(game.interaction_text.begins_with("Dormir (à partir de 20 h)"), "il reste des choses : le lit dit « %s »" % game.interaction_text)
+	_check(game.interaction_text.begins_with("Se reposer"), "il reste des choses : le lit dit « %s »" % game.interaction_text)
 	_check(game.interact() == "toosoon", "de jour avec des tâches : impossible de dormir")
+	game._close_dialog()
 	game.toggle_phone()
 	game.ui.show_tab("daily")
 	var labels: Array = []
@@ -1829,6 +1833,56 @@ func _test_jours(game: Node) -> void:
 	await _wait_signal(game.slept)
 	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 02 h (déjà après minuit) : on reste au jour 11, 07:00")
 	_check(game.ui._day_text == "Jour 11", "le HUD affiche « %s »" % game.ui._day_text)
+
+
+func _test_attente(game: Node) -> void:
+	# Cas réel : jour 3, plus de weed, la plante pousse, une demande est acceptée. Le joueur ne doit jamais être bloqué.
+	await _frames(3)
+	var c = game.camp
+	c.shutters_open = true
+	for n in c.notifs:
+		n["read"] = true
+	game.day = 3
+	game.minutes = 7.0 * 60.0 + 54.0
+	c.money = 240
+	game.inventory.remove_all("brume")
+	c.lots = []
+	c.pot = {"state": "growing", "yield": 8, "ready_at": Campaign.abs_time(3, 8.0 * 60.0 + 40.0), "ingredients": [], "care": 3, "care_day": 3}
+	c.demands["laverie"] = {"qty": 2, "unit": 30, "state": "accepted", "accepted_at": 0.0, "special": "", "deadline": 0.0, "min_quality": 0}
+	game._refresh()
+	_check("Il te manque de la weed" in game.ui._objective and "46" in game.ui._objective or "0 h 46" in game.ui._objective, "l'objectif explique quoi faire : « %s »" % game.ui._objective)
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	_check(game.interaction_text == "Se reposer (attendre)", "le lit propose d'attendre : « %s »" % game.interaction_text)
+	game.interact()
+	_check(game.dialog_open and game._dialog["choices"].size() >= 3, "choix : attendre 1 h, attendre la plante, attendre la nuit")
+	var idx := -1
+	for i in range(game._dialog["choices"].size()):
+		if "plante" in str(game._dialog["choices"][i]["label"]):
+			idx = i
+	game.choose_dialog(idx)
+	var guard := 0
+	while game.busy and guard < 400:
+		await get_tree().process_frame
+		guard += 1
+	await _frames(3)
+	_check(c.pot_ready(Campaign.abs_time(game.day, game.minutes)) and game.minutes >= 8.0 * 60.0 + 40.0, "la plante est prête après l'attente (%02d:%02d)" % [int(game.minutes) / 60, int(game.minutes) % 60])
+	_check("récolte" in game.ui._objective.to_lower(), "l'objectif dit de récolter : « %s »" % game.ui._objective)
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	_check(game.interact() == "harvest" and game.inventory.count("brume") == 8, "récolte : 8 unités, plus de blocage")
+	# annuler une demande acceptée
+	c.demands["arret"] = {"qty": 2, "unit": 35, "state": "accepted", "accepted_at": 0.0, "special": "", "deadline": 0.0, "min_quality": 0}
+	game.cancel_offer("arret")
+	_check(c.demands["arret"]["state"] == "new", "demande annulée : on peut en accepter une autre")
+	# attendre 1 heure
+	var m0: float = game.minutes
+	game._do("rest:60")
+	guard = 0
+	while game.busy and guard < 400:
+		await get_tree().process_frame
+		guard += 1
+	_check(absf(game.minutes - m0 - 60.0) < 2.0, "attendre 1 heure : +60 minutes")
 
 
 func _test_jump(game: Node) -> void:

@@ -199,6 +199,7 @@ func _ready() -> void:
 	ui.dialog_choice.connect(choose_dialog)
 	ui.purchase_requested.connect(buy)
 	ui.card_choice.connect(_on_card)
+	ui.offer_cancelled.connect(cancel_offer)
 	_build_fx()
 	ui.replay_requested.connect(restart_slot)
 	ui.menu_requested.connect(go_to_menu)
@@ -298,7 +299,15 @@ func _objective() -> String:
 	var acc := camp.accepted_key()
 	if acc != "":
 		var o: Dictionary = offers[acc]
-		return "Rejoins %s, %s, et vends-lui %d unités." % [o["name"], o["place"], int(camp.demands[acc]["qty"])]
+		var need := int(camp.demands[acc]["qty"])
+		if stock < need:
+			if camp.pot_ready(now):
+				return "Il te manque de la weed pour %s (%d unités) : récolte d'abord la plante du studio ([%s])." % [o["name"], need, use]
+			if camp.pot["state"] == "growing":
+				var left := int(ceil(float(camp.pot["ready_at"]) - now))
+				return "Il te manque de la weed pour %s : la plante sera prête dans %d h %02d. Attends sur le lit du studio (se reposer), ou annule la demande dans le téléphone." % [o["name"], left / 60, left % 60]
+			return "Il te manque de la weed pour %s : replante le bac, ou annule la demande dans le téléphone ([%s])." % [o["name"], tab]
+		return "Rejoins %s, %s, et vends-lui %d unités." % [o["name"], o["place"], need]
 	if camp.act >= 2 and not bool(camp.friends["ines"]["met"]):
 		return "Acte 2 : va dire bonjour à Inès, sur les quais de République (métro)."
 	if camp.act >= 2 and not bool(camp.friends["nino"]["met"]):
@@ -569,6 +578,13 @@ func _check_events() -> void:
 				{"label": "Te redire que je suis désolé.", "do": "malo_ret:sorry"},
 				{"label": "Tu ne me fais pas peur.", "do": "malo_ret:defy"},
 				{"label": "(Passer ton chemin.)", "do": "malo_ret:walk"}], false)
+
+
+func cancel_offer(id: String) -> void:
+	if camp.cancel(id):
+		GameSettings.play_sfx("click")
+		ui.toast("Demande annulée : tu peux en accepter une autre.", 3.5)
+		_refresh()
 
 
 func select_lot(id: int) -> void:
@@ -950,11 +966,39 @@ func _die() -> void:
 func sleep() -> String:
 	# Dormir dans le lit : on passe la nuit (nuit uniquement), vie restaurée, matin suivant.
 	if not _is_night() and not camp.daily_all_done(day):
-		ui.toast("Tu n'as pas sommeil : il fait encore jour et il te reste des choses à faire (téléphone → Journée). Sinon, reviens à partir de 20 h.", 5.0)
-		GameSettings.play_sfx("nope")
+		_rest_menu()
 		return "toosoon"
 	_sleep_sequence()
 	return "sleep"
+
+
+func _rest_menu() -> void:
+	# Pas sommeil : on peut quand même attendre, pour ne jamais rester bloqué (plante qui pousse, rendez-vous, nuit).
+	var ch: Array = [{"label": "Attendre 1 heure.", "do": "rest:60"}]
+	var now := Campaign.abs_time(day, minutes)
+	if camp.pot["state"] == "growing" and now < float(camp.pot["ready_at"]):
+		var left := int(ceil(float(camp.pot["ready_at"]) - now))
+		ch.append({"label": "Attendre que la plante soit prête (%d h %02d)." % [left / 60, left % 60], "do": "rest:%d" % left})
+	if not _is_night():
+		var to_night := int(ceil(20.0 * 60.0 - minutes))
+		if to_night > 0:
+			ch.append({"label": "Attendre la nuit (20 h).", "do": "rest:%d" % to_night})
+	ch.append({"label": "Pas maintenant.", "do": "close"})
+	open_dialog("Se reposer", "Tu n'as pas sommeil, mais tu peux t'allonger et laisser le temps passer.", ch)
+
+
+func _rest(mins: float) -> void:
+	busy = true
+	player.controls_enabled = false
+	await ui.fade_to(1.0, 0.4)
+	_add_minutes(mins)
+	_refresh()
+	await get_tree().create_timer(0.2).timeout
+	await ui.fade_to(0.0, 0.4)
+	busy = false
+	player.controls_enabled = true
+	_set_mouse(true)
+	ui.toast("Le temps a passé. Il est %02d:%02d." % [int(minutes) / 60, int(minutes) % 60], 4.0)
 
 
 func _sleep_sequence() -> void:
@@ -1492,6 +1536,8 @@ func _do(action: String) -> void:
 	match a:
 		"close":
 			pass
+		"rest":
+			_rest(float(arg))
 		"ines_met":
 			camp.friends["ines"]["met"] = true
 			camp.friends["ines"]["trust"] = 1 if arg == "warm" else 0
@@ -1930,7 +1976,7 @@ func _interaction_now() -> Array:
 		"spot":
 			match th["id"]:
 				"bed":
-					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Dormir (à partir de 20 h)"]
+					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Se reposer (attendre)"]
 				"shutters":
 					return ["interact", "Ouvrir les volets"] if not camp.shutters_open else ["", ""]
 				"laptop":

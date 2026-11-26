@@ -363,6 +363,15 @@ func accept(k: String, now: float = 0.0) -> bool:
 	return true
 
 
+func cancel(k: String) -> bool:
+	# Annule une demande acceptée (on peut en accepter une autre ou la reprendre).
+	if not demands.has(k) or demands[k]["state"] != "accepted":
+		return false
+	demands[k]["state"] = "new"
+	demands[k]["accepted_at"] = 0.0
+	return true
+
+
 func accepted_key() -> String:
 	for k in demands:
 		if demands[k]["state"] == "accepted":

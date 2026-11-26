@@ -12,6 +12,7 @@ const Variants := preload("res://scripts/variants.gd")
 
 signal offer_accepted(id: String)
 signal notif_opened(id: String)
+signal offer_cancelled(id: String)
 signal call_requested
 signal metro_chosen(index: int)
 signal metro_closed
@@ -1010,6 +1011,11 @@ func _offer_card(id: String, st: Dictionary) -> Control:
 	v.add_child(Style.label("%d unités · %s" % [dm["qty"], Campaign.fmt(int(dm["qty"]) * int(dm["unit"]))], 17, Style.ACCENT))
 	if chosen:
 		v.add_child(Style.label("Acceptée : rejoins-le", 15, Style.ACCENT))
+		var bc := Button.new()
+		bc.text = "Annuler la demande"
+		bc.focus_mode = Control.FOCUS_NONE
+		bc.pressed.connect(func(): offer_cancelled.emit(id))
+		v.add_child(bc)
 	elif dm["state"] == "interrupted":
 		v.add_child(Style.label("Interrompue par la police", 15, Style.ACCENT))
 	elif done:

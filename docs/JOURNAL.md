@@ -120,3 +120,9 @@
 - Test avec de vrais clics (fenêtre réelle) : mode `clicks` (dialogue de plantation, Échap, métro, carte).
 - Jours : le compteur suit exactement l'horloge (test `jours` sur 3 journées : minuit = jour suivant, dormir avant ou après minuit ne compte qu'un jour). L'étiquette « journée 5/7 » prêtait à confusion avec le numéro du jour : elle devient « objectifs du jour 5/7 ».
 - Réglages vidéo : un avertissement s'affiche quand le jeu est lancé dans la vue Game de l'éditeur (plein écran et taille de fenêtre y sont ignorés).
+
+## 2026-11-26 — Correctif : plus jamais bloqué sans weed
+- Le lit propose « Se reposer (attendre) » quand on n'a pas sommeil : attendre 1 h, attendre que la plante soit prête, attendre la nuit (20 h). Dormir reste possible la nuit ou quand tous les objectifs du jour sont faits.
+- Une demande acceptée peut être annulée (Téléphone → Demandes → Annuler la demande).
+- L'objectif explique quoi faire quand il manque de la weed pour une demande acceptée (récolter, attendre la plante, replanter ou annuler).
+- Test : mode `attente` (cas réel du jour 3 sans weed).
