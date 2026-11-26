@@ -11,6 +11,7 @@ const AutotestScript := preload("res://scripts/autotest.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Balance := preload("res://scripts/balance.gd")
 const Transit := preload("res://scripts/transit.gd")
+const Variants := preload("res://scripts/variants.gd")
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -60,6 +61,19 @@ var offers := {
 		"angry": "Loïc : « Ça suffit, je vais t'apprendre à vivre ! »",
 		"knife": "Loïc sort un couteau !",
 	},
+	"malo": {
+		"name": "Malo",
+		"place": "au parvis de la gare",
+		"portrait": "res://assets/portraits/malo.jpg",
+		"letter": "M",
+		"color": Color(0.3, 0.7, 0.4),
+		"ask": "Bonjour. Parvis de la gare. Je note tout, ne le prends pas mal.",
+		"reply": "Reçu et noté. Je te laisse un avis dans mon carnet.",
+		"talk": "Malo : « Un instant, je note l'heure. »",
+		"hit": "Malo : « Voilà, c'est noté. Dans mon carnet. »",
+		"angry": "Malo serre son carnet et se jette sur toi !",
+		"knife": "Malo sort un couteau !",
+	},
 	"arret": {
 		"name": "Numéro inconnu",
 		"place": "à l'arrêt de bus",
@@ -90,6 +104,13 @@ var accepted: String:
 		return camp.accepted_key()
 var phone_open := false
 var metro_open := false
+var dialog_open := false
+var _dialog: Dictionary = {}
+var _gull_count := 0
+const MAX_CARE_RESTORE := 0
+var _fx_trail: CPUParticles3D
+var _fx_spark: CPUParticles3D
+var _fx_light: OmniLight3D
 var zone := "gares"
 var metro_options: Array = []
 var metro_station := ""
@@ -138,6 +159,11 @@ func _ready() -> void:
 	ui.setup(offers)
 	ui.bind(self)
 	ui.offer_accepted.connect(accept_offer)
+	ui.notif_choice.connect(answer_choice)
+	ui.lot_selected.connect(select_lot)
+	ui.ingredient_bought.connect(buy_ingredient)
+	ui.dialog_choice.connect(choose_dialog)
+	_build_fx()
 	ui.replay_requested.connect(restart_slot)
 	ui.menu_requested.connect(go_to_menu)
 	ui.show_phone(false)
@@ -177,12 +203,15 @@ func _ready() -> void:
 
 func _state() -> Dictionary:
 	return {
-		"money": camp.money, "stock": stock, "health": health, "day": day, "finished": finished,
+		"money": camp.money, "stock": stock, "health": health, "day": day, "finished": finished, "act": camp.act,
 		"accepted": camp.accepted_key(), "demands": camp.demands, "notifs": camp.notifs, "unread": camp.unread(),
 		"goal": camp.goal_remaining(), "rent_total": camp.rent_total(), "rent_due_day": camp.rent_due_day,
 		"rent_status": camp.rent_status, "days_left": camp.days_left(day), "pot": camp.pot,
 		"yanis_debt": camp.yanis_debt, "can_call": camp.yanis_called_day != day,
 		"objective": _objective(), "goal_line": _goal_line(),
+		"lots": camp.lots, "ingredients": camp.ingredients, "selected_lot": camp.selected_lot,
+		"customers": camp.customers, "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
+		"pending": camp.pending_choices(),
 	}
 
 
@@ -213,6 +242,12 @@ func _objective() -> String:
 	if acc != "":
 		var o: Dictionary = offers[acc]
 		return "Rejoins %s, %s, et vends-lui %d unités." % [o["name"], o["place"], int(camp.demands[acc]["qty"])]
+	if camp.act >= 2 and not bool(camp.friends["ines"]["met"]):
+		return "Acte 2 : va dire bonjour à Inès, sur les quais de République (métro)."
+	if camp.act >= 2 and not bool(camp.friends["nino"]["met"]):
+		return "Acte 2 : retrouve Nino, place Sainte-Anne (métro)."
+	if camp.pending_choices() > 0:
+		return "Une réponse est attendue dans tes messages ([%s])." % tab
 	var rent := "Loyer : %s prélevés fin du jour %d, tu as de quoi." % [Campaign.fmt(camp.rent_total()), camp.rent_due_day]
 	if camp.goal_remaining() > 0:
 		rent = "Loyer : encore %s à réunir avant la fin du jour %d." % [Campaign.fmt(camp.goal_remaining()), camp.rent_due_day]
@@ -225,6 +260,7 @@ func _objective() -> String:
 
 
 func _refresh() -> void:
+	camp.reconcile(inventory.count("brume"), day)
 	state_changed.emit(_state())
 	health_changed.emit(health)
 	_emit_inventory()
@@ -316,7 +352,7 @@ func _set_mouse(captured: bool) -> void:
 
 
 func _can_act() -> bool:
-	return not finished and not phone_open and not pause_open and not busy and not metro_open
+	return not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open
 
 
 func _input(event: InputEvent) -> void:
@@ -334,7 +370,10 @@ func _input(event: InputEvent) -> void:
 			change_view()
 	elif event.is_action_pressed("ui_cancel"):
 		if not event.is_echo() and not busy:
-			if metro_open:
+			if dialog_open:
+				if bool(_dialog.get("cancel", true)):
+					_close_dialog()
+			elif metro_open:
 				close_metro()
 			elif phone_open:
 				toggle_phone()           # 1er appui : on ferme le téléphone
@@ -403,9 +442,26 @@ func open_phone_tab(tab: String) -> void:
 func accept_offer(id: String) -> void:
 	if finished or not offers.has(id) or camp.accepted_key() != "":
 		return
-	if camp.accept(id):
+	if camp.accept(id, Campaign.abs_time(day, minutes)):
 		GameSettings.play_sfx("click")
 		_refresh()
+
+
+func select_lot(id: int) -> void:
+	camp.selected_lot = 0 if camp.selected_lot == id else id
+	_refresh()
+
+
+func buy_ingredient(id: String) -> void:
+	var before := camp.money
+	if camp.buy_ingredient(id):
+		money_changed.emit(camp.money, camp.money - before)
+		ui.toast("Tu commandes : %s (−%s)." % [Variants.INGREDIENTS[id]["name"], Campaign.fmt(before - camp.money)], 3.5)
+		GameSettings.play_sfx("click")
+	else:
+		ui.toast("Pas assez d'argent.", 2.5)
+		GameSettings.play_sfx("nope")
+	_refresh()
 
 
 func read_notif(id: String) -> void:
@@ -419,12 +475,28 @@ func call_yanis() -> void:
 		return
 	camp.yanis_called_day = day
 	camp.yanis_friendship += 1
-	var lines := [
-		"Yanis : « Salut ! Ici il fait déjà vingt degrés. Je te jure, je mange dehors en janvier. »",
-		"Yanis : « J'ai goûté un truc au marché, je sais pas ce que c'était, mais je veux t'en ramener. »",
-		"Yanis : « Dis, tu m'avais promis de venir. Je garde ta chaise, hein. »",
+	var memos := [
+		"le bus de nuit où vous vous êtes endormis jusqu'au terminus",
+		"la fois où vous avez monté un meuble à deux sans notice",
+		"le premier soir où vous avez parlé de partir dans le Sud",
 	]
-	ui.toast(lines[(day - 1) % lines.size()], 7.0)
+	var lines: Array = []
+	if camp.promise_open("yanis_rappel"):
+		camp.keep_promise("yanis_rappel")
+		camp.yanis_friendship += 1
+		lines.append("Yanis : « Tu as rappelé comme promis. Ça compte, tu sais. »")
+		camp.decide("yanis_promise_kept", day, "Tu as rappelé Yanis comme promis.")
+	if camp.yanis_calls < memos.size():
+		camp.memories.append(memos[camp.yanis_calls])
+		lines.append("Yanis : « Tu te souviens de %s ? J'y repense tout le temps. »" % memos[camp.yanis_calls])
+	else:
+		var m: String = camp.memories[(camp.yanis_calls) % camp.memories.size()]
+		lines.append("Yanis : « Dis, tu te rappelles de %s ? Ici je parle de toi à tout le monde. »" % m)
+	camp.yanis_calls += 1
+	if camp.yanis_calls == 3:
+		camp.add_promise("yanis_rappel", "yanis", day + 3, "Rappeler Yanis dans 3 jours")
+		lines.append("Yanis : « Rappelle-moi dans trois jours, hein ? Promis ? »")
+	ui.toast(_gull(" ".join(lines)), 9.0)
 	GameSettings.play_sfx("message")
 	_refresh()
 
@@ -623,7 +695,7 @@ func attack() -> String:
 		ui.toast(str(offers[k]["angry"]), 3.5)
 		GameSettings.play_sfx("nope")
 	else:
-		ui.toast(str(offers[k]["hit"]), 3.0)
+		ui.toast(_gull(str(offers[k]["hit"])), 3.0)
 	if angry:
 		_anger(k, armed)
 	return "hit"
@@ -794,6 +866,9 @@ func interact() -> String:
 		"extra":
 			return talk_extra(th["id"])
 	var k: String = th["id"]
+	if k == "malo" and bool(camp.malo["meet_pending"]) and not npc_ai.has(k):
+		_malo_meeting_scene()
+		return "malo_meet"
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
 		return "sale" if try_sell() else "nosale"
 	if npc_ai.has(k):
@@ -809,6 +884,16 @@ func interact() -> String:
 	return "talk"
 
 
+func _gull(text: String) -> String:
+	# Écho de mouette : une mouette invisible répond à certaines répliques.
+	if camp.fx_active("mouette", Campaign.abs_time(day, minutes)):
+		_gull_count += 1
+		if _gull_count % 2 == 1:
+			GameSettings.play_sfx("gull")
+			return text + "  (Une mouette invisible répond : « Couiiic ! »)"
+	return text
+
+
 func talk_extra(id: String) -> String:
 	if id.begins_with("police"):
 		camp.police_seen += 1
@@ -818,15 +903,383 @@ func talk_extra(id: String) -> String:
 			"Policier : « %s. Un peu de pluie, hein ? Bonne journée. »" % greet,
 			"Policière : « %s. On fait juste notre ronde autour de la gare. »" % greet,
 		]
-		ui.toast(lines[(camp.police_seen - 1) % lines.size()], 5.0)
+		ui.toast(_gull(lines[(camp.police_seen - 1) % lines.size()]), 5.0)
 		GameSettings.play_sfx("click")
 		return "police"
+	if id == "ines":
+		_ines_talk()
+		return "ines"
+	if id == "nino":
+		_nino_talk()
+		return "nino"
 	return ""
+
+
+func _ines_talk() -> void:
+	var f: Dictionary = camp.friends["ines"]
+	if not f["met"]:
+		open_dialog("Inès", "Salut ! Tu dois être celui dont on parle. Moi c'est Inès. Ici on s'entraide, mais je compte sur la parole donnée.",
+			[{"label": "Content de te rencontrer.", "do": "ines_met:warm"}, {"label": "On verra comment ça se passe.", "do": "ines_met:cool"}])
+		return
+	var intro := "Inès : « Alors, ça avance ? »"
+	if camp.promise_open("ines_rdv") and day == int(_promise_due("ines_rdv")) and minutes < 18.0 * 60.0:
+		camp.keep_promise("ines_rdv")
+		f["trust"] = int(f["trust"]) + 2
+		camp.decide("ines_promise_kept", day, "Tu es venu voir Inès comme promis.")
+		intro = "Inès : « Tu es venu ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent. »"
+		_refresh()
+	var choices: Array = []
+	if day >= int(f["locked_until"]) and int(f.get("last_help", 0)) != day and camp.accepted_key() != "" and str(camp.demands[camp.accepted_key()]["special"]) == "":
+		choices.append({"label": "Peux-tu livrer ma demande ? (elle garde 10 %)", "do": "friend_help:ines"})
+	if not f["cafe"] and (int(f["trust"]) >= 2 or int(f["helps"]) >= 1):
+		choices.append({"label": "On prend un café sur le quai ?", "do": "ines_cafe"})
+	if day < int(f["locked_until"]):
+		intro = "Inès : « Je t'ai attendu l'autre jour. Laisse-moi quelques jours. »"
+	choices.append({"label": "À plus tard.", "do": "close"})
+	open_dialog("Inès", intro, choices)
+
+
+func _nino_talk() -> void:
+	var f: Dictionary = camp.friends["nino"]
+	if not f["met"]:
+		open_dialog("Nino", "Yo ! Nino. Je connais tout le monde ici. Un besoin ? Dis, je gère. Toujours. Enfin… presque toujours.",
+			[{"label": "Ça me plaît, ton énergie.", "do": "nino_met:fun"}, {"label": "Tu promets beaucoup.", "do": "nino_met:careful"}])
+		return
+	var intro := "Nino : « Alors, on fait quoi ? »"
+	if camp.promise_open("nino_rdv") and day == int(_promise_due("nino_rdv")):
+		camp.keep_promise("nino_rdv")
+		camp.decide("nino_promise_kept", day, "Tu es venu retrouver Nino comme prévu.")
+		intro = "Nino : « T'es là ! J'avais dit que tu viendrais, ils ne me croyaient pas ! »"
+		_refresh()
+	var choices: Array = []
+	if int(f.get("last_help", 0)) != day and camp.accepted_key() != "" and str(camp.demands[camp.accepted_key()]["special"]) == "":
+		choices.append({"label": "Peux-tu livrer ma demande ?", "do": "friend_help:nino"})
+	if not f["scene"]:
+		choices.append({"label": "On regarde la place depuis la terrasse ?", "do": "nino_scene"})
+	choices.append({"label": "À plus tard.", "do": "close"})
+	open_dialog("Nino", intro, choices)
+
+
+func _promise_due(id: String) -> int:
+	for p in camp.promises:
+		if p["id"] == id and p["status"] == "open":
+			return int(p["due_day"])
+	return -1
+
+
+# ---------- dialogues ----------
+
+func open_dialog(speaker: String, text: String, choices: Array, cancel := true) -> void:
+	if dialog_open:
+		return
+	_dialog = {"choices": choices, "cancel": cancel}
+	dialog_open = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	var labels: Array = []
+	for c in choices:
+		labels.append(c["label"])
+	ui.show_dialog(speaker, _gull(text), labels)
+
+
+func choose_dialog(i: int) -> void:
+	if not dialog_open or i < 0 or i >= _dialog["choices"].size():
+		return
+	var pick: Dictionary = _dialog["choices"][i]
+	_close_dialog()
+	_do(str(pick["do"]))
+
+
+func _close_dialog() -> void:
+	if not dialog_open:
+		return
+	dialog_open = false
+	ui.hide_dialog()
+	if not busy and not phone_open and not pause_open and not metro_open:
+		player.controls_enabled = true
+		_set_mouse(true)
+
+
+func answer_choice(nid: String, idx: int) -> void:
+	var n: Dictionary = camp.notif(nid)
+	if n.is_empty() or bool(n.get("answered", true)) or idx < 0 or idx >= n["choices"].size():
+		return
+	var action := str(n["choices"][idx]["do"])
+	if action.begins_with("malo_refund") and camp.money < int(round(float(camp.malo["paid"]) * (1.5 if int(camp.malo["stage"]) >= 2 else 1.0))):
+		ui.toast("Tu n'as pas assez pour le rembourser.", 3.5)
+		GameSettings.play_sfx("nope")
+		return
+	camp.answer_notif(nid)
+	_do(action)
+	_refresh()
+
+
+func _money_event(before: int) -> void:
+	if camp.money != before:
+		money_changed.emit(camp.money, camp.money - before)
+
+
+func _do(action: String) -> void:
+	var parts := action.split(":")
+	var a: String = parts[0]
+	var arg: String = parts[1] if parts.size() > 1 else ""
+	var arg2: String = parts[2] if parts.size() > 2 else ""
+	var before := camp.money
+	match a:
+		"close":
+			pass
+		"ines_met":
+			camp.friends["ines"]["met"] = true
+			camp.friends["ines"]["trust"] = 1 if arg == "warm" else 0
+			camp.decide("ines_met", day, "Rencontre avec Inès.")
+			ui.toast("Inès : « Si tu as besoin d'un coup de main, passe me voir. Mais viens quand tu dis que tu viens. »", 6.0)
+		"nino_met":
+			camp.friends["nino"]["met"] = true
+			camp.decide("nino_met", day, "Rencontre avec Nino.")
+			ui.toast("Nino : « Dis oui d'abord, on s'organise après ! C'est ma devise. »", 6.0)
+		"ines_rdv_yes":
+			camp.add_promise("ines_rdv", "ines", day, "Passer voir Inès à République avant 18 h")
+			ui.toast("Tu promets à Inès de passer avant 18 h.", 4.0)
+		"ines_rdv_no":
+			camp.decide("ines_rdv_declined", day, "Tu as refusé le rendez-vous d'Inès.")
+		"nino_rdv_yes":
+			camp.add_promise("nino_rdv", "nino", day, "Retrouver Nino à Sainte-Anne ce soir")
+			ui.toast("Tu dis oui à Nino. On verra bien.", 4.0)
+		"nino_rdv_no":
+			camp.decide("nino_rdv_declined", day, "Tu as refusé le plan de Nino.")
+		"ines_cafe":
+			camp.friends["ines"]["cafe"] = true
+			camp.friends["ines"]["trust"] = int(camp.friends["ines"]["trust"]) + 1
+			camp.decide("ines_cafe", day, "Un café sur le quai avec Inès, sans rien attendre.")
+			camp.memories.append("le café sur les quais avec Inès, un jour de pluie fine")
+			ui.toast("Vous parlez des quais, de sa sœur au bout de la France, de ce qu'on laisse derrière soi. Aucun billet n'a changé de main. Tu repars plus léger.", 9.0)
+		"nino_scene":
+			camp.friends["nino"]["scene"] = true
+			camp.decide("nino_scene", day, "Un moment sur la terrasse avec Nino, sans rien vendre.")
+			camp.memories.append("la terrasse de Sainte-Anne avec Nino, à regarder les gens passer")
+			ui.toast("Nino te raconte quatre vies imaginaires pour quatre inconnus, et vous riez jusqu'à ce que le serveur vous demande de baisser. Rien à gagner, rien perdu.", 9.0)
+		"friend_help":
+			_friend_help(arg)
+		"alone_respect":
+			camp.left_alone_choice(arg, true, day)
+			ui.toast("Tu respectes sa demande. Il ne t'écrira plus pour commander.", 5.0)
+		"alone_ignore":
+			camp.left_alone_choice(arg, false, day)
+			ui.toast("Tu continues. Il le notera.", 4.0)
+		"malo_refund", "malo_meet", "malo_promise", "malo_ignore":
+			var r := camp.malo_choice(a, day)
+			ui.toast(str(r["text"]), 6.0)
+		"malo_m":
+			var r2 := camp.malo_meeting(arg, day)
+			ui.toast(str(r2["text"]), 7.0)
+		"plant_go":
+			_plant_go(arg)
+		"plant_one":
+			_plant_second(arg)
+		"nr_hire":
+			if camp.nourrice_hire(arg, day):
+				ui.toast("%s accepte de garder ton stock. %s prélevés chaque semaine." % [Balance.NOURRICES[arg]["keeper"], Campaign.fmt(int(Balance.NOURRICES[arg]["weekly"]))], 6.0)
+			else:
+				ui.toast("Pas assez d'argent pour la mise en place.", 3.5)
+				GameSettings.play_sfx("nope")
+		"nr_dep":
+			camp.reconcile(inventory.count("brume"), day)
+			var n := camp.nourrice_deposit(arg, int(arg2), day)
+			_sync_stock()
+			ui.toast("Tu déposes %d unité(s)." % n if n > 0 else "Rien à déposer (stock vide, capacité pleine ou service suspendu).", 3.5)
+		"nr_wd":
+			var want := mini(int(arg2), inventory.room("brume"))
+			var got := camp.nourrice_withdraw(arg, want, day)
+			_sync_stock()
+			ui.toast("Tu récupères %d unité(s)." % got if got > 0 else "Rien à récupérer (ou ton sac est plein).", 3.5)
+	_money_event(before)
+	_refresh()
+
+
+func _friend_help(who: String) -> void:
+	var k := camp.accepted_key()
+	if k == "" or str(camp.demands[k]["special"]) != "":
+		return
+	camp.reconcile(inventory.count("brume"), day)
+	var qty := int(camp.demands[k]["qty"])
+	if camp.total_qty() < qty:
+		ui.toast("Il te faut %d unités pour que %s puisse livrer." % [qty, "Inès" if who == "ines" else "Nino"], 3.5)
+		GameSettings.play_sfx("nope")
+		return
+	var now := Campaign.abs_time(day, minutes)
+	var f: Dictionary = camp.friends[who]
+	var msg := ""
+	if who == "ines":
+		camp.demands[k]["accepted_at"] = now - 8.0
+		var res := camp.complete(k, now, day)
+		var fee := int(round(float(res["gain"]) * 0.10))
+		camp.money -= fee
+		f["helps"] = int(f["helps"]) + 1
+		f["trust"] = int(f["trust"]) + 1
+		f["last_help"] = day
+		f["locked_until"] = day + 1
+		msg = "Inès livre pour toi, à l'heure, sans histoire : +%s (−%s pour elle)." % [Campaign.fmt(int(res["gain"])), Campaign.fmt(fee)]
+		_deliver_effects(k, res, false)
+	else:
+		var helps := int(f["helps"])
+		if helps == 0:
+			# première mission : Nino dit oui avant de savoir s'il pourra assurer, et c'est la galère
+			var lost := camp.take(mini(2, maxi(0, camp.total_qty() - qty)), -1)
+			var lost_n := 0
+			for p in lost:
+				lost_n += int(p["qty"])
+			camp.demands[k]["accepted_at"] = now - 100.0
+			var res2 := camp.complete(k, now, day)
+			msg = "Nino a pris le mauvais bus, perdu %d unité(s) dans un caniveau et livré avec 100 minutes de retard : +%s. « Je gère ! »" % [lost_n, Campaign.fmt(int(res2["gain"]))]
+			camp.decide("nino_galere", day, "Nino a raté sa première livraison (retard et perte).")
+			_deliver_effects(k, res2, false)
+		else:
+			camp.demands[k]["accepted_at"] = now - 5.0
+			var res3 := camp.complete(k, now, day)
+			camp.money += 15
+			camp.ingredients["phare"] = int(camp.ingredients.get("phare", 0)) + 1
+			msg = "Nino livre pile à l'heure. Il t'a même rapporté un pourboire (+15 €) et un flacon de mousse de phare. « Tu vois ? Je gère ! »"
+			camp.decide("nino_fiable", day, "Nino s'est montré étonnamment fiable.")
+			_deliver_effects(k, res3, false)
+		f["helps"] = int(f["helps"]) + 1
+		f["last_help"] = day
+	_sync_stock()
+	ui.toast(msg, 9.0)
+	GameSettings.play_sfx("sale")
+
+
+func _plant_menu() -> void:
+	var now := Campaign.abs_time(day, minutes)
+	if camp.money < Balance.REPLANT_COST:
+		ui.toast("Il te faut %s pour replanter." % Campaign.fmt(Balance.REPLANT_COST), 4.0)
+		GameSettings.play_sfx("nope")
+		return
+	var ch: Array = [{"label": "Brume nature (−%s)" % Campaign.fmt(Balance.REPLANT_COST), "do": "plant_go:"}]
+	for i in Variants.INGREDIENTS:
+		if int(camp.ingredients.get(i, 0)) > 0:
+			ch.append({"label": "Avec %s (×%d) : %s" % [Variants.INGREDIENTS[i]["name"], camp.ingredients[i], Variants.INGREDIENTS[i]["effect"]], "do": "plant_one:" + i})
+	ch.append({"label": "Pas maintenant.", "do": "close"})
+	open_dialog("Bac de culture", "Replanter coûte %s de terreau. Un ingrédient imaginaire peut changer le lot. Prête dans %d jours." % [Campaign.fmt(Balance.REPLANT_COST), int(Balance.GROW_MINUTES / 1440.0)], ch)
+	var _unused := now
+
+
+func _plant_second(first: String) -> void:
+	var ch: Array = [{"label": "Non, ça ira : %s" % Variants.name_of([first]), "do": "plant_go:" + first}]
+	for i in Variants.INGREDIENTS:
+		if i != first and int(camp.ingredients.get(i, 0)) > 0:
+			ch.append({"label": "Ajouter %s : %s" % [Variants.INGREDIENTS[i]["name"], Variants.name_of([first, i])], "do": "plant_go:%s,%s" % [first, i]})
+	if ch.size() == 1:
+		_plant_go(first)
+		return
+	open_dialog("Bac de culture", "Un second ingrédient ? Les règles de mélange sont… fictives, et capricieuses.", ch)
+
+
+func _plant_go(csv: String) -> void:
+	var ings: Array = []
+	for x in csv.split(","):
+		if x != "":
+			ings.append(x)
+	var now := Campaign.abs_time(day, minutes)
+	if camp.plant(now, ings):
+		ui.toast("Tu replantes %s (−%s). %s" % [Variants.name_of(ings), Campaign.fmt(Balance.REPLANT_COST), Variants.describe(ings)], 7.0)
+		GameSettings.play_sfx("click")
+		_sync_world()
+	else:
+		ui.toast("Impossible de replanter.", 3.0)
+		GameSettings.play_sfx("nope")
+
+
+func _nourrice_menu(site: String) -> void:
+	var cfg: Dictionary = Balance.NOURRICES[site]
+	var n: Dictionary = camp.nourrices[site]
+	if camp.act < 2:
+		ui.toast("%s : « Reviens quand tu auras fait ton chemin dans le quartier. »" % cfg["keeper"], 4.0)
+		return
+	if not n["hired"]:
+		open_dialog("%s · %s" % [cfg["keeper"], cfg["name"]],
+			"%s Mise en place : %s, puis %s par semaine. Capacité : %d unités. Je ne pose pas de questions, mais je regarde si tu paies." % [cfg["note"], Campaign.fmt(int(cfg["setup"])), Campaign.fmt(int(cfg["weekly"])), int(cfg["capacity"])],
+			[{"label": "Engager %s (−%s)" % [cfg["keeper"], Campaign.fmt(int(cfg["setup"]))], "do": "nr_hire:" + site}, {"label": "Pas maintenant.", "do": "close"}])
+		return
+	var txt := "Stock gardé : %d / %d · Confiance : %d %% · Prochain paiement : jour %d%s" % [camp.nourrice_stock(site), int(cfg["capacity"]), int(n["trust"]), int(n["next_pay"]), " · SERVICE SUSPENDU" if n["suspended"] else ""]
+	open_dialog("%s · %s" % [cfg["keeper"], cfg["name"]], txt, [
+		{"label": "Déposer 5 unités", "do": "nr_dep:%s:5" % site}, {"label": "Tout déposer", "do": "nr_dep:%s:99" % site},
+		{"label": "Récupérer 5 unités", "do": "nr_wd:%s:5" % site}, {"label": "Tout récupérer", "do": "nr_wd:%s:99" % site},
+		{"label": "Partir", "do": "close"}])
+
+
+func _malo_meeting_scene() -> void:
+	open_dialog("Malo", "Malo ouvre son carnet. « Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres. »",
+		[{"label": "Je suis désolé. Je te le dis en face.", "do": "malo_m:apology"},
+			{"label": "J'étais débordé, j'ai mal géré.", "do": "malo_m:explain"},
+			{"label": "(Te moquer de son carnet devant les passants)", "do": "malo_m:mock"}], false)
+
+
+# ---------- effets visuels des mélanges ----------
+
+func _build_fx() -> void:
+	var mk := func(color: Color, amount: int, y: float) -> CPUParticles3D:
+		var p := CPUParticles3D.new()
+		p.amount = amount
+		p.lifetime = 1.4
+		p.emitting = false
+		p.local_coords = false
+		p.direction = Vector3.UP
+		p.spread = 50.0
+		p.initial_velocity_min = 0.2
+		p.initial_velocity_max = 0.7
+		p.gravity = Vector3(0, 0.1, 0)
+		var m := SphereMesh.new()
+		m.radius = 0.035
+		m.height = 0.07
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = color
+		m.material = mat
+		p.mesh = m
+		p.position = Vector3(0, y, 0)
+		player.add_child(p)
+		return p
+	_fx_trail = mk.call(Color(1.0, 0.95, 0.6), 60, 0.4)
+	_fx_spark = mk.call(Color(0.6, 0.8, 1.0), 25, 1.0)
+	_fx_light = OmniLight3D.new()
+	_fx_light.light_color = Color(1.0, 0.88, 0.55)
+	_fx_light.light_energy = 0.9
+	_fx_light.omni_range = 6.0
+	_fx_light.position = Vector3(0, 1.5, 0)
+	_fx_light.visible = false
+	player.add_child(_fx_light)
+
+
+func _update_fx() -> void:
+	var now := Campaign.abs_time(day, minutes)
+	_fx_trail.emitting = camp.fx_active("comete", now)
+	_fx_spark.emitting = camp.fx_active("orage", now)
+	_fx_light.visible = camp.fx_active("phare", now)
+
+
+func _sync_stock() -> void:
+	# L'inventaire reflète les lots : on ajoute ou on retire la différence.
+	var diff := camp.total_qty() - inventory.count("brume")
+	if diff > 0:
+		var left := inventory.add("brume", diff)
+		if left > 0:
+			camp.take(left, -1)
+	elif diff < 0:
+		inventory.remove("brume", -diff)
+	if inventory.selected_id() == "":
+		for i in range(Inventory.SIZE):
+			if not inventory.is_empty(i):
+				inventory.select(i)
+				break
+	_emit_inventory()
 
 
 func _use_spot(id: String) -> String:
 	if id.begins_with("metro_"):
 		return "metro" if open_metro(id.trim_prefix("metro_")) else ""
+	if id.begins_with("nourrice_"):
+		_nourrice_menu(id.trim_prefix("nourrice_"))
+		return "nourrice"
 	if id.begins_with("bus_"):
 		var bz := id.trim_prefix("bus_")
 		var info: Dictionary = Transit.BUS_STOPS.get(bz, {})
@@ -850,35 +1303,33 @@ func _use_spot(id: String) -> String:
 		"pot":
 			var now := Campaign.abs_time(day, minutes)
 			if camp.pot_ready(now):
-				var n := camp.harvest(now)
-				var left := inventory.add("brume", n)
-				if left > 0:
-					camp.pot = {"state": "ready", "yield": left, "ready_at": 0.0}
-					ui.toast("Inventaire plein : %d unité(s) restent dans le bac." % left, 4.0)
+				var h := camp.harvest(now)
+				var qty: int = h["qty"]
+				var fit := mini(qty, inventory.room("brume"))
+				if fit > 0:
+					camp.add_lot(h["ings"], int(h["quality"]), fit, day)
+					_sync_stock()
+				if fit < qty:
+					camp.pot = {"state": "ready", "yield": qty - fit, "ready_at": 0.0, "ingredients": h["ings"], "care": int(h["care"]), "care_day": 0}
+					ui.toast("Sac plein : %d unité(s) restent dans le bac." % (qty - fit), 4.0)
 				else:
-					ui.toast("Tu récoltes %d unités de Brume." % n, 4.0)
-				if inventory.selected_id() == "":
-					for i in range(Inventory.SIZE):
-						if not inventory.is_empty(i):
-							inventory.select(i)
-							break
+					ui.toast("Tu récoltes %d unités : %s (qualité %d)." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 5.0)
 				GameSettings.play_sfx("click")
 				_sync_world()
 				_refresh()
 				return "harvest"
 			if camp.pot["state"] == "empty":
-				var before := camp.money
-				if camp.plant(now):
-					money_changed.emit(camp.money, camp.money - before)
-					ui.toast("Tu replantes (−%s). Prête dans %d jours." % [Campaign.fmt(Balance.REPLANT_COST), int(Balance.GROW_MINUTES / 1440.0)], 5.0)
-					GameSettings.play_sfx("click")
-					_sync_world()
-					_refresh()
-					return "plant"
-				ui.toast("Il te faut %s pour replanter." % Campaign.fmt(Balance.REPLANT_COST), 4.0)
-				GameSettings.play_sfx("nope")
-				return "noplant"
-			ui.toast("La plante pousse encore. Reviens plus tard.", 3.5)
+				if camp.money < Balance.REPLANT_COST:
+					_plant_menu()
+					return "noplant"
+				_plant_menu()
+				return "plantmenu"
+			if camp.water(day):
+				ui.toast("Tu arroses : qualité en hausse (%d/%d arrosages)." % [int(camp.pot["care"]), Variants.MAX_CARE], 4.0)
+				GameSettings.play_sfx("click")
+				_refresh()
+				return "water"
+			ui.toast("La plante pousse. Un arrosage par jour (%d/%d)." % [int(camp.pot["care"]), Variants.MAX_CARE], 3.5)
 			return ""
 	return ""
 
@@ -891,20 +1342,46 @@ func try_sell() -> bool:
 		ui.toast("Il est trop énervé pour traiter avec toi.", 3.0)
 		GameSettings.play_sfx("nope")
 		return false
+	camp.reconcile(inventory.count("brume"), day)
 	var qty := int(camp.demands[k]["qty"])
-	if inventory.count("brume") < qty:
+	if camp.total_qty() < qty:
 		ui.toast("Il t'en faut %d unité(s) de Brume (tu en as %d)." % [qty, inventory.count("brume")], 4.0)
 		GameSettings.play_sfx("nope")
 		return false
-	inventory.remove("brume", qty)
-	var gain := camp.complete(k)           # verrou : la demande ne paie qu'une fois
-	camp.add_notif("rep_%s_%d" % [k, day], offers[k]["name"], offers[k]["name"], str(offers[k]["reply"]))
-	ui.toast("Vente conclue : +%s." % Campaign.fmt(gain), 4.0)
-	GameSettings.play_sfx("sale")
-	money_changed.emit(camp.money, gain)
+	var before := camp.money
+	var now := Campaign.abs_time(day, minutes)
+	var res := camp.complete(k, now, day)         # verrou : la demande ne paie qu'une fois
+	if res.is_empty():
+		return false
+	_sync_stock()
+	_deliver_effects(k, res, true)
+	_money_event(before)
 	message_received.emit()
 	_refresh()
 	return true
+
+
+func _deliver_effects(k: String, res: Dictionary, announce: bool) -> void:
+	var o: Dictionary = offers[k]
+	var now := Campaign.abs_time(day, minutes)
+	for i in res["ings"]:
+		var dur := {"comete": 20.0, "mouette": 30.0, "orage": 15.0, "phare": 40.0}
+		camp.add_fx(i, now + float(dur.get(i, 15.0)))
+	var stars := "★".repeat(int(res["stars"])) + "☆".repeat(5 - int(res["stars"]))
+	camp.add_notif("rep_%s_%d_%d" % [k, day, int(minutes)], o["name"], o["name"], "%s  %s" % [stars, res["review"]])
+	var t := "Vente conclue : +%s. %s : « %s »" % [Campaign.fmt(int(res["gain"])), o["name"], res["review"]]
+	match str(res.get("malo", "")):
+		"disappointed":
+			t += "  Malo note quelque chose dans son carnet. Il ne dit rien."
+		"ok":
+			t += "  Malo coche une case."
+		"repaired":
+			t += "  Réparation acceptée. Malo ferme son carnet."
+	if announce:
+		ui.toast(_gull(t), 8.0)
+		GameSettings.play_sfx("sale")
+	if res.get("ask", false):
+		ui.notify_message()
 
 
 # ---------- boucle ----------
@@ -933,14 +1410,22 @@ func _interaction_now() -> Array:
 					if camp.pot["state"] == "empty":
 						return ["interact", "Replanter (−%s)" % Campaign.fmt(Balance.REPLANT_COST)]
 					var left := int(ceil((float(camp.pot["ready_at"]) - now) / 60.0))
+					if int(camp.pot["care_day"]) != day and int(camp.pot["care"]) < Variants.MAX_CARE:
+						return ["interact", "Arroser (encore %d h)" % left]
 					return ["interact", "Plante en croissance (encore %d h)" % left]
+			if str(th["id"]).begins_with("nourrice_"):
+				return ["interact", "Parler à %s" % Balance.NOURRICES[str(th["id"]).trim_prefix("nourrice_")]["keeper"]]
 			if str(th["id"]).begins_with("metro_"):
 				return ["interact", "Prendre le métro"]
 			if str(th["id"]).begins_with("bus_"):
 				return ["interact", "Lire les lignes de bus"]
 			return ["", ""]
 	if th["type"] == "extra":
-		return ["interact", "Saluer la patrouille"]
+		if str(th["id"]).begins_with("police"):
+			return ["interact", "Saluer la patrouille"]
+		return ["interact", "Parler à %s" % ("Inès" if th["id"] == "ines" else "Nino")]
+	if th["id"] == "malo" and bool(camp.malo["meet_pending"]):
+		return ["interact", "Parler à Malo (rendez-vous)"]
 	var k: String = th["id"]
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
 		var qty := int(camp.demands[k]["qty"])
@@ -975,6 +1460,7 @@ func _process(delta: float) -> void:
 					ui.toast(ann, 6.0)
 	_emit_interaction()
 	_update_zone()
+	_update_fx()
 	world.follow(player.global_position)
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)

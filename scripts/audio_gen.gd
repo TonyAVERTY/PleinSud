@@ -63,6 +63,10 @@ static func hurt() -> AudioStreamWAV:
 	return render([[170.0, 0.0, 0.18, 0.8], [105.0, 0.05, 0.28, 0.7]], 0.4)
 
 
+static func gull() -> AudioStreamWAV:
+	return render([[900.0, 0.0, 0.12, 0.6], [1300.0, 0.1, 0.16, 0.6], [800.0, 0.26, 0.2, 0.5]], 0.5)
+
+
 static func nope() -> AudioStreamWAV:
 	return render([[190.0, 0.0, 0.18, 0.5]], 0.2)
 

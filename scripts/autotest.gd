@@ -9,6 +9,7 @@ extends Node
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Transit := preload("res://scripts/transit.gd")
+const Variants := preload("res://scripts/variants.gd")
 
 var failures := 0
 var _game: Node = null
@@ -77,6 +78,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_rent(game)
 		"transit":
 			await _test_transit(game)
+		"acte2":
+			await _test_acte2(game)
 		"zones":
 			await _shots_zones(game)
 		"pause":
@@ -186,7 +189,9 @@ func _test_intro(game: Node) -> void:
 	_check(game.interact() == "noplant", "replanter impossible à découvert (−50 €)")
 	c.money = 60
 	var m0: int = c.money
-	_check(game.interact() == "plant" and c.money == m0 - 20, "replanter coûte 20 € (le solde baisse)")
+	_check(game.interact() == "plantmenu" and game.dialog_open, "replanter : choix de l'ingrédient")
+	game.choose_dialog(0)
+	_check(not game.dialog_open and c.money == m0 - 20, "replanter coûte 20 € (le solde baisse)")
 	_check(c.goal_remaining() == 390, "objectif recalculé depuis le solde réel : 390 € (dépenses comprises)")
 	_check(c.pot_ready(Campaign.abs_time(1, 450.0)) == false and c.pot_ready(Campaign.abs_time(3, 460.0)), "croissance : prête après 2 jours")
 	game.minutes = 12.0 * 60.0
@@ -670,6 +675,338 @@ func _test_transit(game: Node) -> void:
 	_check(game.day == 6 and game.camp.rent_paid_count == 1 and game.camp.money == 68, "minuit passé en métro : loyer prélevé une seule fois")
 
 
+func _test_acte2(game: Node) -> void:
+	await _frames(3)
+	var C := Campaign
+	var V := Variants
+	# ---- lots et mélanges
+	_check(V.quality([], 0) == 60 and V.price_mult([], 60) == 1.0, "Brume nature : qualité 60, prix de base")
+	_check(V.quality(["phare", "mouette"], 0) == 60 + 5 + 5 + 10 and V.name_of(["phare", "mouette"]) == "Brume « Chant du phare »", "mélange fictif Mouette + Phare : « Chant du phare »")
+	_check(V.quality(["comete", "orage"], 0) < V.quality(["comete"], 0) + 8 and "Tonnerre" in V.name_of(["orage", "comete"]), "mélange instable : « Tonnerre d'étoiles »")
+	_check(V.quality([], 3) == 90 and V.quality(["orage"], 3) == 98, "arrosages : +10 chacun, plafonné à 100")
+	var a := C.new()
+	a.add_lot([], 60, 6, 1)
+	var id2 := a.add_lot(["comete"], 75, 4, 1)
+	var parts := a.take(5, id2)
+	_check(parts[0]["ings"] == ["comete"] and int(parts[0]["qty"]) == 4 and int(parts[1]["qty"]) == 1 and a.total_qty() == 5, "un lot garde son identité (lot prioritaire livré d'abord)")
+	a.reconcile(2, 1)
+	_check(a.total_qty() == 2, "les lots suivent l'inventaire")
+	# ---- première livraison à Malo : avis lié à ce qui s'est passé
+	var m := C.new()
+	m.act = 1
+	m.new_day(2)
+	_check(m.demands.has("malo") and m.notifs.any(func(n): return n["id"] == "malo_premier"), "jour 2 : Malo passe sa première commande")
+	m.add_lot([], 60, 10, 2)
+	m.accept("malo", 1000.0)
+	var r: Dictionary = m.complete("malo", 1012.0, 2)
+	_check(int(r["stars"]) == 3 and "Trois étoiles" in r["review"] and "12 minutes sous la flotte" in r["review"] and "rien à dire" in r["review"], "premier avis de Malo : « %s »" % r["review"])
+	_check(not m.customers["malo"]["reviews"].is_empty() and int(m.customers["malo"]["deliveries"]) == 1, "avis enregistré")
+	# ---- satisfaction, confiance, dépendance : trois jauges distinctes
+	var b := C.new()
+	b.add_lot([], 60, 200, 1)
+	var asked := false
+	var day := 1
+	for i in range(14):
+		b.new_day(day)
+		if b.demands.has("arret") and b.demands["arret"]["state"] == "new":
+			b.accept("arret", 100.0 * day)
+			var rr: Dictionary = b.complete("arret", 100.0 * day + 5.0, day)
+			if rr.get("ask", false):
+				asked = true
+				break
+		day += 1
+	var ca: Dictionary = b.customers["arret"]
+	_check(asked and float(ca["dep"]) >= 55.0 and float(ca["sat"]) < 45.0, "il revient souvent (dépendance %d) mais reste insatisfait (satisfaction %d)" % [int(ca["dep"]), int(ca["sat"])])
+	_check(int(ca["reviews"][ca["reviews"].size() - 1]["stars"]) <= 2 and b.notifs.any(func(n): return n["id"] == "alone_arret" and not n["choices"].is_empty()), "avis négatif + demande « laisse-moi tranquille » avec deux réponses")
+	_check(not (float(ca["sat"]) == float(ca["trust"]) and float(ca["trust"]) == float(ca["dep"])), "satisfaction, confiance et dépendance sont distinctes")
+	b.left_alone_choice("arret", true, day)
+	_check(not b.demands.has("arret") and b.customers["arret"]["left"] == "respected", "demande respectée : plus de commande")
+	for i in range(10):
+		day += 1
+		b.new_day(day)
+		pass
+	_check(not b.demands.has("arret") and b.notifs.any(func(n): return n["id"] == "faveur_arret") and int(b.ingredients.get("mouette", 0)) == 1, "il s'en souvient plus tard (faveur)")
+	var b2 := C.new()
+	b2.customers["laverie"]["left"] = "asked"
+	b2.left_alone_choice("laverie", false, 5)
+	_check(b2.customers["laverie"]["left"] == "ignored" and float(b2.customers["laverie"]["trust"]) == 30.0, "demande ignorée : confiance −20")
+	b2.new_day(12)
+	_check(b2.notifs.any(func(n): return n["id"] == "rancune_laverie"), "il garde de la rancune")
+	# ---- affaire Malo
+	var f := C.new()
+	f.act = 2
+	f.add_lot([], 60, 50, 14)
+	f.new_day(14)
+	_check(f.demands.has("malo") and f.demands["malo"]["special"] == "malo_order" and f.notifs.any(func(n): return n["id"] == "malo_commande_14"), "jour 14 : grosse commande de Malo (qualité 70, avant 20 h)")
+	_check(f.notifs.any(func(n): return n["id"] == "ines_rdv_14") and f.notifs.any(func(n): return n["id"] == "nino_rdv_14"), "le même jour : Inès et Nino sollicitent aussi le joueur")
+	f.accept("malo", C.abs_time(14, 600.0))
+	var rf: Dictionary = f.complete("malo", C.abs_time(14, 660.0), 14)
+	_check(rf["malo"] == "disappointed" and int(f.malo["stage"]) == 1 and int(f.malo["conflict"]) == 45, "commande décevante (qualité 60) : plainte de Malo")
+	var pl: Dictionary = f.notif("malo_plainte_14")
+	_check(pl["choices"].size() >= 3 and "qualité 80" in pl["text"] and "jour 17" in pl["text"], "réparation précise demandée, plusieurs occasions de réparer")
+	# chemin A : remboursement
+	var fa := C.new()
+	fa.from_dict(f.to_dict())
+	fa.money = 500
+	_check(fa.malo_choice("malo_refund", 14)["ok"] and fa.money < 500 and bool(fa.malo["resolved"]), "remboursement : conflit réglé")
+	# chemin B : rencontre, excuses
+	var fb := C.new()
+	fb.from_dict(f.to_dict())
+	fb.malo_choice("malo_meet", 14)
+	_check(fb.malo["meet_pending"], "rendez-vous au parvis proposé")
+	fb.malo_meeting("apology", 15)
+	_check(bool(fb.malo["resolved"]) and fb.has_decision("malo_meet_apology"), "excuses en face : conflit réglé")
+	# chemin C : moquerie devant les passants
+	var fc := C.new()
+	fc.from_dict(f.to_dict())
+	fc.malo_choice("malo_meet", 14)
+	fc.malo_meeting("mock", 15)
+	_check(fc.malo_grave() and fc.has_decision("malo_mock"), "moquerie : conflit GRAVE")
+	# chemin D : promesse tenue
+	var fd := C.new()
+	fd.from_dict(f.to_dict())
+	fd.malo_choice("malo_promise", 14)
+	fd.new_day(15)
+	_check(fd.demands.has("malo") and fd.demands["malo"]["special"] == "malo_repair" and int(fd.demands["malo"]["min_quality"]) == 80, "demande de réparation proposée à Malo")
+	fd.add_lot([], 85, 10, 15)
+	fd.accept("malo", C.abs_time(15, 500.0))
+	var rd: Dictionary = fd.complete("malo", C.abs_time(15, 502.0), 15, fd.lots[fd.lots.size() - 1]["id"])
+	_check(rd["malo"] == "repaired" and bool(fd.malo["resolved"]) and fd.promises.any(func(p): return p["id"] == "malo_repair" and p["status"] == "kept"), "promesse tenue : conflit réglé")
+	# chemin E : promesse oubliée, l'affaire revient
+	var fe := C.new()
+	fe.from_dict(f.to_dict())
+	fe.malo_choice("malo_promise", 14)
+	for dd in range(15, 19):
+		fe.new_day(dd)
+	_check(int(fe.malo["stage"]) == 2 and fe.has_decision("malo_promise_broken") and fe.notifs.any(func(n): return n["id"] == "malo_ultimatum_18"), "promesse oubliée : ultimatum le jour 18")
+	_check(fe.malo_grave(), "le conflit est devenu grave (%d)" % int(fe.malo["conflict"]))
+	for dd in range(19, 23):
+		fe.new_day(dd)
+	_check(int(fe.malo["stage"]) == 3 and fe.notifs.any(func(n): return n["from"] == "Malo" and "où tu habites" in n["text"]), "l'affaire revient une troisième fois : menace")
+	_check(not fe.malo_story().is_empty() and "Jour 14" in fe.malo_story(), "l'histoire de la rancœur peut être racontée")
+	# ---- nourrices
+	var n := C.new()
+	n.rent_due_day = 999
+	n.money = 500
+	n.add_lot([], 60, 40, 1)
+	_check(not n.nourrice_hire("republique", 3), "pas de nourrice avant l'acte 2")
+	n.act = 2
+	_check(n.nourrice_hire("republique", 3) and n.money == 400, "nourrice de République engagée (−100 €)")
+	_check(n.nourrice_deposit("republique", 40, 3) == 30 and n.nourrice_stock("republique") == 30 and n.total_qty() == 10, "capacité 30 respectée")
+	n.new_day(9)
+	_check(n.money == 400, "pas de paiement avant la semaine")
+	n.new_day(10)
+	n.new_day(10)
+	_check(n.money == 340 and int(n.nourrices["republique"]["next_pay"]) == 17, "coût hebdomadaire de 60 € prélevé une seule fois")
+	n.money = 10
+	n.new_day(17)
+	_check(n.nourrices["republique"]["suspended"] and int(n.nourrices["republique"]["trust"]) < 40 and n.nourrice_deposit("republique", 1, 17) == 0, "non payée : service suspendu, confiance en baisse")
+	_check(n.nourrice_withdraw("republique", 5, 17) == 5 and n.total_qty() == 15, "on peut toujours récupérer son stock")
+	_check(B_NOURRICES_DIFF(), "les deux sites ont des avantages différents")
+	# ---- culture
+	var p := C.new()
+	p.money = 200
+	p.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	_check(p.buy_ingredient("comete") and p.buy_ingredient("phare") and p.money == 200 - 15 - 14, "achat d'ingrédients")
+	_check(p.plant(0.0, ["comete", "phare"]) and int(p.ingredients["comete"]) == 0, "plantation avec deux ingrédients")
+	_check(p.water(1) and not p.water(1) and p.water(2), "un arrosage par jour")
+	var h: Dictionary = p.harvest(C.abs_time(4, 0.0))
+	_check(h["ings"] == ["comete", "phare"] and int(h["quality"]) == V.quality(["comete", "phare"], 2), "la récolte garde l'identité du lot")
+	# ---- sauvegarde complète
+	var s1 := C.new()
+	s1.act = 2
+	s1.add_lot(["orage"], 77, 3, 5)
+	s1.malo["conflict"] = 50
+	s1.decide("x", 3, "test")
+	s1.add_promise("yanis_rappel", "yanis", 9, "t")
+	s1.nourrices["sainte_anne"]["hired"] = true
+	var s2 := C.new()
+	s2.from_dict(s1.to_dict())
+	_check(s2.act == 2 and s2.lots.size() == 1 and s2.lots[0]["ings"] == ["orage"] and int(s2.malo["conflict"]) == 50 and s2.has_decision("x") and s2.promise_open("yanis_rappel") and s2.nourrices["sainte_anne"]["hired"], "sauvegarde : lots, conflit, décisions, promesses, nourrices")
+	var s3 := C.new()
+	s3.from_dict({"money": 12})
+	_check(s3.money == 12 and s3.act == 1 and s3.customers.has("malo") and s3.lots.is_empty(), "ancienne sauvegarde : valeurs par défaut")
+	# promesse envers Yanis oubliée
+	var y := C.new()
+	y.add_promise("yanis_rappel", "yanis", 5, "Rappeler Yanis")
+	var f0: int = y.yanis_friendship
+	y.new_day(6)
+	_check(y.yanis_friendship == f0 - 2 and y.has_decision("yanis_promise_broken"), "promesse envers Yanis oubliée : conséquence enregistrée")
+	await _test_acte2_game(game)
+
+
+func B_NOURRICES_DIFF() -> bool:
+	var a: Dictionary = Campaign.B.NOURRICES["republique"]
+	var b: Dictionary = Campaign.B.NOURRICES["sainte_anne"]
+	return int(a["capacity"]) > int(b["capacity"]) and int(a["weekly"]) > int(b["weekly"]) and int(a["trust"]) != int(b["trust"])
+
+
+func _test_acte2_game(game: Node) -> void:
+	var c = game.camp
+	var V := Variants
+	game.camp.shutters_open = true
+	for n in c.notifs:
+		n["read"] = true
+	# récolte : lot avec identité, inventaire synchronisé
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	_check(game.interact() == "harvest" and game.inventory.count("brume") == 10 and c.lots.size() == 1 and int(c.lots[0]["quality"]) == 60, "récolte : un lot de 10 (qualité 60) dans l'inventaire")
+	# plantation avec deux ingrédients
+	c.money = 200
+	c.ingredients = {"comete": 1, "mouette": 1}
+	await _frames(2)
+	_check(game.interact() == "plantmenu" and game.dialog_open and not game._can_act(), "plantation : dialogue des ingrédients, jeu gelé")
+	game.choose_dialog(1)
+	_check(game.dialog_open and "second" in game.ui.dialog_text.to_lower(), "second ingrédient proposé")
+	game.choose_dialog(1)
+	_check(not game.dialog_open and c.pot["ingredients"].size() == 2 and c.money == 180, "mélange planté : %s" % V.name_of(c.pot["ingredients"]))
+	await _frames(2)
+	_check(game.interaction_text.begins_with("Arroser") and game.interact() == "water" and int(c.pot["care"]) == 1, "arrosage")
+	# livraison d'un lot Comète + Mouette : effets
+	c.add_lot(["comete", "mouette"], 70, 4, 1)
+	game.camp.reconcile(game.inventory.count("brume"), 1)
+	game._sync_stock()
+	c.selected_lot = c.lots[c.lots.size() - 1]["id"]
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	_aim(game, "laverie")
+	await _frames(2)
+	var m0: int = c.money
+	_check(game.try_sell(), "livraison avec le lot prioritaire")
+	var res_gain: int = c.money - m0
+	_check(res_gain > 60, "le lot « %s » rapporte plus que la nature (+%d €)" % [V.name_of(["comete", "mouette"]), res_gain])
+	var now: float = Campaign.abs_time(game.day, game.minutes)
+	_check(c.fx_active("comete", now) and c.fx_active("mouette", now), "effets audiovisuels activés (étoiles, mouette)")
+	game._update_fx()
+	_check(game._fx_trail.emitting, "traînée d'étoiles derrière le joueur")
+	_check("mouette invisible" in game._gull("Test") or "mouette invisible" in game._gull("Test"), "une mouette invisible répond")
+	_check(c.customers["laverie"]["reviews"].size() == 1 and "mouette" in c.customers["laverie"]["reviews"][0]["text"].to_lower(), "avis lié à ce qui s'est passé : « %s »" % c.customers["laverie"]["reviews"][0]["text"])
+	# téléphone : onglets Clients et Stock, notifications à choix
+	game.toggle_phone()
+	game.ui.show_tab("clients")
+	_check(game.ui.phone_body.get_child_count() >= 5, "onglet Clients (jauges, avis)")
+	game.ui.show_tab("stock")
+	_check(game.ui.phone_body.get_child_count() >= 5, "onglet Stock (lots, ingrédients)")
+	c.add_notif("t_choix", "Test", "Test", "Choisis", [{"label": "A", "do": "close"}, {"label": "B", "do": "close"}])
+	game._refresh()
+	game.ui.show_tab("messages")
+	game.ui.notif_opened.emit("t_choix")
+	game.ui.show_tab("messages")
+	game.answer_choice("t_choix", 1)
+	_check(bool(c.notif("t_choix")["answered"]), "réponse à un message à choix")
+	game.toggle_phone()
+	# amis
+	c.act = 2
+	game.minutes = 12.0 * 60.0
+	var inx: Node3D = game.world.rennes.extras["ines"]
+	_check(inx != null and game.world.rennes.extras.has("nino"), "Inès et Nino sont dans leurs quartiers")
+	game.player.global_position = inx.global_position + Vector3(0, 0.05, 1.4)
+	game._update_zone()
+	_look_at_point(game, inx.global_position + Vector3(0, 1.2, 0), 1.4)
+	await _frames(3)
+	_check(game.interaction_text == "Parler à Inès" and game.interact() == "ines" and game.dialog_open, "première rencontre avec Inès")
+	game.choose_dialog(0)
+	_check(c.friends["ines"]["met"], "Inès rencontrée")
+	# promesse envers Inès, tenue
+	c.add_promise("ines_rdv", "ines", game.day, "RDV")
+	game.interact()
+	_check(not c.promise_open("ines_rdv") and c.has_decision("ines_promise_kept"), "promesse tenue envers Inès")
+	game.choose_dialog(game._dialog["choices"].size() - 1)
+	# aide d'Inès
+	c.demands["laverie"] = {"qty": 2, "unit": 30, "state": "new", "accepted_at": 0.0, "special": "", "deadline": 0.0, "min_quality": 0}
+	c.demands["laverie"]["state"] = "accepted"
+	c.add_lot([], 60, 6, game.day)
+	game.camp.reconcile(game.inventory.count("brume"), game.day)
+	game._sync_stock()
+	var mm: int = c.money
+	game.interact()
+	_check(game.dialog_open, "menu d'Inès")
+	var found := false
+	for i in range(game._dialog["choices"].size()):
+		if str(game._dialog["choices"][i]["do"]) == "friend_help:ines":
+			game.choose_dialog(i)
+			found = true
+			break
+	_check(found and c.money > mm and c.demands["laverie"]["state"] == "done", "Inès livre à ta place (+%d €, elle garde 10 %%)" % (c.money - mm))
+	# scène sans gain
+	game.interact()
+	var cafe_money: int = c.money
+	for i in range(game._dialog["choices"].size()):
+		if str(game._dialog["choices"][i]["do"]) == "ines_cafe":
+			game.choose_dialog(i)
+			break
+	_check(c.friends["ines"]["cafe"] and c.money == cafe_money, "scène d'amitié avec Inès : aucun gain d'argent")
+	# Nino : première mission galère, seconde fiable
+	game.player.global_position = Vector3(600.0 - 8.0, 0.05, 11.0)
+	game._update_zone()
+	var nn: Node3D = game.world.rennes.extras["nino"]
+	_look_at_point(game, nn.global_position + Vector3(0, 1.2, 0), 1.4)
+	await _frames(3)
+	game.interact()
+	game.choose_dialog(0)
+	_check(c.friends["nino"]["met"], "Nino rencontré")
+	var stock_before := 0
+	for mission in range(2):
+		c.demands["arret"] = {"qty": 2, "unit": 35, "state": "accepted", "accepted_at": 0.0, "special": "", "deadline": 0.0, "min_quality": 0}
+		c.add_lot([], 60, 6, game.day)
+		game.camp.reconcile(game.inventory.count("brume") if mission == 0 else game.inventory.count("brume"), game.day)
+		game._sync_stock()
+		stock_before = c.total_qty()
+		game.day += 0
+		c.friends["nino"]["last_help"] = 0
+		var m_before: int = c.money
+		game.interact()
+		for i in range(game._dialog["choices"].size()):
+			if str(game._dialog["choices"][i]["do"]) == "friend_help:nino":
+				game.choose_dialog(i)
+				break
+		if mission == 0:
+			_check(c.has_decision("nino_galere") and stock_before - c.total_qty() > 2, "mission 1 de Nino : galère (retard, unités perdues)")
+		else:
+			_check(c.has_decision("nino_fiable") and c.money - m_before >= 15, "mission 2 de Nino : étonnamment fiable (+pourboire)")
+	# scène sans gain avec Nino
+	game.interact()
+	var nm: int = c.money
+	for i in range(game._dialog["choices"].size()):
+		if str(game._dialog["choices"][i]["do"]) == "nino_scene":
+			game.choose_dialog(i)
+			break
+	_check(c.friends["nino"]["scene"] and c.money == nm, "scène d'amitié avec Nino : aucun gain d'argent")
+	# nourrice au Fumoir
+	c.money = 300
+	_stand_at_spot(game, "nourrice_sainte_anne")
+	await _frames(3)
+	_check(game.interaction_text.begins_with("Parler à Gaspard"), "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "nourrice" and game.dialog_open, "dialogue de la nourrice")
+	game.choose_dialog(0)
+	_check(c.nourrices["sainte_anne"]["hired"] and c.money == 250, "Gaspard engagé (−50 €)")
+	c.add_lot([], 60, 10, game.day)
+	game._sync_stock()
+	game.interact()
+	game.choose_dialog(0)
+	_check(c.nourrice_stock("sainte_anne") == 5 and game.inventory.count("brume") == c.total_qty(), "5 unités déposées, inventaire synchronisé (garde %d, lots %d, inventaire %d)" % [c.nourrice_stock("sainte_anne"), c.total_qty(), game.inventory.count("brume")])
+	game.interact()
+	game.choose_dialog(2)
+	_check(c.nourrice_stock("sainte_anne") == 0, "5 unités récupérées")
+	# rencontre avec Malo au parvis
+	c.malo["meet_pending"] = true
+	c.malo["stage"] = 1
+	c.malo["conflict"] = 45
+	game.player.global_position = Vector3(18.0, 0.05, 6.0)
+	game._update_zone()
+	_aim(game, "malo")
+	await _frames(3)
+	_check(game.interaction_text.begins_with("Parler à Malo"), "HUD : « %s »" % game.interaction_text)
+	_check(game.interact() == "malo_meet" and game.dialog_open and game._dialog["choices"].size() == 3, "scène de rencontre avec Malo : trois attitudes")
+	game.choose_dialog(0)
+	_check(c.has_decision("malo_meet_apology") and not c.malo["meet_pending"], "excuses enregistrées")
+	# sauvegarde : lots et décisions reviennent
+	var snap: Dictionary = c.to_dict()
+	game._apply_save({"camp": snap, "day": game.day, "minutes": 700.0})
+	_check(game.camp.lots.size() == snap["lots"].size() and game.camp.has_decision("malo_meet_apology") and game.camp.nourrices["sainte_anne"]["hired"], "rechargement : lots, décisions et nourrice conservés")
+
+
 func _test_jump(game: Node) -> void:
 	await _frames(10)
 	_check(InputMap.has_action("jump") and GameSettings.key_text("jump") == "Espace", "action « Sauter » = Espace par défaut")
@@ -959,6 +1296,23 @@ func _shots_zones(game: Node) -> void:
 	game.player.global_position = Vector3(15.6, 0.05, 3.2)
 	game.open_metro("gares")
 	await _shot("zone_metro")
+	game.close_metro()
+	game.camp.act = 2
+	game.camp.add_lot(["phare"], 72, 4, 1)
+	game.camp.customers["arret"]["sat"] = 30.0
+	game.camp.customers["arret"]["dep"] = 70.0
+	game.toggle_phone()
+	game.ui.show_tab("clients")
+	await _shot("tel_clients")
+	game.ui.show_tab("stock")
+	await _shot("tel_stock")
+	game.toggle_phone()
+	game.player.global_position = Vector3(18.0, 0.05, 6.0)
+	game.player.rotation.y = -PI / 2.0
+	game.player.set_pitch(0.0)
+	await _shot("malo_parvis")
+	game.open_dialog("Malo", "Malo ouvre son carnet. « Alors. Commande de la dernière fois, je t'écoute. »", [{"label": "Je suis désolé.", "do": "close"}, {"label": "(Te moquer)", "do": "close"}])
+	await _shot("dialogue")
 
 
 func _shots_menu(menu: Node) -> void:

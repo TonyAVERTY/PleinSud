@@ -63,3 +63,16 @@
 - Sauvegarde : le quartier est déduit de la position (position invalide → retour au studio).
 - Tests : mode `transit` (tracés, deux sens, ticket, temps, quartiers, sauvegarde, patrouille, minuit en métro) ; mode `zones` pour les captures. Tous les anciens modes passent.
 - Non vérifié : performances sur la GTX 1050, ressenti de marche, sons d'ambiance (non ajoutés).
+
+## 2026-11-26 — Campagne « Plein Sud », jalon 3 : actes 1 et 2 (v0.8)
+- Culture arcade : bac du studio avec arrosage (1 par jour, +10 de qualité, 3 max), replantation avec 0 à 2 ingrédients imaginaires (Poussière de comète, Écho de mouette, Sucre d'orage, Mousse de phare), règles de mélange fictives (« Chant du phare », « Tonnerre d'étoiles »…). Données dans `scripts/variants.gd`.
+- Lots : chaque lot garde son identité (variante, qualité, jour) jusqu'au client ; lot prioritaire choisi dans l'onglet Stock ; l'inventaire fait foi pour la quantité.
+- Effets audiovisuels après livraison : traînée d'étoiles, lueur de phare, étincelles, mouette invisible qui répond (avec son).
+- Habitués (Loïc, l'inconnu, Malo) : satisfaction, confiance et dépendance distinctes (onglet Clients), avis écrits d'après ce qui s'est passé (qualité, attente, goûts, effets, promesse). Demande « laisse-moi tranquille » quand la dépendance est haute et la satisfaction basse : respecter (faveur plus tard) ou ignorer (rancune).
+- Malo (parvis de la gare, écharpe verte et carnet) : première commande le jour 2, premier avis du type « Trois étoiles… attendu N minutes sous la flotte ». Jour 14 (acte 2) : grosse commande (qualité 70, avant 20 h) le même jour qu'Inès et Nino sollicitent le joueur. Si la commande déçoit : plainte avec réparation précise (4 unités de qualité 80 avant 3 jours) et quatre réponses (rembourser, passer le voir, promettre, laisser tomber). Rencontre au parvis : excuses, explication, ou moquerie devant les passants. L'affaire revient : ultimatum, puis menace (jalon 4). Toutes les décisions sont enregistrées (`decisions`) pour les fins du jalon 5.
+- Amis : Inès (République, fiable, veut qu'on tienne parole, livre à ta place pour 10 %), Nino (Sainte-Anne, dit oui avant de savoir : 1re mission en galère, 2e étonnamment fiable), une scène sans gain par ami, promesses suivies (Inès, Nino, Yanis), souvenirs de Yanis au téléphone.
+- Acte 2 « Tout le monde se connaît » (jour 6 après le premier loyer) : nourrices au Café des Quais (République : 30 unités, 60 €/semaine, mise en place 100 €) et au Fumoir (Sainte-Anne : 15 unités, 35 €/semaine, mise en place 50 €), avec confiance, paiement hebdomadaire, suspension si impayé, vols si confiance faible.
+- Interface : dialogues à choix, téléphone à 5 onglets (Demandes, Messages avec réponses, Clients, Stock, Banque).
+- Tests : mode `acte2` (règles pures + scénario en jeu) ; tous les anciens modes passent.
+- À faire : jalons 4 (acte 3 : voiture, téléphone chiffré, police par paliers, retour de Malo), 5 (acte 4 et fins), 6 (économie, outils dev). Équilibrage non simulé (prix, quantités) : jalon 6.
+- Non vérifié : ressenti des dialogues, effets visuels en mouvement, performance GTX 1050.

@@ -7,12 +7,17 @@ const Inventory := preload("res://scripts/inventory.gd")
 const HeartsScript := preload("res://scripts/hearts.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Transit := preload("res://scripts/transit.gd")
+const Variants := preload("res://scripts/variants.gd")
 
 signal offer_accepted(id: String)
 signal notif_opened(id: String)
 signal call_requested
 signal metro_chosen(index: int)
 signal metro_closed
+signal notif_choice(nid: String, idx: int)
+signal lot_selected(id: int)
+signal ingredient_bought(id: String)
+signal dialog_choice(idx: int)
 signal replay_requested
 signal menu_requested
 
@@ -62,6 +67,11 @@ var _zone_name := "Gares"
 var metro_panel: PanelContainer
 var metro_box: VBoxContainer
 var metro_buttons: Array = []
+var dialog_panel: PanelContainer
+var dialog_box: VBoxContainer
+var dialog_buttons: Array = []
+var dialog_text := ""
+var dialog_speaker := ""
 var _tab := "demandes"
 var _opened := {}              # notifications dépliées dans le téléphone
 
@@ -87,6 +97,7 @@ func setup(offers_data: Dictionary) -> void:
 	_build_phone()
 	_build_bilan()
 	_build_metro()
+	_build_dialog()
 	_flash = ColorRect.new()
 	_flash.color = Color(0.8, 0.05, 0.08, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -511,7 +522,12 @@ func _build_phone() -> void:
 	var mc := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		mc.add_theme_constant_override("margin_" + side, 18)
-	mc.add_child(phone_body)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	phone_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(phone_body)
+	mc.add_child(scroll)
 	phone.add_child(mc)
 
 
@@ -554,6 +570,54 @@ func _build_metro() -> void:
 	metro_box.add_theme_constant_override("separation", 8)
 	metro_box.custom_minimum_size = Vector2(460, 0)
 	mc.add_child(metro_box)
+
+
+func _build_dialog() -> void:
+	dialog_panel = Style.panel(Color(0.075, 0.08, 0.095, 0.97), Color(0.34, 0.35, 0.39), 20, Vector2(0, 0))
+	dialog_panel.theme = Style.theme()
+	add_child(dialog_panel)
+	dialog_panel.visible = false
+	dialog_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	dialog_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	dialog_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, 22)
+	dialog_panel.add_child(mc)
+	dialog_box = VBoxContainer.new()
+	dialog_box.add_theme_constant_override("separation", 10)
+	dialog_box.custom_minimum_size = Vector2(520, 0)
+	mc.add_child(dialog_box)
+
+
+func show_dialog(speaker: String, text: String, labels: Array) -> void:
+	for c in dialog_box.get_children():
+		dialog_box.remove_child(c)
+		c.queue_free()
+	dialog_buttons.clear()
+	dialog_text = text
+	dialog_speaker = speaker
+	dialog_box.add_child(Style.label(speaker, 24, Style.ACCENT))
+	dialog_box.add_child(Style.wrap_label(text, 17, Style.TEXT, 520))
+	for i in range(labels.size()):
+		var b := Button.new()
+		b.text = str(labels[i])
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var idx := i
+		b.pressed.connect(func(): dialog_choice.emit(idx))
+		dialog_box.add_child(b)
+		dialog_buttons.append(b)
+	dialog_panel.visible = true
+	_phone_open = true
+	_apply_visibility()
+
+
+func hide_dialog() -> void:
+	dialog_panel.visible = false
+	_phone_open = false
+	_apply_visibility()
 
 
 func show_metro(station: String, options: Array) -> void:
@@ -624,10 +688,7 @@ func _tab_button(label: String, id: String, badge := 0) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.toggle_mode = true
 	b.button_pressed = _tab == id
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.clip_text = true
-	b.custom_minimum_size = Vector2(0, 0)
-	b.add_theme_font_size_override("font_size", 14)
+	b.add_theme_font_size_override("font_size", 13)
 	b.pressed.connect(func(): show_tab(id))
 	return b
 
@@ -642,10 +703,13 @@ func _build_phone_content(st: Dictionary) -> void:
 	top.add_child(_phone_clock)
 	top.add_child(Style.label("Rennes 4G", 14, Style.DIM))
 	phone_body.add_child(top)
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
+	var tabs := HFlowContainer.new()
+	tabs.add_theme_constant_override("h_separation", 6)
+	tabs.add_theme_constant_override("v_separation", 6)
 	tabs.add_child(_tab_button("Demandes", "demandes"))
-	tabs.add_child(_tab_button("Messages", "messages", int(st["unread"])))
+	tabs.add_child(_tab_button("Messages", "messages", int(st["unread"]) + int(st.get("pending", 0))))
+	tabs.add_child(_tab_button("Clients", "clients"))
+	tabs.add_child(_tab_button("Stock", "stock"))
 	tabs.add_child(_tab_button("Banque", "bank"))
 	phone_body.add_child(tabs)
 	shown_message = ""
@@ -654,13 +718,128 @@ func _build_phone_content(st: Dictionary) -> void:
 			_messages_view(st)
 		"bank":
 			_bank_view(st)
+		"clients":
+			_clients_view(st)
+		"stock":
+			_stock_view(st)
 		_:
 			_offers_view(st)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	phone_body.add_child(spacer)
 	phone_body.add_child(Style.label("Solde : %s   ·   Brume : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], 15, Style.DIM))
 	phone_body.add_child(Style.label("[%s] pour fermer" % GameSettings.key_text("toggle_phone"), 13, Style.FAINT))
+
+
+func _gauge(label: String, value: float, color: Color) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	var l := Style.label(label, 12, Style.DIM)
+	l.custom_minimum_size = Vector2(88, 0)
+	h.add_child(l)
+	var bar := ProgressBar.new()
+	bar.min_value = 0
+	bar.max_value = 100
+	bar.value = value
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(120, 10)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("fill", sb)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.16, 0.17, 0.2)
+	bg.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("background", bg)
+	h.add_child(bar)
+	h.add_child(Style.label("%d" % int(value), 12, Style.TEXT))
+	return h
+
+
+func _clients_view(st: Dictionary) -> void:
+	phone_body.add_child(Style.label("Clients", 24, Style.TEXT))
+	for id in st["customers"]:
+		var c: Dictionary = st["customers"][id]
+		var cfg: Dictionary = Campaign.B.CUSTOMERS[id]
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER, 12, Vector2(10, 8))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 3)
+		v.add_child(Style.label(cfg["name"], 17, Style.TEXT))
+		v.add_child(_gauge("Satisfaction", float(c["sat"]), Color(0.35, 0.75, 0.45)))
+		v.add_child(_gauge("Confiance", float(c["trust"]), Color(0.35, 0.6, 0.9)))
+		v.add_child(_gauge("Dépendance", float(c["dep"]), Color(0.9, 0.55, 0.25)))
+		var likes: Array = []
+		for i in cfg["likes"]:
+			likes.append(Variants.INGREDIENTS[i]["short"])
+		var dis: Array = []
+		for i in cfg["dislikes"]:
+			dis.append(Variants.INGREDIENTS[i]["short"])
+		var pref := "Aime : %s" % (", ".join(likes) if not likes.is_empty() else "—")
+		pref += "  ·  Évite : %s" % (", ".join(dis) if not dis.is_empty() else "—")
+		pref += "  ·  Qualité ≥ %d" % int(cfg["quality_min"])
+		v.add_child(Style.wrap_label(pref, 12, Style.DIM, 290))
+		if not c["reviews"].is_empty():
+			var r: Dictionary = c["reviews"][c["reviews"].size() - 1]
+			v.add_child(Style.wrap_label("%s  %s" % ["★".repeat(int(r["stars"])) + "☆".repeat(5 - int(r["stars"])), r["text"]], 13, Style.TEXT, 290))
+		match str(c["left"]):
+			"respected":
+				v.add_child(Style.label("A demandé qu'on le laisse tranquille : respecté.", 12, Style.ACCENT))
+			"asked":
+				v.add_child(Style.label("Demande qu'on le laisse tranquille.", 12, Style.ACCENT))
+			"ignored":
+				v.add_child(Style.label("Demande ignorée : il s'en souvient.", 12, Style.FAINT))
+		if id == "malo":
+			var m: Dictionary = st["malo"]
+			var state := "Aucun conflit"
+			if int(m["conflict"]) > 0:
+				state = "Conflit réglé" if m["resolved"] else ("Conflit GRAVE" if int(m["conflict"]) >= Campaign.B.MALO_CONFLICT_GRAVE else "Conflit ouvert")
+			v.add_child(Style.label(state, 13, Style.ACCENT))
+		card.add_child(v)
+		phone_body.add_child(card)
+
+
+func _stock_view(st: Dictionary) -> void:
+	phone_body.add_child(Style.label("Stock", 24, Style.TEXT))
+	if st["lots"].is_empty():
+		phone_body.add_child(Style.label("Aucun lot en poche.", 14, Style.DIM))
+	for l in st["lots"]:
+		var card := Style.panel(Style.BG_RAISED, Style.ACCENT if int(st["selected_lot"]) == int(l["id"]) else Style.BORDER, 12, Vector2(10, 8))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 3)
+		v.add_child(Style.label("%s ×%d" % [Variants.name_of(l["ings"]), int(l["qty"])], 16, Style.TEXT))
+		v.add_child(Style.wrap_label("Qualité %d/100 · récolté jour %d. %s" % [int(l["quality"]), int(l["day"]), Variants.describe(l["ings"])], 12, Style.DIM, 290))
+		var b := Button.new()
+		b.text = "Livrer en priorité" if int(st["selected_lot"]) != int(l["id"]) else "Lot prioritaire ✓"
+		b.focus_mode = Control.FOCUS_NONE
+		var lid: int = int(l["id"])
+		b.pressed.connect(func(): lot_selected.emit(lid))
+		v.add_child(b)
+		card.add_child(v)
+		phone_body.add_child(card)
+	phone_body.add_child(Style.label("Ingrédients imaginaires", 16, Style.TEXT))
+	for i in Variants.INGREDIENTS:
+		var ing: Dictionary = Variants.INGREDIENTS[i]
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		row.add_child(Style.label("%s (×%d)" % [ing["name"], int(st["ingredients"].get(i, 0))], 14, Style.TEXT))
+		row.add_child(Style.wrap_label(ing["effect"], 12, Style.DIM, 290))
+		var bb := Button.new()
+		bb.text = "Commander (−%s)" % Campaign.fmt(int(ing["cost"]))
+		bb.focus_mode = Control.FOCUS_NONE
+		var iid: String = i
+		bb.pressed.connect(func(): ingredient_bought.emit(iid))
+		row.add_child(bb)
+		phone_body.add_child(row)
+	var any := false
+	for site in st["nourrices"]:
+		var n: Dictionary = st["nourrices"][site]
+		if n["hired"]:
+			any = true
+			var cfg: Dictionary = Campaign.B.NOURRICES[site]
+			var lots_n := 0
+			for l in n["stock"]:
+				lots_n += int(l["qty"])
+			phone_body.add_child(Style.wrap_label("%s (%s) : %d/%d unités · confiance %d %%%s" % [cfg["name"], cfg["keeper"], lots_n, int(cfg["capacity"]), int(n["trust"]), " · suspendu" if n["suspended"] else ""], 13, Style.ACCENT, 300))
+	if not any and int(st["act"]) >= 2:
+		phone_body.add_child(Style.wrap_label("Nourrices possibles : Café des Quais (République) et Le Fumoir (Sainte-Anne).", 12, Style.DIM, 300))
 
 
 func _offers_view(st: Dictionary) -> void:
@@ -709,18 +888,28 @@ func _messages_view(st: Dictionary) -> void:
 	var notifs: Array = st["notifs"]
 	var shown := 0
 	for i in range(notifs.size() - 1, -1, -1):
-		if shown >= 5:
+		if shown >= 8:
 			break
 		shown += 1
 		var n: Dictionary = notifs[i]
 		var is_open: bool = bool(n["read"]) or _opened.has(n["id"])
-		var card := Style.panel(Style.BG_RAISED, Style.BORDER if n["read"] else Style.ACCENT, 12, Vector2(10, 8))
+		var waiting: bool = not n.get("choices", []).is_empty() and not n.get("answered", true)
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER if (n["read"] and not waiting) else Style.ACCENT, 12, Vector2(10, 8))
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 3)
 		v.add_child(Style.label(("● " if not n["read"] else "") + str(n["from"]), 16, Style.ACCENT if not n["read"] else Style.TEXT))
 		if is_open:
 			v.add_child(Style.wrap_label(str(n["text"]), 14, Style.TEXT, 290))
 			shown_message = str(n["text"])
+			if waiting:
+				var nid0: String = n["id"]
+				for ci in range(n["choices"].size()):
+					var cb := Button.new()
+					cb.text = str(n["choices"][ci]["label"])
+					cb.focus_mode = Control.FOCUS_NONE
+					var idx := ci
+					cb.pressed.connect(func(): notif_choice.emit(nid0, idx))
+					v.add_child(cb)
 		else:
 			v.add_child(Style.label("Nouveau message", 13, Style.DIM))
 			var b := Button.new()

@@ -1,33 +1,58 @@
 extends RefCounted
-# État et règles de la campagne « Plein Sud » (argent, loyer, culture, demandes, notifications).
-# Aucune dépendance à la scène : testable seul.
+# État et règles de la campagne « Plein Sud » : argent, loyer, culture, lots, habitués, affaire Malo,
+# amis, promesses, nourrices, notifications. Aucune dépendance à la scène : testable seul.
 
 const B := preload("res://scripts/balance.gd")
+const V := preload("res://scripts/variants.gd")
 
 var money := B.START_MONEY
+var act := 1
 var rent_status := "pending"          # pending | late
-var rent_due_day := B.RENT_FIRST_DAY  # dernier jour pour payer le loyer en cours
+var rent_due_day := B.RENT_FIRST_DAY
 var rent_amount := B.RENT
 var rent_paid_count := 0
 var shutters_open := false
-var pot := {"state": "ready", "yield": B.FIRST_HARVEST, "ready_at": 0.0}
-var demands := {}                     # client -> {qty, unit, state: new | accepted | done}
-var notifs: Array = []                # {id, from, title, text, read}
+var pot := {}
+var demands := {}                     # client -> {qty, unit, state, accepted_at, special, deadline, min_quality}
+var notifs: Array = []                # {id, from, title, text, read, choices, answered}
 var yanis_debt := 0
 var yanis_friendship := 3
 var yanis_called_day := 0
 var late_count := 0
 var police_seen := 0
+var lots: Array = []                  # {id, ings, quality, qty, day}
+var next_lot := 1
+var selected_lot := 0
+var ingredients := {}
+var customers := {}
+var malo := {}
+var promises: Array = []
+var friends := {}
+var nourrices := {}
+var decisions: Array = []
+var fx := {}
+var memories: Array = []
+var yanis_calls := 0
 
 
 func _init() -> void:
-	notifs = [
-		{"id": "banque_debut", "from": "Banque", "title": "Solde disponible",
-		 "text": "Solde disponible : −50,00 €. Prochain prélèvement : loyer, 430 €, dans 5 jours.", "read": false},
-		{"id": "yanis_balcon", "from": "Yanis", "title": "Yanis",
-		 "text": "J'ai enfin trouvé un appart avec un balcon. Bon, si je sors une chaise, je peux plus ouvrir la porte. Mais y a la place pour toi.", "read": false},
-	]
-	_make_demands()
+	notifs = []
+	add_notif("banque_debut", "Banque", "Solde disponible",
+		"Solde disponible : −50,00 €. Prochain prélèvement : loyer, 430 €, dans 5 jours.")
+	add_notif("yanis_balcon", "Yanis", "Yanis",
+		"J'ai enfin trouvé un appart avec un balcon. Bon, si je sors une chaise, je peux plus ouvrir la porte. Mais y a la place pour toi.")
+	pot = {"state": "ready", "yield": B.FIRST_HARVEST, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	for k in B.CUSTOMERS:
+		var c: Dictionary = B.CUSTOMERS[k]
+		customers[k] = {"sat": c["sat"], "trust": c["trust"], "dep": c["dep"], "deliveries": 0, "last_day": 0,
+			"left": "none", "reviews": [], "favour_day": 0, "grudge_day": 0}
+	malo = {"conflict": 0, "stage": 0, "resolved": false, "history": [], "paid": 0, "repair_due": 0,
+		"meet_pending": false, "order_made": false, "order_day": 0, "met": false}
+	friends = {"ines": {"trust": 0, "helps": 0, "met": false, "cafe": false, "locked_until": 0},
+		"nino": {"helps": 0, "met": false, "scene": false}}
+	for s in B.NOURRICES:
+		nourrices[s] = {"hired": false, "stock": [], "trust": int(B.NOURRICES[s]["trust"]), "next_pay": 0, "suspended": false, "missed": 0}
+	_make_demands(1)
 
 
 static func fmt(n: int) -> String:
@@ -40,26 +65,17 @@ static func fmt(n: int) -> String:
 	return ("−" if n < 0 else "") + out + " €"
 
 
-# ---------- loyer ----------
-
-func rent_total() -> int:
-	return rent_amount + (B.LATE_FEE if rent_status == "late" else 0)
+static func abs_time(day: int, minutes: float) -> float:
+	return float(day - 1) * 1440.0 + minutes
 
 
-func goal_remaining() -> int:
-	# Ce qu'il manque pour payer, calculé depuis le solde réel (dépenses comprises).
-	return maxi(0, rent_total() - money)
+# ---------- notifications, décisions, promesses ----------
 
-
-func days_left(day: int) -> int:
-	return maxi(0, rent_due_day - day)
-
-
-func add_notif(id: String, from: String, title: String, text: String) -> void:
+func add_notif(id: String, from: String, title: String, text: String, choices: Array = []) -> void:
 	for n in notifs:
 		if n["id"] == id:
 			return
-	notifs.append({"id": id, "from": from, "title": title, "text": text, "read": false})
+	notifs.append({"id": id, "from": from, "title": title, "text": text, "read": false, "choices": choices, "answered": false})
 
 
 func unread() -> int:
@@ -70,10 +86,79 @@ func unread() -> int:
 	return c
 
 
+func pending_choices() -> int:
+	var c := 0
+	for n in notifs:
+		if not n.get("answered", true) and not n.get("choices", []).is_empty():
+			c += 1
+	return c
+
+
 func read_notif(id: String) -> void:
 	for n in notifs:
 		if n["id"] == id:
 			n["read"] = true
+
+
+func notif(id: String) -> Dictionary:
+	for n in notifs:
+		if n["id"] == id:
+			return n
+	return {}
+
+
+func answer_notif(id: String) -> void:
+	for n in notifs:
+		if n["id"] == id:
+			n["answered"] = true
+			n["read"] = true
+
+
+func decide(id: String, day: int, text: String) -> void:
+	decisions.append({"id": id, "day": day, "text": text})
+
+
+func has_decision(id: String) -> bool:
+	for d in decisions:
+		if d["id"] == id:
+			return true
+	return false
+
+
+func add_promise(id: String, who: String, due_day: int, text: String) -> void:
+	for p in promises:
+		if p["id"] == id and p["status"] == "open":
+			return
+	promises.append({"id": id, "who": who, "due_day": due_day, "text": text, "status": "open"})
+
+
+func keep_promise(id: String) -> bool:
+	for p in promises:
+		if p["id"] == id and p["status"] == "open":
+			p["status"] = "kept"
+			return true
+	return false
+
+
+func promise_open(id: String) -> bool:
+	for p in promises:
+		if p["id"] == id and p["status"] == "open":
+			return true
+	return false
+
+
+# ---------- loyer ----------
+
+func rent_total() -> int:
+	return rent_amount + (B.LATE_FEE if rent_status == "late" else 0)
+
+
+func goal_remaining() -> int:
+	return maxi(0, rent_total() - money)
+
+
+func days_left(day: int) -> int:
+	return maxi(0, rent_due_day - day)
 
 
 func settle(day: int) -> Array:
@@ -100,7 +185,6 @@ func settle(day: int) -> Array:
 			add_notif("retard_%d" % late_count, "Propriétaire", "Retard de loyer",
 				"Bonjour, le loyer de %s n'a pas pu être prélevé. Des frais de %s s'ajoutent. Je vous laisse %d jours pour régulariser." % [fmt(rent_amount), fmt(B.LATE_FEE), B.LATE_GRACE_DAYS])
 		else:
-			# deuxième échec : Yanis avance la somme manquante, la partie continue
 			var amount2 := rent_total()
 			money -= amount2
 			var gap := 0
@@ -118,39 +202,140 @@ func settle(day: int) -> Array:
 	return events
 
 
-# ---------- jours ----------
+# ---------- lots (identité conservée jusqu'au client) ----------
 
-func _make_demands() -> void:
+func add_lot(ings: Array, quality: int, qty: int, day: int) -> int:
+	if qty <= 0:
+		return 0
+	var id := next_lot
+	next_lot += 1
+	lots.append({"id": id, "ings": ings.duplicate(), "quality": quality, "qty": qty, "day": day})
+	return id
+
+
+func total_qty() -> int:
+	var n := 0
+	for l in lots:
+		n += int(l["qty"])
+	return n
+
+
+func lot_name(l: Dictionary) -> String:
+	return V.name_of(l["ings"])
+
+
+func reconcile(count: int, day: int) -> void:
+	# L'inventaire fait foi pour la quantité : les lots s'y ajustent.
+	var diff := count - total_qty()
+	if diff > 0:
+		add_lot([], V.BASE_QUALITY, diff, day)
+	elif diff < 0:
+		take(-diff, -1)
+
+
+func take(qty: int, prefer_id: int) -> Array:
+	# Retire qty unités (le lot préféré d'abord, puis par ancienneté). Retourne [{lot..., qty}].
+	var out: Array = []
+	var need := qty
+	var order: Array = []
+	for l in lots:
+		if int(l["id"]) == prefer_id:
+			order.append(l)
+	for l in lots:
+		if int(l["id"]) != prefer_id:
+			order.append(l)
+	for l in order:
+		if need <= 0:
+			break
+		var n := mini(need, int(l["qty"]))
+		out.append({"id": l["id"], "ings": l["ings"].duplicate(), "quality": l["quality"], "qty": n, "day": l["day"]})
+		l["qty"] = int(l["qty"]) - n
+		need -= n
+	lots = lots.filter(func(l): return int(l["qty"]) > 0)
+	return out
+
+
+func give_back(parts: Array, day: int) -> void:
+	for p in parts:
+		var merged := false
+		for l in lots:
+			if l["ings"] == p["ings"] and int(l["quality"]) == int(p["quality"]):
+				l["qty"] = int(l["qty"]) + int(p["qty"])
+				merged = true
+				break
+		if not merged:
+			add_lot(p["ings"], int(p["quality"]), int(p["qty"]), day)
+
+
+# ---------- demandes et habitués ----------
+
+func _make_demands(day: int) -> void:
 	demands = {}
-	for k in B.CLIENTS:
-		demands[k] = {"qty": int(B.CLIENTS[k]["qty"]), "unit": int(B.CLIENTS[k]["unit"]), "state": "new"}
+	for k in B.CUSTOMERS:
+		var st: Dictionary = customers[k]
+		if st["left"] == "respected":
+			continue
+		if k == "malo":
+			continue
+		var c: Dictionary = B.CUSTOMERS[k]
+		var extra := int(float(st["dep"]) / 60.0)
+		demands[k] = {"qty": int(c["qty"]) + extra, "unit": int(c["unit"]), "state": "new", "accepted_at": 0.0,
+			"special": "", "deadline": 0.0, "min_quality": 0}
+	_malo_demand(day)
 
 
-func new_day(day: int) -> Array:
-	var ev := settle(day)
-	_make_demands()
-	return ev
+func _malo_demand(day: int) -> void:
+	var m: Dictionary = customers["malo"]
+	if m["left"] == "respected":
+		return
+	if bool(malo["meet_pending"]) or (int(malo["stage"]) >= 1 and not bool(malo["resolved"])):
+		# réparation : lot de qualité demandée, sans paiement
+		if int(malo["stage"]) >= 1 and day <= int(malo["repair_due"]) and has_decision_any(["malo_promise", "malo_meet_apology", "malo_meet_explain"]):
+			demands["malo"] = {"qty": B.MALO_ORDER_QTY, "unit": 0, "state": "new", "accepted_at": 0.0, "special": "malo_repair",
+				"deadline": abs_time(int(malo["repair_due"]), 1439.0), "min_quality": B.MALO_REPAIR_QUALITY}
+		return
+	if act >= 2 and day >= B.MALO_AFFAIR_DAY and not bool(malo["order_made"]):
+		malo["order_made"] = true
+		malo["order_day"] = day
+		demands["malo"] = {"qty": B.MALO_ORDER_QTY, "unit": B.MALO_ORDER_UNIT, "state": "new", "accepted_at": 0.0, "special": "malo_order",
+			"deadline": abs_time(day, B.MALO_DEADLINE_HOUR * 60.0), "min_quality": B.MALO_MIN_QUALITY}
+		add_notif("malo_commande_%d" % day, "Malo", "Malo",
+			"Grosse commande aujourd'hui : %d unités, qualité %d ou plus, livrées avant %d h. Je note l'heure." % [B.MALO_ORDER_QTY, B.MALO_MIN_QUALITY, B.MALO_DEADLINE_HOUR])
+		_friend_requests(day)
+		return
+	var regular: bool = day >= B.MALO_FIRST_DAY and (day - B.MALO_FIRST_DAY) % B.MALO_PERIOD == 0
+	if regular and (not bool(malo["order_made"]) or bool(malo["resolved"])):
+		var c: Dictionary = B.CUSTOMERS["malo"]
+		demands["malo"] = {"qty": int(c["qty"]), "unit": int(c["unit"]), "state": "new", "accepted_at": 0.0, "special": "",
+			"deadline": 0.0, "min_quality": 0}
+		if int(m["deliveries"]) == 0:
+			add_notif("malo_premier", "Malo", "Malo",
+				"Bonjour. On m'a donné ton numéro. Parvis de la gare, %d unités, %d € l'unité. Je note tout, ne le prends pas mal." % [c["qty"], c["unit"]])
 
 
-func demand_total(k: String) -> int:
-	return int(demands[k]["qty"]) * int(demands[k]["unit"])
+func has_decision_any(ids: Array) -> bool:
+	for i in ids:
+		if has_decision(i):
+			return true
+	return false
 
 
-func accept(k: String) -> bool:
+func _friend_requests(day: int) -> void:
+	# le jour de la grosse commande, Inès et Nino sollicitent aussi le joueur (engagements multiples)
+	add_notif("ines_rdv_%d" % day, "Inès", "Inès",
+		"Tu peux passer me voir à République avant 18 h ? C'est important pour moi. Je compte sur toi.",
+		[{"label": "Je passe", "do": "ines_rdv_yes"}, {"label": "Pas aujourd'hui", "do": "ines_rdv_no"}])
+	add_notif("nino_rdv_%d" % day, "Nino", "Nino",
+		"Frère, viens à Sainte-Anne ce soir, j'ai un plan. Tu viens ? Dis oui, on verra après !",
+		[{"label": "Oui, j'arrive", "do": "nino_rdv_yes"}, {"label": "Non", "do": "nino_rdv_no"}])
+
+
+func accept(k: String, now: float = 0.0) -> bool:
 	if not demands.has(k) or demands[k]["state"] != "new":
 		return false
 	demands[k]["state"] = "accepted"
+	demands[k]["accepted_at"] = now
 	return true
-
-
-func complete(k: String) -> int:
-	# Retourne le gain, 0 si la demande n'est pas acceptée (verrou anti-doublon).
-	if not demands.has(k) or demands[k]["state"] != "accepted":
-		return 0
-	demands[k]["state"] = "done"
-	var g := demand_total(k)
-	money += g
-	return g
 
 
 func accepted_key() -> String:
@@ -160,11 +345,359 @@ func accepted_key() -> String:
 	return ""
 
 
+func demand_total(k: String) -> int:
+	return int(demands[k]["qty"]) * int(demands[k]["unit"])
+
+
+static func _stars_word(n: int) -> String:
+	return ["", "Une étoile.", "Deux étoiles.", "Trois étoiles.", "Quatre étoiles.", "Cinq étoiles."][clampi(n, 1, 5)]
+
+
+func _review(id: String, ev: Array, stars: int, wait: int, q: int, ings: Array) -> String:
+	var parts: Array = []
+	var vn := V.name_of(ings)
+	match id:
+		"malo":
+			parts.append(_stars_word(stars))
+			parts.append("Le produit, rien à dire." if not ev.has("bad_lot") else "Le produit est en dessous de ce qui était annoncé (qualité %d)." % q)
+			if ev.has("wait"):
+				parts.append("Par contre j'ai attendu %d minutes sous la flotte." % wait)
+			if ev.has("liked"):
+				parts.append("La variante est notée en bien.")
+			if ev.has("absurd_bad") or ev.has("disliked"):
+				parts.append("Effet absurde. Hors barème.")
+			if ev.has("promise"):
+				parts.append("Promesse tenue. C'est noté.")
+		"laverie":
+			parts.append("Merci frérot !" if stars >= 3 else "Bof, aujourd'hui.")
+			if ev.has("bad_lot"):
+				parts.append("Un peu faible, non ?")
+			if ev.has("wait"):
+				parts.append("J'ai poireauté devant la laverie.")
+			if ev.has("liked"):
+				parts.append("%s : la mouette qui répond, j'adore." % vn)
+			elif ev.has("absurd"):
+				parts.append("Ton truc absurde me fait rire.")
+		_:
+			parts.append("…")
+			if ev.has("bad_lot"):
+				parts.append("Insuffisant.")
+			if ev.has("wait"):
+				parts.append("Trop long.")
+			if ev.has("disliked") or ev.has("absurd_bad"):
+				parts.append("Pas ça. Je n'aime pas les effets.")
+			if ev.has("liked"):
+				parts.append("Celle-ci, oui.")
+			if stars >= 4:
+				parts.append("Correct.")
+	return " ".join(parts)
+
+
+func complete(k: String, now: float, day: int, prefer_lot := -1) -> Dictionary:
+	# Livraison. Retourne {} si la demande n'est pas acceptée (verrou anti-doublon), sinon le détail.
+	if not demands.has(k) or demands[k]["state"] != "accepted":
+		return {}
+	var dm: Dictionary = demands[k]
+	var parts := take(int(dm["qty"]), prefer_lot if prefer_lot >= 0 else selected_lot)
+	if parts.is_empty():
+		return {}
+	dm["state"] = "done"
+	var cfg: Dictionary = B.CUSTOMERS[k]
+	var st: Dictionary = customers[k]
+	var primary: Dictionary = parts[0]
+	var ings: Array = primary["ings"]
+	var q: int = int(primary["quality"])
+	var wait := int(round(now - float(dm["accepted_at"])))
+	var ev: Array = []
+	var d := (float(q) - float(cfg["quality_min"])) / 3.0
+	if q < int(cfg["quality_min"]):
+		ev.append("bad_lot")
+	var liked := false
+	var disliked := false
+	for i in ings:
+		if cfg["likes"].has(i):
+			liked = true
+		if cfg["dislikes"].has(i):
+			disliked = true
+	if liked:
+		d += 12.0
+		ev.append("liked")
+	if disliked:
+		d -= 15.0
+		ev.append("disliked")
+	if not ings.is_empty():
+		if cfg["fan"]:
+			d += 6.0
+			ev.append("absurd")
+		elif cfg["hater"] and not liked:
+			d -= 8.0
+			ev.append("absurd_bad")
+	var over := wait - int(cfg["patience"])
+	if over > 0:
+		d -= minf(25.0, float(over) / 3.0)
+		ev.append("wait")
+	elif wait <= int(cfg["patience"]) / 2:
+		d += 3.0
+		ev.append("fast")
+	var kept := false
+	if k == "malo" and dm["special"] == "malo_repair" and keep_promise("malo_repair"):
+		kept = true
+	if kept:
+		d += 10.0
+		ev.append("promise")
+	st["sat"] = clampf(float(st["sat"]) + d, 0.0, 100.0)
+	var dt := 3.0
+	if ev.has("bad_lot") or ev.has("wait"):
+		dt = -4.0
+	if kept:
+		dt += 8.0
+	st["trust"] = clampf(float(st["trust"]) + dt, 0.0, 100.0)
+	st["dep"] = clampf(float(st["dep"]) + float(B.DEPENDENCE_PER_DELIVERY) + (4.0 if ev.has("absurd") or liked else 0.0), 0.0, 100.0)
+	st["deliveries"] = int(st["deliveries"]) + 1
+	st["last_day"] = day
+	var stars := clampi(int(round((60.0 + d * 2.0 + (float(st["sat"]) - 50.0) * 0.6) / 20.0)), 1, 5)
+	var text := _review(k, ev, stars, wait, q, ings)
+	st["reviews"].append({"stars": stars, "text": text, "day": day})
+	if st["reviews"].size() > 5:
+		st["reviews"].pop_front()
+	var gain := 0
+	for p in parts:
+		gain += int(round(float(dm["unit"]) * float(p["qty"]) * V.price_mult(p["ings"], int(p["quality"]))))
+	money += gain
+	var res := {"ok": true, "gain": gain, "stars": stars, "review": text, "events": ev, "quality": q, "ings": ings,
+		"lot_name": V.name_of(ings), "wait": wait, "malo": "", "ask": false}
+	if k == "malo":
+		res["malo"] = _malo_delivery(dm, parts, gain, now, day, q, wait)
+	# habitué qui demande qu'on le laisse tranquille : revient souvent mais insatisfait
+	if st["left"] == "none" and float(st["dep"]) >= float(B.LEFT_ALONE_DEP) and float(st["sat"]) < float(B.LEFT_ALONE_SAT) and k != "malo":
+		st["left"] = "asked"
+		res["ask"] = true
+		var who: String = cfg["name"]
+		add_notif("alone_%s" % k, who, who,
+			"Écoute… je reviens souvent, je sais. Mais ça ne me fait plus du bien, et franchement ton produit me déçoit. Laisse-moi tranquille, s'il te plaît.",
+			[{"label": "Je respecte ça", "do": "alone_respect:" + k}, {"label": "Je continue quand même", "do": "alone_ignore:" + k}])
+	return res
+
+
+func _malo_delivery(dm: Dictionary, parts: Array, gain: int, now: float, day: int, q: int, wait: int) -> String:
+	malo["met"] = true
+	if dm["special"] == "malo_order":
+		malo["paid"] = gain
+		var late := now > float(dm["deadline"])
+		var weak := q < B.MALO_MIN_QUALITY
+		if late or weak:
+			var why := "livrée avec %d minutes de retard" % int(now - float(dm["deadline"])) if late else "de qualité %d sur 100" % q
+			if late and weak:
+				why += ", et de qualité %d sur 100" % q
+			_malo_disappointed(day, "Commande de %d unités %s." % [B.MALO_ORDER_QTY, why], 45)
+			return "disappointed"
+		malo["order_made"] = true
+		malo["resolved"] = true
+		decide("malo_order_ok", day, "Commande de Malo livrée à l'heure, au niveau demandé.")
+		return "ok"
+	if dm["special"] == "malo_repair":
+		if q >= B.MALO_REPAIR_QUALITY:
+			_malo_resolve(day, "Réparation faite : lot de qualité %d remis à Malo." % q)
+			return "repaired"
+		malo["conflict"] = mini(100, int(malo["conflict"]) + 15)
+		malo["history"].append({"day": day, "text": "Le lot de remplacement était encore trop faible (%d)." % q})
+		return "again"
+	return ""
+
+
+func _malo_disappointed(day: int, what: String, add: int) -> void:
+	malo["stage"] = 1
+	malo["conflict"] = mini(100, int(malo["conflict"]) + add)
+	malo["repair_due"] = day + B.MALO_REPAIR_DAYS
+	malo["resolved"] = false
+	malo["history"].append({"day": day, "text": what})
+	decide("malo_disappointed", day, what)
+	add_notif("malo_plainte_%d" % day, "Malo", "Malo",
+		"J'ai tout noté. %s Je demande une réparation précise : %d unités de qualité %d ou plus, remises avant la fin du jour %d. Sinon, remboursement." % [what, B.MALO_ORDER_QTY, B.MALO_REPAIR_QUALITY, int(malo["repair_due"])],
+		[{"label": "Te rembourser", "do": "malo_refund"}, {"label": "Passer te voir", "do": "malo_meet"},
+			{"label": "Je te le ramène", "do": "malo_promise"}, {"label": "Laisse tomber", "do": "malo_ignore"}])
+
+
+func _malo_resolve(day: int, text: String) -> void:
+	malo["history"].append({"day": day, "text": text})
+	malo["conflict"] = maxi(0, int(malo["conflict"]) - 35)
+	malo["meet_pending"] = false
+	for p in promises:
+		if p["id"] == "malo_repair" and p["status"] == "open":
+			p["status"] = "cancelled"
+	if int(malo["conflict"]) <= B.MALO_CONFLICT_RESOLVED:
+		malo["resolved"] = true
+		malo["stage"] = 0
+		decide("malo_resolved", day, "Le conflit avec Malo est réglé.")
+
+
+func malo_choice(action: String, day: int) -> Dictionary:
+	# Réponse à la plainte de Malo. Retourne {ok, text}.
+	match action:
+		"malo_refund":
+			var amount := int(malo["paid"])
+			var factor := 1.5 if int(malo["stage"]) >= 2 else 1.0
+			amount = int(round(float(amount) * factor))
+			if money < amount:
+				return {"ok": false, "text": "Il te faut %s pour le rembourser." % fmt(amount)}
+			money -= amount
+			decide("malo_refund", day, "Remboursement de %s à Malo." % fmt(amount))
+			_malo_resolve(day, "Tu l'as remboursé de %s." % fmt(amount))
+			malo["conflict"] = maxi(0, int(malo["conflict"]) - 10)
+			return {"ok": true, "text": "Tu rembourses %s à Malo. « Noté. »" % fmt(amount)}
+		"malo_meet":
+			malo["meet_pending"] = true
+			decide("malo_meet_planned", day, "Tu as proposé à Malo de le revoir.")
+			add_notif("malo_rdv_%d" % day, "Malo", "Malo", "Parvis de la gare. Je serai là. Apporte ton carnet de comptes, moi j'apporte le mien.")
+			return {"ok": true, "text": "Tu proposes de passer le voir au parvis de la gare."}
+		"malo_promise":
+			add_promise("malo_repair", "malo", int(malo["repair_due"]), "Rapporter 4 unités de qualité 80 à Malo")
+			malo["conflict"] = maxi(0, int(malo["conflict"]) - 10)
+			decide("malo_promise", day, "Promesse faite à Malo : un lot de qualité %d avant le jour %d." % [B.MALO_REPAIR_QUALITY, int(malo["repair_due"])])
+			return {"ok": true, "text": "Tu promets à Malo un lot de qualité %d avant le jour %d." % [B.MALO_REPAIR_QUALITY, int(malo["repair_due"])]}
+		"malo_ignore":
+			malo["conflict"] = mini(100, int(malo["conflict"]) + 10)
+			decide("malo_ignored", day, "Tu as laissé tomber la plainte de Malo.")
+			return {"ok": true, "text": "Tu laisses tomber. Malo ne répondra pas, mais il a noté."}
+	return {"ok": false, "text": ""}
+
+
+func malo_meeting(option: String, day: int) -> Dictionary:
+	# Rencontre au parvis : excuses, explication, ou moquerie devant les passants.
+	malo["meet_pending"] = false
+	match option:
+		"apology":
+			malo["conflict"] = maxi(0, int(malo["conflict"]) - 25)
+			decide("malo_meet_apology", day, "Tu t'es excusé auprès de Malo en face.")
+			malo["history"].append({"day": day, "text": "Tu t'es excusé en face, au parvis de la gare."})
+			customers["malo"]["trust"] = minf(100.0, float(customers["malo"]["trust"]) + 12.0)
+			if int(malo["conflict"]) <= B.MALO_CONFLICT_RESOLVED:
+				malo["resolved"] = true
+				malo["stage"] = 0
+				decide("malo_resolved", day, "Le conflit avec Malo est réglé.")
+			return {"ok": true, "text": "Malo ouvre son carnet, rature une ligne. « D'accord. Je note ça. »"}
+		"explain":
+			malo["conflict"] = maxi(0, int(malo["conflict"]) - 10)
+			decide("malo_meet_explain", day, "Tu as expliqué ta journée chargée à Malo.")
+			malo["history"].append({"day": day, "text": "Tu lui as expliqué que tu étais débordé."})
+			return {"ok": true, "text": "Malo hoche la tête. « Débordé n'est pas une excuse, mais je comprends. »"}
+		"mock":
+			malo["conflict"] = mini(100, int(malo["conflict"]) + 35)
+			customers["malo"]["trust"] = maxf(0.0, float(customers["malo"]["trust"]) - 30.0)
+			decide("malo_mock", day, "Tu t'es moqué de Malo et de son carnet devant tout le monde.")
+			malo["history"].append({"day": day, "text": "Tu t'es moqué de lui devant les passants. Il a rangé son carnet sans un mot."})
+			malo["stage"] = maxi(int(malo["stage"]), 1)
+			malo["resolved"] = false
+			return {"ok": true, "text": "Les passants rient. Malo rougit, range son carnet et s'éloigne sans un mot."}
+	return {"ok": false, "text": ""}
+
+
+func malo_grave() -> bool:
+	return int(malo["conflict"]) >= B.MALO_CONFLICT_GRAVE and not bool(malo["resolved"])
+
+
+func malo_story() -> String:
+	var out: Array = []
+	for h in malo["history"]:
+		out.append("Jour %d : %s" % [h["day"], h["text"]])
+	return "\n".join(out)
+
+
+func _malo_tick(day: int) -> void:
+	# L'affaire revient : la plainte non réglée monte d'un cran.
+	var st: int = int(malo["stage"])
+	if st < 1 or bool(malo["resolved"]):
+		return
+	if st == 1 and day > int(malo["repair_due"]):
+		var promised := promise_open("malo_repair")
+		if promised:
+			for p in promises:
+				if p["id"] == "malo_repair" and p["status"] == "open":
+					p["status"] = "broken"
+			decide("malo_promise_broken", day, "Tu as promis un lot à Malo et tu as oublié.")
+		malo["stage"] = 2
+		malo["conflict"] = mini(100, int(malo["conflict"]) + (25 if promised else 20))
+		malo["repair_due"] = day + B.MALO_REPAIR_DAYS
+		malo["history"].append({"day": day, "text": "Plus de nouvelles : sa deuxième relance est un ultimatum."})
+		add_notif("malo_ultimatum_%d" % day, "Malo", "Malo",
+			"Deuxième relance, je note la date : jour %d. Réparation ou remboursement majoré de moitié. Je ne le répéterai pas." % day,
+			[{"label": "Te rembourser (+50 %)", "do": "malo_refund"}, {"label": "Passer te voir", "do": "malo_meet"},
+				{"label": "Je te le ramène", "do": "malo_promise"}, {"label": "Laisse tomber", "do": "malo_ignore"}])
+	elif st == 2 and day > int(malo["repair_due"]):
+		malo["stage"] = 3
+		malo["conflict"] = mini(100, int(malo["conflict"]) + 15)
+		malo["history"].append({"day": day, "text": "Il ne note plus : il menace."})
+		add_notif("malo_menace_%d" % day, "Malo", "Malo", "Je sais où tu habites. Je sais quand tu sors. On se reparle.")
+
+
+# ---------- jours ----------
+
+func new_day(day: int) -> Array:
+	var ev := settle(day)
+	if act < 2 and day >= B.ACT2_DAY and rent_paid_count >= 1:
+		act = 2
+		ev.append("Acte 2 : « Tout le monde se connaît ».")
+		add_notif("acte2_ines", "Inès", "Inès", "Salut, c'est Inès. On m'a dit que tu faisais le tour de République. Passe me dire bonjour sur les quais.")
+		add_notif("acte2_nino", "Nino", "Nino", "Yo ! Nino, Sainte-Anne. Je connais tout le monde ici. Viens boire un truc, je gère !")
+	# dépendance qui retombe sans livraison, rancune, faveurs
+	for k in customers:
+		var st: Dictionary = customers[k]
+		if int(st["deliveries"]) > 0 and day - int(st["last_day"]) > B.DEPENDENCE_DECAY_AFTER:
+			st["dep"] = maxf(0.0, float(st["dep"]) - 2.0)
+		if st["left"] == "respected" and int(st["favour_day"]) > 0 and day >= int(st["favour_day"]):
+			st["favour_day"] = 0
+			var nm: String = B.CUSTOMERS[k]["name"]
+			add_notif("faveur_%s" % k, nm, nm, "Hé. Je n'ai pas oublié que tu as respecté ma demande. Merci. Je t'ai laissé de quoi cultiver (un flacon d'écho de mouette devant ta porte).")
+			ingredients["mouette"] = int(ingredients.get("mouette", 0)) + 1
+			ev.append("%s te remercie d'avoir respecté sa demande." % nm)
+		if st["left"] == "ignored" and int(st["grudge_day"]) > 0 and day >= int(st["grudge_day"]):
+			st["grudge_day"] = 0
+			st["trust"] = maxf(0.0, float(st["trust"]) - 10.0)
+			var nm2: String = B.CUSTOMERS[k]["name"]
+			add_notif("rancune_%s" % k, nm2, nm2, "J'ai dit non et tu as continué. Je m'en souviendrai.")
+	_malo_tick(day)
+	_expire_promises(day, ev)
+	_nourrices_day(day, ev)
+	_make_demands(day)
+	return ev
+
+
+func _expire_promises(day: int, ev: Array) -> void:
+	for p in promises:
+		if p["status"] == "open" and day > int(p["due_day"]) and p["id"] != "malo_repair":
+			p["status"] = "broken"
+			if p["who"] == "ines":
+				friends["ines"]["trust"] = maxi(0, int(friends["ines"]["trust"]) - 2)
+				friends["ines"]["locked_until"] = day + 3
+				ev.append("Tu as oublié ta promesse envers Inès.")
+				add_notif("ines_deception_%d" % day, "Inès", "Inès", "Je t'ai attendu. C'est pas grave… mais je ne peux pas t'aider cette semaine.")
+				decide("ines_promise_broken", day, "Promesse oubliée envers Inès.")
+			elif p["who"] == "yanis":
+				yanis_friendship = maxi(0, yanis_friendship - 2)
+				ev.append("Tu n'as pas rappelé Yanis comme promis.")
+				add_notif("yanis_promesse_%d" % day, "Yanis", "Yanis", "Tu devais m'appeler. T'inquiète, je me débrouille. Mais ça m'a manqué.")
+				decide("yanis_promise_broken", day, "Appel à Yanis oublié.")
+
+
+func left_alone_choice(k: String, respect: bool, day: int) -> void:
+	var st: Dictionary = customers[k]
+	var nm: String = B.CUSTOMERS[k]["name"]
+	if respect:
+		st["left"] = "respected"
+		st["trust"] = minf(100.0, float(st["trust"]) + 15.0)
+		st["favour_day"] = day + B.FAVOUR_DELAY
+		decide("alone_respected_" + k, day, "Tu as respecté la demande de %s de le laisser tranquille." % nm)
+		demands.erase(k)
+	else:
+		st["left"] = "ignored"
+		st["trust"] = maxf(0.0, float(st["trust"]) - 20.0)
+		st["sat"] = maxf(0.0, float(st["sat"]) - 10.0)
+		st["dep"] = minf(100.0, float(st["dep"]) + 5.0)
+		st["grudge_day"] = day + 6
+		decide("alone_ignored_" + k, day, "Tu as ignoré la demande de %s de le laisser tranquille." % nm)
+
+
 # ---------- culture ----------
-
-static func abs_time(day: int, minutes: float) -> float:
-	return float(day - 1) * 1440.0 + minutes
-
 
 func pot_ready(now: float) -> bool:
 	if pot["state"] == "ready":
@@ -172,36 +705,190 @@ func pot_ready(now: float) -> bool:
 	return pot["state"] == "growing" and now >= float(pot["ready_at"])
 
 
-func harvest(now: float) -> int:
+func harvest(now: float) -> Dictionary:
 	if not pot_ready(now):
-		return 0
-	var n := int(pot["yield"])
-	pot = {"state": "empty", "yield": 0, "ready_at": 0.0}
+		return {}
+	var out := {"qty": int(pot["yield"]), "ings": pot["ingredients"].duplicate(), "quality": V.quality(pot["ingredients"], int(pot["care"])), "care": int(pot["care"])}
+	pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	return out
+
+
+func plant_cost(ings: Array) -> int:
+	var c: int = B.REPLANT_COST
+	return c
+
+
+func plant(now: float, ings: Array = []) -> bool:
+	if pot["state"] != "empty" or money < B.REPLANT_COST:
+		return false
+	for i in ings:
+		if int(ingredients.get(i, 0)) < 1:
+			return false
+	money -= B.REPLANT_COST
+	for i in ings:
+		ingredients[i] = int(ingredients[i]) - 1
+	pot = {"state": "growing", "yield": B.HARVEST_YIELD, "ready_at": now + B.GROW_MINUTES, "ingredients": ings.duplicate(), "care": 0, "care_day": 0}
+	return true
+
+
+func water(day: int) -> bool:
+	if pot["state"] != "growing" or int(pot["care_day"]) == day or int(pot["care"]) >= V.MAX_CARE:
+		return false
+	pot["care"] = int(pot["care"]) + 1
+	pot["care_day"] = day
+	return true
+
+
+func buy_ingredient(id: String) -> bool:
+	if not V.INGREDIENTS.has(id):
+		return false
+	var cost: int = V.INGREDIENTS[id]["cost"]
+	if money < cost:
+		return false
+	money -= cost
+	ingredients[id] = int(ingredients.get(id, 0)) + 1
+	return true
+
+
+func add_fx(ing: String, until: float) -> void:
+	fx[ing] = until
+
+
+func fx_active(ing: String, now: float) -> bool:
+	return fx.has(ing) and now < float(fx[ing])
+
+
+# ---------- nourrices ----------
+
+func nourrice_stock(site: String) -> int:
+	var n := 0
+	for l in nourrices[site]["stock"]:
+		n += int(l["qty"])
 	return n
 
 
-func plant(now: float) -> bool:
-	if pot["state"] != "empty" or money < B.REPLANT_COST:
+func nourrice_available() -> bool:
+	return act >= 2
+
+
+func nourrice_hire(site: String, day: int) -> bool:
+	var n: Dictionary = nourrices[site]
+	var cfg: Dictionary = B.NOURRICES[site]
+	if not nourrice_available() or n["hired"] or money < int(cfg["setup"]):
 		return false
-	money -= B.REPLANT_COST
-	pot = {"state": "growing", "yield": B.HARVEST_YIELD, "ready_at": now + B.GROW_MINUTES}
+	money -= int(cfg["setup"])
+	n["hired"] = true
+	n["next_pay"] = day + B.NOURRICE_DAYS
+	n["suspended"] = false
+	decide("nourrice_" + site, day, "Tu as engagé %s (%s) comme nourrice." % [cfg["keeper"], cfg["name"]])
 	return true
+
+
+func nourrice_deposit(site: String, qty: int, day: int) -> int:
+	var n: Dictionary = nourrices[site]
+	if not n["hired"] or n["suspended"]:
+		return 0
+	var room: int = int(B.NOURRICES[site]["capacity"]) - nourrice_stock(site)
+	var q := mini(mini(qty, room), total_qty())
+	if q <= 0:
+		return 0
+	var parts := take(q, selected_lot)
+	for p in parts:
+		var merged := false
+		for l in n["stock"]:
+			if l["ings"] == p["ings"] and int(l["quality"]) == int(p["quality"]):
+				l["qty"] = int(l["qty"]) + int(p["qty"])
+				merged = true
+				break
+		if not merged:
+			n["stock"].append(p)
+	return q
+
+
+func nourrice_withdraw(site: String, qty: int, day: int) -> int:
+	var n: Dictionary = nourrices[site]
+	if not n["hired"]:
+		return 0
+	var out: Array = []
+	var need := qty
+	for l in n["stock"]:
+		if need <= 0:
+			break
+		var t := mini(need, int(l["qty"]))
+		out.append({"id": l["id"], "ings": l["ings"].duplicate(), "quality": l["quality"], "qty": t, "day": l["day"]})
+		l["qty"] = int(l["qty"]) - t
+		need -= t
+	n["stock"] = n["stock"].filter(func(l): return int(l["qty"]) > 0)
+	var got := qty - need
+	give_back(out, day)
+	return got
+
+
+func _nourrices_day(day: int, ev: Array) -> void:
+	for site in nourrices:
+		var n: Dictionary = nourrices[site]
+		if not n["hired"] or day < int(n["next_pay"]):
+			continue
+		var cfg: Dictionary = B.NOURRICES[site]
+		var weekly: int = cfg["weekly"]
+		if money >= weekly:
+			money -= weekly
+			n["suspended"] = false
+			n["trust"] = mini(100, int(n["trust"]) + 2)
+			n["next_pay"] = int(n["next_pay"]) + B.NOURRICE_DAYS
+			ev.append("%s : %s prélevés pour la semaine." % [cfg["keeper"], fmt(weekly)])
+			if int(n["trust"]) < B.NOURRICE_LOW_TRUST and nourrice_stock(site) > 0:
+				var lost := mini(B.NOURRICE_LOSS, nourrice_stock(site))
+				_remove_stock(site, lost)
+				ev.append("%s : %d unités ont disparu du stock (confiance trop faible)." % [cfg["name"], lost])
+		else:
+			n["suspended"] = true
+			n["missed"] = int(n["missed"]) + 1
+			n["trust"] = maxi(0, int(n["trust"]) - 15)
+			ev.append("%s : tu n'as pas payé, le service est suspendu." % cfg["keeper"])
+
+
+func _remove_stock(site: String, qty: int) -> void:
+	var need := qty
+	for l in nourrices[site]["stock"]:
+		if need <= 0:
+			break
+		var t := mini(need, int(l["qty"]))
+		l["qty"] = int(l["qty"]) - t
+		need -= t
+	nourrices[site]["stock"] = nourrices[site]["stock"].filter(func(l): return int(l["qty"]) > 0)
 
 
 # ---------- sauvegarde ----------
 
 func to_dict() -> Dictionary:
 	return {
-		"money": money, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "pot": pot.duplicate(), "demands": demands.duplicate(true),
+		"money": money, "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
+		"shutters_open": shutters_open, "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
+		"lots": lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
+		"customers": customers.duplicate(true), "malo": malo.duplicate(true), "promises": promises.duplicate(true),
+		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
+		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
 	}
+
+
+func _merge(dst: Dictionary, src: Variant) -> void:
+	# Fusionne src dans dst en gardant les valeurs par défaut des clés absentes.
+	if typeof(src) != TYPE_DICTIONARY:
+		return
+	for k in src:
+		if dst.has(k) and typeof(dst[k]) == TYPE_DICTIONARY and typeof(src[k]) == TYPE_DICTIONARY:
+			_merge(dst[k], src[k])
+		else:
+			dst[k] = src[k]
 
 
 func from_dict(d: Dictionary) -> void:
 	# Valeurs par défaut pour les anciennes sauvegardes (clés absentes).
 	money = int(d.get("money", B.START_MONEY))
+	act = clampi(int(d.get("act", 1)), 1, 4)
 	var rs := str(d.get("rent_status", "pending"))
 	rent_status = rs if rs in ["pending", "late"] else "pending"
 	rent_due_day = int(d.get("rent_due_day", B.RENT_FIRST_DAY))
@@ -209,25 +896,57 @@ func from_dict(d: Dictionary) -> void:
 	shutters_open = bool(d.get("shutters_open", false))
 	var p: Variant = d.get("pot", null)
 	if typeof(p) == TYPE_DICTIONARY and ["ready", "growing", "empty"].has(str(p.get("state", ""))):
-		pot = {"state": str(p["state"]), "yield": int(p.get("yield", 0)), "ready_at": float(p.get("ready_at", 0.0))}
+		pot = {"state": str(p["state"]), "yield": int(p.get("yield", 0)), "ready_at": float(p.get("ready_at", 0.0)),
+			"ingredients": Array(p.get("ingredients", [])), "care": int(p.get("care", 0)), "care_day": int(p.get("care_day", 0))}
 	else:
-		pot = {"state": "ready", "yield": B.FIRST_HARVEST, "ready_at": 0.0}
+		pot = {"state": "ready", "yield": B.FIRST_HARVEST, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	demands = {}
 	var dm: Variant = d.get("demands", null)
-	_make_demands()
 	if typeof(dm) == TYPE_DICTIONARY:
-		for k in B.CLIENTS:
-			var e: Variant = dm.get(k, null)
-			if typeof(e) == TYPE_DICTIONARY and str(e.get("state", "new")) in ["new", "accepted", "done"]:
-				demands[k]["state"] = str(e["state"])
+		for k in dm:
+			var e: Variant = dm[k]
+			if typeof(e) == TYPE_DICTIONARY and B.CUSTOMERS.has(k) and str(e.get("state", "new")) in ["new", "accepted", "done"]:
+				demands[k] = {"qty": int(e.get("qty", 2)), "unit": int(e.get("unit", 0)), "state": str(e["state"]),
+					"accepted_at": float(e.get("accepted_at", 0.0)), "special": str(e.get("special", "")),
+					"deadline": float(e.get("deadline", 0.0)), "min_quality": int(e.get("min_quality", 0))}
+	if demands.is_empty() and not d.has("demands"):
+		_make_demands(1)
 	var nt: Variant = d.get("notifs", null)
 	if typeof(nt) == TYPE_ARRAY and not nt.is_empty():
 		notifs = []
 		for n in nt:
 			if typeof(n) == TYPE_DICTIONARY and n.has("id"):
 				notifs.append({"id": str(n["id"]), "from": str(n.get("from", "")), "title": str(n.get("title", "")),
-					"text": str(n.get("text", "")), "read": bool(n.get("read", false))})
+					"text": str(n.get("text", "")), "read": bool(n.get("read", false)),
+					"choices": Array(n.get("choices", [])), "answered": bool(n.get("answered", false))})
 	yanis_debt = int(d.get("yanis_debt", 0))
 	yanis_friendship = int(d.get("yanis_friendship", 3))
 	yanis_called_day = int(d.get("yanis_called_day", 0))
 	late_count = int(d.get("late_count", 0))
 	police_seen = int(d.get("police_seen", 0))
+	lots = []
+	for l in Array(d.get("lots", [])):
+		if typeof(l) == TYPE_DICTIONARY and int(l.get("qty", 0)) > 0:
+			lots.append({"id": int(l.get("id", 0)), "ings": Array(l.get("ings", [])), "quality": int(l.get("quality", V.BASE_QUALITY)),
+				"qty": int(l["qty"]), "day": int(l.get("day", 1))})
+	next_lot = int(d.get("next_lot", lots.size() + 1))
+	selected_lot = int(d.get("selected_lot", 0))
+	ingredients = {}
+	var ig: Variant = d.get("ingredients", {})
+	if typeof(ig) == TYPE_DICTIONARY:
+		for k in ig:
+			if V.INGREDIENTS.has(k):
+				ingredients[k] = int(ig[k])
+	_merge(customers, d.get("customers", {}))
+	_merge(malo, d.get("malo", {}))
+	_merge(friends, d.get("friends", {}))
+	_merge(nourrices, d.get("nourrices", {}))
+	promises = Array(d.get("promises", []))
+	decisions = Array(d.get("decisions", []))
+	fx = {}
+	var fd: Variant = d.get("fx", {})
+	if typeof(fd) == TYPE_DICTIONARY:
+		for k in fd:
+			fx[k] = float(fd[k])
+	memories = Array(d.get("memories", []))
+	yanis_calls = int(d.get("yanis_calls", 0))

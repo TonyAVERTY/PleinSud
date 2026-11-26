@@ -184,6 +184,7 @@ func build() -> void:
 	rennes.build(self)
 	npcs["laverie"] = _make_npc("laverie", Vector3(10.2, 0.0, 7.5))
 	npcs["arret"] = _make_npc("arret", Vector3(-11.6, 0.0, 1.2))
+	npcs["malo"] = _make_npc("malo", Vector3(19.4, 0.0, 6.8))
 	for k in npcs:
 		npc_home[k] = npcs[k].position
 	GameSettings.video_changed.connect(apply_quality)
@@ -757,7 +758,7 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 		cyl(n, Vector3(0, 1.9, 0), 0.19, 0.07, navy)
 		box(n, Vector3(0, 1.86, -0.2), Vector3(0.3, 0.03, 0.18), navy, false)
 		box(n, Vector3(0.2, 0.9, 0.3), Vector3(0.3, 0.4, 0.12), Color(0.3, 0.45, 0.3), false)
-	else:
+	elif key == "arret":
 		tag = "Inconnu"
 		var parka := Color(0.18, 0.19, 0.22)
 		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.1, 0.1, 0.12))
@@ -771,6 +772,21 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 		ball(n, Vector3(0, 1.72, -0.12), 0.13, Color(0.7, 0.55, 0.45))
 		box(n, Vector3(0, 1.74, -0.24), Vector3(0.24, 0.05, 0.03), Color(0.02, 0.02, 0.03), false)
 		box(n, Vector3(0, 1.4, -0.28), Vector3(0.3, 0.06, 0.04), Color(0.4, 0.45, 0.5), false)
+	if key == "malo":
+		tag = "Malo"
+		var jacket := Color(0.32, 0.34, 0.3)
+		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
+		cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
+		box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
+		box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
+		capsule(n, Vector3(0, 1.15, 0), 0.28, 1.0, jacket)
+		capsule(n, Vector3(-0.36, 1.1, 0), 0.08, 0.75, jacket)
+		capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, jacket)
+		ball(n, Vector3(0, 1.75, 0), 0.17, skin)
+		cyl(n, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))                 # écharpe verte reconnaissable
+		box(n, Vector3(0.12, 1.28, -0.28), Vector3(0.1, 0.4, 0.05), Color(0.2, 0.62, 0.3), false)
+		box(n, Vector3(0, 1.88, 0), Vector3(0.36, 0.06, 0.34), Color(0.12, 0.12, 0.14), false)
+		box(n, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)   # carnet
 	var l := text3d(n, tag, Vector3(0, 2.3, 0), 0.0028, Color(1, 1, 1), false, 8)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	npc_tag[key] = l

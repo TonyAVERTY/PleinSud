@@ -99,6 +99,22 @@ func _metro_entrance(zone: String, ox: float, lx: float, lz: float, yaw: float) 
 	w.spots["metro_" + zone] = {"point": Vector3(ox + lx, 1.2, lz), "dot": 0.8}
 
 
+func _friend(id: String, label: String, pos: Vector3, color: Color, face: float) -> void:
+	var pn := _person(w, pos, color, face)
+	var tag = w.text3d(pn, label, Vector3(0, 2.3, 0), 0.0028, Color(0.9, 1.0, 0.85), false, 8)
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shp := CylinderShape3D.new()
+	shp.radius = 0.3
+	shp.height = 1.8
+	cs.shape = shp
+	cs.position.y = 0.9
+	body.add_child(cs)
+	pn.add_child(body)
+	extras[id] = pn
+
+
 func _facade(ox: float, cx: float, width: float, face_z: float, normal: float, kind: int, color: Color, h := 9.0, door := 1) -> void:
 	var cz: float = face_z - normal * 3.0
 	w._block(ox + cx, cz, width, 6.0, h, kind, color, face_z, normal, door)
@@ -324,6 +340,8 @@ func _republique() -> void:
 	_bus_stop("republique", ox, -14.0, -9.0, 0.0)
 	_bus_stop("republique", ox, 10.0, 9.0, PI)
 	_metro_entrance("republique", ox, 18.0, 14.0, -PI / 2.0)
+	_friend("ines", "Inès", Vector3(ox + 6.0, 0, -6.0), Color(0.75, 0.3, 0.45), PI)
+	w.spots["nourrice_republique"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}
 	# beaucoup de monde : c'est là que se trouve la clientèle
 	var pc := [Color(0.8, 0.35, 0.3), Color(0.3, 0.45, 0.75), Color(0.8, 0.75, 0.35), Color(0.35, 0.65, 0.5), Color(0.6, 0.4, 0.65), Color(0.25, 0.25, 0.3)]
 	for i in range(16):
@@ -381,4 +399,6 @@ func _sainte_anne() -> void:
 	for k in range(5):
 		_person(w, Vector3(ox - 18.0 + k * 3.4 + 0.65, 0, (11.0 if k % 2 == 0 else 7.5)), pc[k % 4], PI * 0.5 + k)
 	_metro_entrance("sainte_anne", ox, 0.0, 13.5, PI)
+	_friend("nino", "Nino", Vector3(ox - 8.0, 0, 9.0), Color(0.9, 0.6, 0.15), 0.0)
+	w.spots["nourrice_sainte_anne"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}
 	_end("sainte_anne", n0)

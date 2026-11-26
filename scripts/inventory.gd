@@ -61,6 +61,21 @@ func add(id: String, qty := 1) -> int:
 	return qty
 
 
+func room(id: String) -> int:
+	# Place restante pour cet objet (piles entamées + cases vides).
+	var d: Dictionary = defs()
+	if not d.has(id):
+		return 0
+	var mx: int = d[id]["max"]
+	var r := 0
+	for s in slots:
+		if s.is_empty():
+			r += mx
+		elif s["id"] == id:
+			r += mx - int(s["qty"])
+	return r
+
+
 func remove(id: String, qty := 1) -> bool:
 	if qty <= 0 or count(id) < qty:
 		return false
