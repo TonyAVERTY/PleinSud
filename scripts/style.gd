@@ -79,6 +79,7 @@ const BORDER_W := 1
 const FOCUS_GAP_W := 2
 const FOCUS_RING_W := 3
 const TARGET_H := 48        # hauteur minimale d'une cible
+const CHEVRON_PAD := 40     # marge gauche des choix : place du chevron « › » de sélection
 const SHADOW_PANEL := Color(0, 0, 0, 0.45)
 const SHADOW_PANEL_SIZE := 16
 const SHADOW_PANEL_OFFSET := Vector2(0, 6)
@@ -174,9 +175,27 @@ class RingBox extends StyleBox:
 		ring.set_expand_margin_all(FOCUS_GAP_W + FOCUS_RING_W)
 		ring.anti_aliasing = true
 
+	var chevron := Color(0, 0, 0, 0)    # si visible : « › » devant le choix sélectionné
+
 	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		ring.draw(to_canvas_item, rect)
 		gap.draw(to_canvas_item, rect)
+		if chevron.a > 0.0:
+			draw_chevron(to_canvas_item, rect, chevron)
+
+	static func draw_chevron(ci: RID, rect: Rect2, color: Color) -> void:
+		# indicateur de sélection : chevron « › » dans la marge gauche (CHEVRON_PAD), centré verticalement
+		var h := clampf(rect.size.y * 0.24, 9.0, 14.0)
+		var x := rect.position.x + SP_16
+		var y := rect.position.y + rect.size.y * 0.5
+		var pts := PackedVector2Array([Vector2(x, y - h * 0.5), Vector2(x + h * 0.5, y), Vector2(x, y + h * 0.5)])
+		RenderingServer.canvas_item_add_polyline(ci, pts, PackedColorArray([color]), 2.5, true)
+
+
+static func chevron_focus(radius := R_MD, color := ON_ACCENT) -> StyleBox:
+	var r := RingBox.new(radius)
+	r.chevron = color
+	return r
 
 
 # ---------- thème ----------
@@ -204,11 +223,13 @@ static func theme() -> Theme:
 
 	# bouton principal : un seul par écran
 	t.set_type_variation("AccentButton", "Button")
-	t.set_stylebox("normal", "AccentButton", box(ACCENT, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
-	t.set_stylebox("hover", "AccentButton", box(ACCENT_HOVER, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
-	t.set_stylebox("pressed", "AccentButton", box(ACCENT_PRESSED, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
-	t.set_stylebox("disabled", "AccentButton", box(Color(ACCENT, 0.25), Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
-	t.set_stylebox("focus", "AccentButton", focus_box())
+	# marge gauche et droite égales à CHEVRON_PAD : le texte ne bouge pas quand le chevron apparaît
+	var acc_pad := Vector2(CHEVRON_PAD, SP_12)
+	t.set_stylebox("normal", "AccentButton", box(ACCENT, Color(0, 0, 0, 0), R_MD, 0, acc_pad))
+	t.set_stylebox("hover", "AccentButton", box(ACCENT_HOVER, Color(0, 0, 0, 0), R_MD, 0, acc_pad))
+	t.set_stylebox("pressed", "AccentButton", box(ACCENT_PRESSED, Color(0, 0, 0, 0), R_MD, 0, acc_pad))
+	t.set_stylebox("disabled", "AccentButton", box(Color(ACCENT, 0.25), Color(0, 0, 0, 0), R_MD, 0, acc_pad))
+	t.set_stylebox("focus", "AccentButton", chevron_focus())
 	t.set_font("font", "AccentButton", body_font(true))
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, "AccentButton", ON_ACCENT)
@@ -216,10 +237,10 @@ static func theme() -> Theme:
 
 	# ligne de menu : texte seul, survol teinté, focus = ligne pleine sodium + anneau
 	t.set_type_variation("MenuRow", "Button")
-	var row_pad := Vector2(SP_24, SP_12)
+	var row_pad := Vector2(CHEVRON_PAD, SP_12)
 	var row_empty := StyleBoxEmpty.new()
 	row_empty.content_margin_left = row_pad.x
-	row_empty.content_margin_right = row_pad.x
+	row_empty.content_margin_right = SP_24
 	row_empty.content_margin_top = row_pad.y
 	row_empty.content_margin_bottom = row_pad.y
 	t.set_stylebox("normal", "MenuRow", row_empty)
@@ -229,7 +250,7 @@ static func theme() -> Theme:
 	t.set_stylebox("hover_pressed", "MenuRow", box(ACCENT_PRESSED, Color(0, 0, 0, 0), R_MD, 0, row_pad))
 	t.set_stylebox("focus", "MenuRow", MenuRowFocus.new())
 	t.set_color("font_color", "MenuRow", TEXT)
-	t.set_color("font_hover_color", "MenuRow", TEXT)
+	t.set_color("font_hover_color", "MenuRow", ON_ACCENT)   # le survol prend aussi le focus (une seule sélection)
 	t.set_color("font_pressed_color", "MenuRow", ON_ACCENT)
 	t.set_color("font_hover_pressed_color", "MenuRow", ON_ACCENT)
 	t.set_color("font_focus_color", "MenuRow", ON_ACCENT)
@@ -314,6 +335,7 @@ class MenuRowFocus extends StyleBox:
 	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		ring.draw(to_canvas_item, rect)
 		fill.draw(to_canvas_item, rect)
+		RingBox.draw_chevron(to_canvas_item, rect, ON_ACCENT)
 
 
 # ---------- composants ----------

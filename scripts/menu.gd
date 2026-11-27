@@ -148,6 +148,7 @@ func _btn(parent: Control, text: String, cb: Callable, accent := false, width :=
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.theme_type_variation = "AccentButton" if accent else "MenuRow"
+	b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())   # un seul indicateur de sélection
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b

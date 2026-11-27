@@ -87,6 +87,7 @@ func _button(text: String, cb: Callable, accent := false) -> Button:
 	b.custom_minimum_size = Vector2(520, 52)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.theme_type_variation = "AccentButton" if accent else "MenuRow"
+	b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())   # un seul indicateur de sélection
 	b.pressed.connect(cb)
 	menu_page.add_child(b)
 	return b
