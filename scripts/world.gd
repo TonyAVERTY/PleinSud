@@ -205,8 +205,62 @@ func build() -> void:
 	npcs["malo"] = _make_npc("malo", Vector3(19.4, 0.0, 6.8))
 	for k in npcs:
 		npc_home[k] = npcs[k].position
+	merge_static(self)
+	for z in rennes.roots:
+		merge_static(rennes.roots[z])
 	GameSettings.video_changed.connect(apply_quality)
 	apply_quality()
+
+
+func merge_static(root: Node3D) -> void:
+	# Fusionne les décors sans collision (boîtes, cylindres, sphères) de même matériau en blocs de 16 m :
+	# beaucoup moins d'appels de rendu, sans perdre le culling. Les nœuds nommés, translucides ou à enfants restent tels quels.
+	var groups := {}
+	for c in root.get_children():
+		var mi := c as MeshInstance3D
+		if mi == null or mi.get_child_count() > 0 or not mi.visible or mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or _stars.has(mi):
+			continue
+		if not (mi.name.begins_with("@") or mi.name.begins_with("MeshInstance3D")):
+			continue
+		var m := mi.mesh
+		if not (m is BoxMesh or m is CylinderMesh or m is SphereMesh or m is CapsuleMesh):
+			continue
+		var mat := mi.material_override
+		var key := ""
+		if mat is StandardMaterial3D:
+			var sm := mat as StandardMaterial3D
+			if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+				continue
+			key = "s|%s|%s|%.2f|%.2f|%.2f" % [sm.albedo_color.to_html(), sm.emission.to_html() if sm.emission_enabled else "-", sm.emission_energy_multiplier if sm.emission_enabled else 0.0, sm.roughness, sm.metallic]
+		elif mat is ShaderMaterial:
+			key = "m|%d" % mat.get_instance_id()
+		else:
+			continue
+		var cell := "%d|%d" % [floori(mi.position.x / 16.0), floori(mi.position.z / 16.0)]
+		var gk := key + "|" + cell
+		if not groups.has(gk):
+			groups[gk] = {"mat": mat, "items": []}
+		groups[gk]["items"].append(mi)
+	var merged := 0
+	for gk in groups:
+		var items: Array = groups[gk]["items"]
+		if items.size() < 3:
+			continue
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for mi in items:
+			st.append_from(mi.mesh, 0, mi.transform)
+		var am := st.commit()
+		var out := MeshInstance3D.new()
+		out.mesh = am
+		out.material_override = groups[gk]["mat"]
+		root.add_child(out)
+		for mi in items:
+			root.remove_child(mi)
+			mi.queue_free()
+		merged += items.size()
+	if merged > 0:
+		print("fusion décor : %d éléments regroupés (%s)" % [merged, root.name])
 
 
 func apply_quality() -> void:

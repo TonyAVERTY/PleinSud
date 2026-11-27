@@ -173,3 +173,9 @@
 - Rue : bitume avec gravillons, rapiéçages, fissures et flaques ; trottoirs avec arêtes biseautées, taches et chewing-gums. Chaussée de Gares : passage piéton, plaques d'égout, avaloirs, lignes de rive.
 - Captures : `docs/captures/apresE_*` (dont 7 et 8 : façades voisines et immeubles d'en face).
 - Limites : intérieurs peu variés (3 décors tirés au hasard), pas de vitrines de commerces spécifiques (boulangerie) hors la laverie existante ; les quartiers piétons n'ont pas de marquage au sol ; aucune mesure FPS sur GTX 1050.
+
+## 2026-11-27 — Refonte graphique : correctif des textures de PNJ, performance, export
+- Bug « textures buggées » sur les PNJ : l'export glTF ne rejouait pas les masques « Delete » de MPFB, donc la peau couverte par un vêtement restait dans le maillage et perçait à travers les t-shirts ajustés (taches blanches, bleues, marron). Corrigé dans `tools/blender/charlib.py` (`apply_masks`). Vérifié par portraits de tous les modèles (`docs/captures/apresG_portraits_pnj.png`, mode `--autotest=pnj`).
+- Autres corrections : textures de vêtements en découpe (MASK) ; coiffures posées au sommet réel du crâne (képis, bonnets) ; décimation du maillage retirée des personnages nommés (elle déformait les visages), gardée à 50 % pour les 8 passants.
+- Performance (mode `--autotest=perf`, 1080p, machine de test Intel Iris Xe, pas une GTX 1050) : fusion des décors statiques par blocs de 16 m (`World.merge_static`), pire quartier (République) de 35 à 45 FPS en qualité Moyen (appels de rendu 2342 → 1539) ; 64 FPS en Faible. La GTX 1050 est du même ordre ou légèrement au-dessus de ce GPU intégré, mais ce n'est pas mesuré.
+- Export : modèles d'export Godot 4.7.2 installés (SHA-512 vérifié), préréglage Windows (un seul .exe, PCK intégré) ; `build/windows/PleinSud.exe` (217 Mo), ignoré par git. Le .exe démarre et quitte proprement ; la partie elle-même n'a pas été jouée depuis l'exécutable exporté.

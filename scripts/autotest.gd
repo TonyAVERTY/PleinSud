@@ -138,6 +138,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_characters(game)
 		"perf":
 			await _perf_zones(game)
+		"pnj":
+			await _shots_pnj(game)
 	_finish(mode)
 
 
@@ -2364,6 +2366,52 @@ func _shot(name: String) -> void:
 	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
 
 
+func _shots_pnj(game: Node) -> void:
+	# Gros plan de chaque modèle de personnage (nommés + une variante de passant par modèle) : --shots-dir=...
+	_size_from_args()
+	var dir := "."
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	game.camp.shutters_open = true
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	game.world.talking.clear()
+	var keys: Array = ["laverie", "arret", "malo", "nora", "theo", "yanis", "ines", "nino", "police_1", "police_2"]
+	var seen := {}
+	for k in game.world.actor_keys():
+		if str(k).begins_with("foule_"):
+			var a: Node3D = game.world.actor(k)
+			var mdl: Node = a.get_node_or_null("Modele")
+			if mdl != null:
+				var sig := str(mdl.scene_file_path) + str((mdl.get_child(0) if mdl.get_child_count() > 0 else mdl).name)
+				var kind := "%d" % (int(str(k).trim_prefix("foule_")) % 8)
+				if not seen.has(kind):
+					seen[kind] = k
+	for kk in seen:
+		keys.append(seen[kk])
+	var i := 0
+	for k in keys:
+		var a: Node3D = game.world.actor(k)
+		if a == null:
+			continue
+		var fwd: Vector3 = -a.global_transform.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		game.player.global_position = a.global_position + fwd * 1.7 + Vector3(0, 0.05, 0)
+		var tq: Vector3 = (a.global_position + Vector3(0, 1.45, 0)) - game.player.look_origin()
+		game.player.rotation.y = atan2(-tq.x, -tq.z)
+		game.player.set_pitch(atan2(tq.y, Vector2(tq.x, tq.z).length()))
+		await _frames(12)
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var sz := img.get_size()
+		var r := Rect2i(sz.x / 2 - 330, sz.y / 2 - 380, 660, 760)
+		img.get_region(r).save_png("%s/pnj_%02d_%s.png" % [dir, i, str(k)])
+		i += 1
+	print("  %d portraits enregistrés" % i)
+
+
 func _perf_zones(game: Node) -> void:
 	# À lancer en fenêtre : mesure FPS, appels de rendu et primitives par quartier (--quality=0|1|2, 1 = Moyen).
 	_size_from_args()
@@ -2374,6 +2422,10 @@ func _perf_zones(game: Node) -> void:
 	GameSettings.set_quality(q)
 	GameSettings.set_vsync(false)
 	GameSettings.set_fps_limit(0)
+	for a in OS.get_cmdline_user_args():
+		if a == "--hide=chars":
+			for k in game.world.actor_keys():
+				game.world.actor(k).visible = false
 	game.camp.shutters_open = true
 	game.minutes = 16.0 * 60.0
 	game.world.set_time(game.minutes)
@@ -2522,6 +2574,14 @@ func _shots_refonte(game: Node) -> void:
 	_look_at_point(game, ya.global_position + Vector3(0, 1.5, 0), 2.2)
 	await _frames(30)
 	await _shot(pre + "_6_yanis")
+	# 6b. la patrouille de près (distance de salut)
+	var pol2: Node3D = game.world.actor("police_2")
+	game.player.global_position = pol2.global_position + Vector3(0.9, 0.05, 2.0)
+	var tq2: Vector3 = (pol2.global_position + Vector3(0, 1.4, 0)) - game.player.look_origin()
+	game.player.rotation.y = atan2(-tq2.x, -tq2.z)
+	game.player.set_pitch(atan2(tq2.y, Vector2(tq2.x, tq2.z).length()))
+	await _frames(25)
+	await _shot(pre + "_6b_patrouille_de_pres")
 	# 7. vitrines et fenêtres des immeubles voisins, de jour
 	game.player.global_position = Vector3(-9.0, 0.05, 3.2)
 	game.player.rotation.y = 0.15

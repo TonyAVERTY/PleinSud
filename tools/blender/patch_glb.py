@@ -4,7 +4,7 @@ def patch(path, tints=None):
     jl = struct.unpack('<I', b[12:16])[0]
     j = json.loads(b[20:20 + jl])
     rest = b[20 + jl:]
-    cutout = ("eyebrow", "eyelash", "short", "hair", "afro", "bob", "braid", "long", "ponytail", "fedora")
+    cutout = ("eyebrow", "eyelash", "short", "hair", "afro", "bob", "braid", "long", "ponytail", "fedora", "suit", "shoes")
     for m in j["materials"]:
         n = m["name"].lower()
         m.pop("extensions", None)

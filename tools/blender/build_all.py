@@ -29,7 +29,7 @@ CHARS = {
     "loic": dict(spec=spec(M, age=0.6, height=0.5, weight=0.55, skin="middleage_african_male", clothes=["male_worksuit01", "shoes05"], hair="short03",
                            eyebrows="eyebrow004", eyelashes="eyelashes01"), eyes="brownlight", cap=(0.95, 0.78, 0.12)),
     "inconnu": dict(spec=spec(M, age=0.55, height=0.55, skin="young_caucasian_male", clothes=["male_casualsuit01", "shoes01"], hair="short01",
-                              eyebrows="eyebrow006", eyelashes="eyelashes01"), eyes="grey", tints={"casualsuit01": (0.35, 0.35, 0.4)}, hood=True),
+                              eyebrows="eyebrow006", eyelashes="eyelashes01"), eyes="grey", tints={"casualsuit01": (0.35, 0.35, 0.4)}, cap=(0.1, 0.1, 0.12)),
     "nora": dict(spec=spec(F, age=0.55, skin="young_african_female", clothes=["female_casualsuit01", "shoes03"], hair="braid01",
                            eyebrows="eyebrow009", eyelashes="eyelashes03"), eyes="brownlight"),
     "theo": dict(spec=spec(M, age=0.42, skin="young_asian_male", clothes=["male_casualsuit03", "shoes02"], hair="short04",
@@ -86,7 +86,18 @@ def head_top(rig):
     return (rig.matrix_world @ hb.tail_local).z
 
 
-def decimate_light(objs, ratio):
+def skull_top(base):
+    """Sommet du crâne : plus haut point du maillage de peau fortement lié à l'os de la tête."""
+    gi = base.vertex_groups["head"].index
+    zs = []
+    for v in base.data.vertices:
+        for g in v.groups:
+            if g.group == gi and g.weight > 0.6:
+                zs.append((base.matrix_world @ v.co).z)
+    return max(zs)
+
+
+def decimate_light(objs, ratio, protect_head=False):
     for o in objs:
         if o.type == 'MESH' and ("low-poly" not in o.name) and ("eyebrow" not in o.name) and ("eyelash" not in o.name) and len(o.data.vertices) > 2000:
             bpy.ops.object.select_all(action='DESELECT')
@@ -94,6 +105,9 @@ def decimate_light(objs, ratio):
             o.select_set(True)
             m = o.modifiers.new("Dec", 'DECIMATE')
             m.ratio = ratio
+            if protect_head and "head" in o.vertex_groups:
+                m.vertex_group = "head"
+                m.vertex_group_factor = 8.0
             # Le modificateur doit passer avant celui d'armature pour être appliqué seul.
             bpy.ops.object.modifier_move_to_index(modifier="Dec", index=0)
             bpy.ops.object.modifier_apply(modifier="Dec")
@@ -124,10 +138,10 @@ def make(name, c):
         bpy.ops.object.shade_smooth()
         extra.append(sc)
     if c.get("kepi"):
-        extra.append(add_prop(rig, name + ".kepi", "kepi", (0, 0.0, ht - 0.02), (0.1, 0.1), (0.05, 0.08, 0.2), "head"))
-        extra.append(add_prop(rig, name + ".visiere", "box", (0, -0.1, ht - 0.05), (0.17, 0.12, 0.012), (0.04, 0.06, 0.14), "head"))
+        extra.append(add_prop(rig, name + ".kepi", "kepi", (0, 0.0, ht - 0.015), (0.085, 0.075), (0.05, 0.08, 0.2), "head"))
+        extra.append(add_prop(rig, name + ".visiere", "box", (0, -0.085, ht - 0.045), (0.14, 0.09, 0.012), (0.04, 0.06, 0.14), "head"))
     if c.get("cap"):
-        extra.append(add_prop(rig, name + ".bonnet", "kepi", (0, 0.0, ht - 0.03), (0.098, 0.07), c["cap"], "head"))
+        extra.append(add_prop(rig, name + ".bonnet", "kepi", (0, 0.0, ht - 0.05), (0.092, 0.06), c["cap"], "head"))
     if c.get("hood"):
         extra.append(add_prop(rig, name + ".capuche", "kepi", (0, 0.04, ht - 0.12), (0.125, 0.2), (0.12, 0.12, 0.14), "head"))
     for o in parts:
@@ -139,9 +153,11 @@ def make(name, c):
     make_all_animations(rig)
     objs = [rig, base] + extra + list(parts)
     bake_shapes(objs)
+    apply_masks(base)
     size = 512 if c.get("light") else 1024
+    # Budget de triangles : seuls les passants sont allégés (la décimation abîme les UV du visage : jamais sur les personnages nommés).
     if c.get("light"):
-        decimate_light([base] + list(parts), 0.4)
+        decimate_light([base] + list(parts), 0.5)
     for im in bpy.data.images:
         if im.size[0] > size or im.size[1] > size:
             im.scale(size, size)

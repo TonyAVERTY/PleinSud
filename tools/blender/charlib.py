@@ -206,3 +206,15 @@ def bake_shapes(objs):
             bpy.context.view_layer.objects.active = o
             o.select_set(True)
             bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+
+
+def apply_masks(base):
+    """Applique les masques « Delete » ajoutés par MPFB : la peau couverte par un vêtement est supprimée
+    (sinon elle perce à travers les tissus ajustés une fois exporté, car l'export ne rejoue pas les modificateurs)."""
+    bpy.ops.object.select_all(action='DESELECT')
+    bpy.context.view_layer.objects.active = base
+    base.select_set(True)
+    for m in list(base.modifiers):
+        if m.type == 'MASK':
+            bpy.ops.object.modifier_move_to_index(modifier=m.name, index=0)
+            bpy.ops.object.modifier_apply(modifier=m.name)
