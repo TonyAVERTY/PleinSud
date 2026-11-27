@@ -1039,6 +1039,35 @@ func glass_material(alpha := 0.12) -> StandardMaterial3D:
 	return m
 
 
+func _back_window() -> void:
+	# Fenêtre en face du bureau : vrai vitrage transparent (légère teinte, reflets discrets) dans un cadre à croisillon.
+	var frame := Color(0.92, 0.9, 0.86)
+	var y := 1.7
+	for k in [-1.0, 1.0]:
+		box(self, Vector3(k * 0.72, y, -7.0), Vector3(0.06, 1.3, 0.14), frame, false)
+	box(self, Vector3(0, 2.35 - 0.03, -7.0), Vector3(1.5, 0.06, 0.14), frame, false)
+	box(self, Vector3(0, 1.05 + 0.03, -7.0), Vector3(1.5, 0.06, 0.14), frame, false)
+	box(self, Vector3(0, y, -7.0), Vector3(0.04, 1.3, 0.1), frame, false)
+	box(self, Vector3(0, y + 0.2, -7.0), Vector3(1.5, 0.04, 0.1), frame, false)
+	var pane := box(self, Vector3(0, y, -7.0), Vector3(1.4, 1.24, 0.04), Color.WHITE, true, 0.0, 1.0, glass_material(0.1))
+	pane.name = "VitrageBureau"
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box(self, Vector3(0, 1.06, -6.86), Vector3(1.7, 0.04, 0.22), Color(0.45, 0.32, 0.2), false)        # tablette intérieure
+	box(self, Vector3(0, 1.03, -7.18), Vector3(1.7, 0.06, 0.24), Color(0.58, 0.58, 0.6), false)        # appui extérieur
+	_backyard()
+
+
+func _backyard() -> void:
+	# Ce qu'on voit par la fenêtre du fond : une cour, un mur bas, deux arbres et l'immeuble d'en face.
+	var wall := surf(0, Color(0.6, 0.58, 0.55), 1.0, 0.95, 0.4)
+	box(self, Vector3(0, 0.9, -10.5), Vector3(16.0, 1.8, 0.3), Color.WHITE, true, 0.0, 1.0, wall)
+	for tx in [-3.4, 3.2]:
+		cyl(self, Vector3(tx, 1.1, -9.0), 0.12, 2.2, Color(0.32, 0.22, 0.14))
+		ball(self, Vector3(tx, 3.0, -9.0), 1.1, Color(0.22, 0.45, 0.24))
+		ball(self, Vector3(tx + 0.5, 2.5, -9.4), 0.8, Color(0.26, 0.5, 0.28))
+	_block(0.0, -22.0, 36.0, 8.0, 13.0, 1, Color(0.72, 0.68, 0.6), -18.0, 1.0, 2)
+
+
 func _studio_window(sx: float) -> void:
 	# Fenêtre du studio : cadre, croisillon, vitrage séparé, appui extérieur et tablette intérieure.
 	var frame := Color(0.9, 0.88, 0.82)
@@ -1238,7 +1267,11 @@ func _studio() -> void:
 		interior.name = "StudioInterieur"
 	box(self, Vector3(-3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
-	box(self, Vector3(0, 1.6, -7.0), Vector3(6.4, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	# Mur du fond percé de la fenêtre sur cour (ouverture de 1,5 m, de 1,05 m à 2,35 m) : piliers, allège et linteau.
+	for bx in [-1.975, 1.975]:
+		box(self, Vector3(bx, 1.6, -7.0), Vector3(2.45, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(0, 0.525, -7.0), Vector3(1.5, 1.05, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	box(self, Vector3(0, 2.775, -7.0), Vector3(1.5, 0.85, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 	# Mur de façade percé de vraies ouvertures (fenêtres à x = ±1,9, de 1,05 m à 2,45 m) : jambages, allèges et linteaux.
 	for jx in [-2.86, 2.86]:
 		box(self, Vector3(jx, 1.6, -1.1), Vector3(0.68, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
@@ -1301,8 +1334,7 @@ func _studio() -> void:
 	box(self, Vector3(4.6, 3.6, -0.97), Vector3(2.0, 0.45, 0.05), Color(0.1, 0.25, 0.55), false, 0.3)
 	text3d(self, "RUE DES GOÉLANDS", Vector3(4.6, 3.6, -0.93), 0.0035, Color(1, 1, 1), false, 4)
 	# fenêtre sur cour (fond) : vitrage de nuit et rideaux
-	box(self, Vector3(0, 1.7, -6.9), Vector3(1.7, 1.3, 0.04), Color(0.92, 0.9, 0.86), false)
-	box(self, Vector3(0, 1.7, -6.87), Vector3(1.5, 1.1, 0.03), Color(0.12, 0.2, 0.42), false, 0.9)
+	_back_window()
 	_curtain_panel(Vector3(0, 1.65, -6.82), -1.0, -0.43, 0.45, 0.86, 1.5, Color(0.6, 0.25, 0.25))
 	_curtain_panel(Vector3(0, 1.65, -6.82), 1.0, 0.43, 0.45, 0.86, 1.5, Color(0.6, 0.25, 0.25))
 	spots["curtains"] = {"point": Vector3(1.05, 1.0, -6.6), "dot": 0.95}

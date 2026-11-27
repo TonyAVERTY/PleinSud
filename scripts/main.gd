@@ -310,7 +310,7 @@ func _daily_view() -> Array:
 
 
 func _save_state() -> Dictionary:
-	return {"money": camp.money, "stock": stock, "day": day, "finished": finished}
+	return {"money": camp.money, "money_c": camp.money_c, "stock": stock, "day": day, "finished": finished}
 
 
 func _sync_world() -> void:
@@ -425,6 +425,10 @@ func _apply_save(d: Dictionary) -> void:
 			player.rotation.y = float(p.get("yaw", 0.0))
 			player.set_pitch(float(p.get("pitch", 0.0)))
 			_validate_player_position.call_deferred()
+	if not camp.debt_end.is_empty():
+		# partie terminée par la dette : on rouvre directement son bilan
+		finished = true
+		_show_debt_bilan.call_deferred()
 
 
 # ---------- position valide du joueur (chargement, arrivée) ----------
@@ -621,6 +625,16 @@ func accept_offer(id: String) -> void:
 
 
 func buy(id: String) -> void:
+	if not camp.can_buy(id):
+		ui.toast("Achat impossible (acte 3 requis ou déjà acheté).", 3.5)
+		GameSettings.play_sfx("nope")
+		_refresh()
+		return
+	var price: int = Balance.CAR_PRICE if id == "car" else Balance.PHONE_PRICE
+	confirm_purchase("Achat", "Voiture" if id == "car" else "Téléphone chiffré", price, func(): _buy_now(id))
+
+
+func _buy_now(id: String) -> void:
 	var before := camp.money
 	if camp.buy(id, zone):
 		_money_event(before)
@@ -687,6 +701,11 @@ func select_lot(id: int) -> void:
 
 
 func buy_ingredient(id: String) -> void:
+	var cost: int = Variants.INGREDIENTS[id]["cost"]
+	confirm_purchase("Graines", "Graines : %s" % Variants.INGREDIENTS[id]["name"], cost, func(): _buy_ingredient_now(id))
+
+
+func _buy_ingredient_now(id: String) -> void:
 	var before := camp.money
 	if camp.buy_ingredient(id):
 		camp.daily_flags["seeds"] = day
@@ -1142,14 +1161,14 @@ func _update_npcs(delta: float) -> void:
 			move_dist = move_to.length()
 			if gun:
 				stop = 0.3      # armé : il va d'abord à la porte, puis ses balles passent par l'ouverture
-			if blocked and bool(st.get("breach", false)) and n.position.z > -0.9 and absf(n.position.x) < 1.3:
+			if blocked and bool(st.get("breach", false)) and n.position.z > -0.9 and absf(n.position.x) < 1.3 and not bool(camp.door["locked"]):
+				# porte fermée mais pas verrouillée : l'agent l'ouvre. Verrouillée, elle reste fermée : il ne peut ni l'ouvrir ni la franchir.
 				st["door_t"] = float(st.get("door_t", 0.0)) + delta
 				if float(st["door_t"]) >= DOOR_BREACH_SECONDS:
 					camp.door["open"] = true
-					camp.door["locked"] = false
 					world.set_door(true)
 					GameSettings.play_sfx("hit")
-					ui.toast("Le policier enfonce ta porte !", 3.0)
+					ui.toast("Le policier ouvre ta porte !", 3.0)
 					blocked = false
 		if dist > 0.01:
 			n.rotation.y = atan2(-to.x, -to.z)
@@ -1699,6 +1718,57 @@ func _start_epilogue() -> void:
 func _epi_release() -> void:
 	player.controls_enabled = true
 	_set_mouse(true)
+
+
+# ---------- découvert maximal : fin de partie « abandon » ----------
+
+const DEBT_END_TEXT := "Tu as abandonné ton objectif de devenir millionnaire."
+
+
+var debt_end_enabled := true      # les tests qui ne portent pas sur la dette le coupent (leurs amendes dépassent −200 €)
+
+
+func _check_debt_end() -> void:
+	if not debt_end_enabled:
+		return
+	if camp.overdraft_breached and camp.debt_end.is_empty() and not finished and not epilogue:
+		_debt_game_over()
+
+
+func _debt_game_over() -> void:
+	# Une seule fois par partie : le bilan est enregistré dans l'emplacement, la simulation s'arrête.
+	camp.overdraft_breached = false
+	camp.debt_end = {"day": day, "balance_c": camp.money_c}
+	finished = true
+	_calm_all()
+	if phone_open:
+		phone_open = false
+		ui.show_phone(false)
+	if dialog_open:
+		_close_dialog()
+	if SaveManager.active_slot >= 1:
+		save_game()
+	_show_debt_bilan()
+
+
+func _show_debt_bilan() -> void:
+	var bal: int = int(camp.debt_end.get("balance_c", camp.money_c))
+	finished = true
+	_card("FIN — Abandon", "%s\n\nSolde final : %s (jour %d)." % [DEBT_END_TEXT, Campaign.fmt_cents(bal), int(camp.debt_end.get("day", day))], "", ["Menu principal"],
+		func(_i): go_to_menu())
+
+
+func confirm_purchase(title: String, label: String, cost: int, on_yes: Callable) -> void:
+	# Affiche le prix et le solde après achat, et prévient quand l'achat ferait passer sous le découvert maximal.
+	var after: int = camp.money_c - cost * 100
+	var txt := "%s\nPrix : %s\nSolde après achat : %s" % [label, Campaign.fmt(cost), Campaign.fmt_cents(after)]
+	if camp.would_breach(cost):
+		txt += "\n⚠ Sous −200 € : l'achat met fin à la partie."
+	_pending_purchase = on_yes
+	open_dialog(title, txt, [{"label": "Acheter", "do": "buy_confirm"}, {"label": "Annuler", "do": "buy_cancel"}])
+
+
+var _pending_purchase := Callable()
 
 
 func _card(title: String, text: String, photo: String, buttons: Array, cb: Callable) -> void:
@@ -2367,6 +2437,13 @@ func _do(action: String) -> void:
 		"malo_refund", "malo_meet", "malo_promise", "malo_ignore":
 			var r := camp.malo_choice(a, day)
 			ui.toast(str(r["text"]), 6.0)
+		"buy_confirm":
+			var cb := _pending_purchase
+			_pending_purchase = Callable()
+			if cb.is_valid():
+				cb.call()
+		"buy_cancel":
+			_pending_purchase = Callable()
 		"malo_m":
 			var r2 := camp.malo_meeting(arg, day)
 			ui.toast(str(r2["text"]), 7.0)
@@ -2517,10 +2594,6 @@ func _friend_help(who: String) -> void:
 
 func _plant_menu() -> void:
 	var now := Campaign.abs_time(day, minutes)
-	if camp.money < Balance.REPLANT_COST:
-		ui.toast("Il te faut %s pour replanter." % Campaign.fmt(Balance.REPLANT_COST), 4.0)
-		GameSettings.play_sfx("nope")
-		return
 	var ch: Array = [{"label": "Weed nature (−%s)" % Campaign.fmt(Balance.REPLANT_COST), "do": "plant_go:"}]
 	for i in Variants.INGREDIENTS:
 		if int(camp.ingredients.get(i, 0)) > 0:
@@ -2737,9 +2810,6 @@ func _use_spot(id: String) -> String:
 				_refresh()
 				return "harvest"
 			if camp.pot["state"] == "empty":
-				if camp.money < Balance.REPLANT_COST:
-					_plant_menu()
-					return "noplant"
 				_plant_menu()
 				return "plantmenu"
 			if camp.water(day):
@@ -3016,6 +3086,7 @@ func _process(delta: float) -> void:
 	_update_chase_music()
 	_update_speaker_focus()
 	_update_sale(delta)
+	_check_debt_end()
 	_update_malo_activity(delta)
 	_update_idle_activities(delta)
 	world.update_npc_anims(delta, player.global_position)

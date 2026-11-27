@@ -175,14 +175,17 @@ func wipe_all() -> void:
 func progress_text(data: Dictionary) -> String:
 	var st: Dictionary = data.get("state", {})
 	if st.get("finished", false):
-		return "Terminée"
+		return "Terminée (abandon)" if (data.get("camp", {}) as Dictionary).get("debt_end", {}).size() > 0 else "Terminée"
 	return "Jour %d" % int(st.get("day", 1))
 
 
 func summary(data: Dictionary) -> String:
 	var st: Dictionary = data.get("state", {})
-	var m := int(st.get("money", st.get("credits", -50)))
-	return "%s%d €  ·  Weed ×%d  ·  %s" % ["−" if m < 0 else "", absi(m), int(st.get("stock", 0)), progress_text(data)]
+	var mc: int = int(st["money_c"]) if st.has("money_c") else int(st.get("money", st.get("credits", -50))) * 100
+	var neg := mc < 0
+	var a := absi(mc)
+	var cents := a % 100
+	return "%s%d%s €  ·  Weed ×%d  ·  %s" % ["−" if neg else "", a / 100, (",%02d" % cents) if cents != 0 else "", int(st.get("stock", 0)), progress_text(data)]
 
 
 func format_date(unix: float) -> String:

@@ -5,7 +5,50 @@ extends RefCounted
 const B := preload("res://scripts/balance.gd")
 const V := preload("res://scripts/variants.gd")
 
-var money := B.START_MONEY
+var money_c := B.START_MONEY * 100     # solde en centimes : seule représentation exacte pour comparer le seuil
+var overdraft_breached := false        # vrai dès que le solde passe strictement sous le découvert maximal
+var debt_end := {}                     # bilan de la fin « abandon » ({"day", "balance_c"}), vide tant que la partie continue
+# `money` reste le solde en euros entiers (arrondi vers le bas) pour tout le code existant ; l'écriture conserve les centimes.
+var money: int:
+	get:
+		return floori(float(money_c) / 100.0)
+	set(v):
+		money_c = v * 100 + posmod(money_c, 100)
+		_check_overdraft()
+
+
+func set_cents(c: int) -> void:
+	money_c = c
+	_check_overdraft()
+
+
+func add_cents(delta: int) -> void:
+	money_c += delta
+	_check_overdraft()
+
+
+func _check_overdraft() -> void:
+	# Règle unique pour tous les débits (achats, métro, frais, loyer, amendes…) : -200,00 € continue, en dessous c'est fini.
+	if money_c < B.OVERDRAFT_LIMIT_CENTS and debt_end.is_empty():
+		overdraft_breached = true
+
+
+func would_breach(cost_euros: int) -> bool:
+	return money_c - cost_euros * 100 < B.OVERDRAFT_LIMIT_CENTS
+
+
+func can_pay(cost_euros: int) -> bool:
+	# Un achat n'est jamais refusé à cause d'un solde négatif : le découvert permet d'aller jusqu'à -200 € ;
+	# au-delà, l'achat est possible mais met fin à la partie (l'écran de confirmation le dit avant).
+	return cost_euros >= 0
+
+
+static func fmt_cents(c: int) -> String:
+	var neg := c < 0
+	var a := absi(c)
+	var s := fmt(a / 100)
+	var cents := a % 100
+	return "%s%s%s €" % ["−" if neg else "", s, (",%02d" % cents) if cents != 0 else ""]
 var act := 1
 var rent_status := "pending"          # pending | late
 var rent_due_day := B.RENT_FIRST_DAY
@@ -767,7 +810,7 @@ func plant_cost(ings: Array) -> int:
 
 
 func plant(now: float, ings: Array = []) -> bool:
-	if pot["state"] != "empty" or money < B.REPLANT_COST:
+	if pot["state"] != "empty" or not can_pay(B.REPLANT_COST):
 		return false
 	for i in ings:
 		if int(ingredients.get(i, 0)) < 1:
@@ -791,7 +834,7 @@ func buy_ingredient(id: String) -> bool:
 	if not V.INGREDIENTS.has(id):
 		return false
 	var cost: int = V.INGREDIENTS[id]["cost"]
-	if money < cost:
+	if not can_pay(cost):
 		return false
 	money -= cost
 	ingredients[id] = int(ingredients.get(id, 0)) + 1
@@ -822,7 +865,7 @@ func nourrice_available() -> bool:
 func nourrice_hire(site: String, day: int) -> bool:
 	var n: Dictionary = nourrices[site]
 	var cfg: Dictionary = B.NOURRICES[site]
-	if not nourrice_available() or n["hired"] or money < int(cfg["setup"]):
+	if not nourrice_available() or n["hired"] or not can_pay(int(cfg["setup"])):
 		return false
 	money -= int(cfg["setup"])
 	n["hired"] = true
@@ -913,9 +956,9 @@ func can_buy(id: String) -> bool:
 	if act < 3:
 		return false
 	if id == "car":
-		return not owns_car and money >= B.CAR_PRICE
+		return not owns_car and can_pay(B.CAR_PRICE)
 	if id == "phone":
-		return not has_crypto and money >= B.PHONE_PRICE
+		return not has_crypto and can_pay(B.PHONE_PRICE)
 	return false
 
 
@@ -1238,7 +1281,7 @@ func task_done(task: Dictionary, day: int) -> bool:
 		"harvest":
 			return not (pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0)))
 		"plant":
-			if pot["state"] == "empty" and money < B.REPLANT_COST:
+			if false:
 				return true
 			return pot["state"] == "growing" and float(pot["ready_at"]) > abs_time(day, 1439.0)
 		"water":
@@ -1296,7 +1339,7 @@ func daily_all_done(day: int) -> bool:
 
 func to_dict() -> Dictionary:
 	return {
-		"money": money, "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
+		"money": money, "money_c": money_c, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
 		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
@@ -1322,7 +1365,9 @@ func _merge(dst: Dictionary, src: Variant) -> void:
 
 func from_dict(d: Dictionary) -> void:
 	# Valeurs par défaut pour les anciennes sauvegardes (clés absentes).
-	money = int(d.get("money", B.START_MONEY))
+	money_c = int(d["money_c"]) if d.has("money_c") else int(d.get("money", B.START_MONEY)) * 100
+	debt_end = (d.get("debt_end", {}) as Dictionary).duplicate()
+	overdraft_breached = false
 	act = clampi(int(d.get("act", 1)), 1, 4)
 	var rs := str(d.get("rent_status", "pending"))
 	rent_status = rs if rs in ["pending", "late"] else "pending"
@@ -1410,3 +1455,5 @@ func from_dict(d: Dictionary) -> void:
 	_merge(departure, d.get("departure", {}))
 	door = {"open": false, "locked": false}
 	_merge(door, d.get("door", {}))
+	if bool(door.get("locked", false)):
+		door["open"] = false          # une porte verrouillée est forcément fermée

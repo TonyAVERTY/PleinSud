@@ -75,6 +75,7 @@ func run(game: Node, mode: String) -> void:
 	# (sinon leur résultat dépendrait de la position de la ronde à l'instant du test).
 	if not ["violence", "tirs", "tirs_vue", "collisions"].has(mode):
 		game._spy_cd = 1.0e9
+	game.debt_end_enabled = mode == "decouvert"
 	match mode:
 		"laverie", "arret":
 			await _test_sale(game, mode)
@@ -166,6 +167,12 @@ func run(game: Node, mode: String) -> void:
 			await _test_rings(game)
 		"tirs":
 			await _test_shots(game)
+		"decouvert":
+			await _test_overdraft(game)
+		"fenetre_bureau":
+			await _shots_desk_window(game)
+		"porte_verrou":
+			await _test_door_lock(game)
 		"tirs_vue":
 			await _shots_tirs(game)
 		"collisions":
@@ -241,6 +248,164 @@ func _shots_tirs(game: Node) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s/tirs_3_fenetre_brisee.png" % dir)
 	print("  vues enregistrées")
+
+
+func _shots_desk_window(game: Node) -> void:
+	# Fenêtre en face du bureau, vue du bureau (jour et nuit) : où le joueur s'assoit : (0,8 ; z = -5,6) face au mur du fond.
+	_size_from_args()
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	game.camp.shutters_open = true
+	game.camp.curtains_closed = false
+	game._sync_world()
+	for st in [["jour", 11.0], ["nuit", 22.0]]:
+		game.minutes = float(st[1]) * 60.0
+		game.world.set_time(game.minutes)
+		game.player.global_position = Vector3(0.45, 0.05, -5.5)
+		var tg := Vector3(0.0, 1.75, -7.0)
+		var d: Vector3 = tg - game.player.look_origin()
+		game.player.rotation.y = atan2(-d.x, -d.z)
+		game.player.set_pitch(atan2(d.y, Vector2(d.x, d.z).length()))
+		await _frames(40)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/bureau_fenetre_%s.png" % [dir, st[0]])
+	# vue du dehors : l'arrière du bâtiment n'est pas accessible ; on montre la même fenêtre depuis la cour
+	game.player.global_position = Vector3(0.0, 0.3, -8.6)
+	var d2: Vector3 = Vector3(0.0, 1.7, -7.0) - game.player.look_origin()
+	game.player.rotation.y = atan2(-d2.x, -d2.z)
+	game.player.set_pitch(atan2(d2.y, Vector2(d2.x, d2.z).length()))
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	await _frames(30)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/bureau_fenetre_cour.png" % dir)
+	print("  vues enregistrées")
+
+
+func _test_overdraft(game: Node) -> void:
+	# Découvert maximal −200,00 € : la partie continue jusqu'à −200,00 € inclus, finit strictement en dessous.
+	await _frames(5)
+	var c = game.camp
+	_check(c.money_c == -5000 and c.money == -50, "départ : −50 € (centimes %d)" % c.money_c)
+	c.set_cents(-19900)
+	await _frames(3)
+	_check(not game.finished and c.debt_end.is_empty(), "−199 € : la partie continue")
+	c.set_cents(-20000)
+	await _frames(3)
+	_check(not game.finished and c.debt_end.is_empty() and not c.overdraft_breached, "−200,00 € : la partie continue")
+	c.set_cents(-19000)
+	game.camp.money -= 10
+	await _frames(3)
+	_check(not game.finished, "−190 € puis une dépense de 10 € (−200 €) : la partie continue")
+	c.set_cents(-20000)
+	_check(not c.would_breach(0) and c.would_breach(1), "depuis −200 €, une dépense de 1 € franchit le seuil (prévu avant achat)")
+	# les achats ne sont pas refusés à cause d'un solde négatif (replantage à −50 €)
+	c.set_cents(-5000)
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	_check(c.plant(0.0, []) and c.money_c == -7000, "replanter à −50 € est possible (−20 € → −70 €)")
+	# juste sous −200 € (−200,01 €) : fin de partie
+	c.set_cents(-20001)
+	await _frames(4)
+	_check(game.finished and not c.debt_end.is_empty() and int(c.debt_end["balance_c"]) == -20001, "−200,01 € : fin de partie, bilan enregistré")
+	_check(game.card_open and DEBT_TEXT_OK(game), "écran de fin affiché avec le texte demandé")
+	# une seule fois : un autre débit ne ré-enregistre rien
+	var first: Dictionary = c.debt_end.duplicate()
+	c.money -= 5
+	await _frames(4)
+	_check(c.debt_end == first, "l'issue n'est enregistrée qu'une fois")
+	# sauvegarde et rechargement : le bilan revient
+	var bal_saved: int = c.money_c
+	var data: Dictionary = {"camp": c.to_dict(), "day": game.day, "minutes": game.minutes, "state": game._save_state()}
+	_check(data["state"]["finished"] and data["camp"]["debt_end"]["balance_c"] == -20001 and data["camp"]["money_c"] == bal_saved, "la sauvegarde contient le bilan (−200,01 €) et le solde exact")
+	game.card_open = false
+	game.ui.hide_card()
+	game.finished = false
+	game._apply_save(data)
+	await _frames(6)
+	_check(game.finished and game.card_open and not game.camp.debt_end.is_empty(), "rechargement : le bilan de la partie terminée s'affiche")
+	_check(game.camp.money_c == bal_saved, "rechargement : solde exact conservé (%d centimes)" % game.camp.money_c)
+	# les autres emplacements restent indépendants : une autre partie n'est pas affectée
+	var c2 = c.get_script().new()
+	_check(c2.debt_end.is_empty() and c2.money_c == -5000 and not c2.overdraft_breached, "une autre partie (autre emplacement) n'est pas affectée")
+	# ancienne sauvegarde (sans money_c) : le solde en euros est converti en centimes
+	var c3 = c.get_script().new()
+	c3.from_dict({"money": -123})
+	_check(c3.money_c == -12300 and c3.money == -123, "ancienne sauvegarde : −123 € converti en centimes")
+	game.card_open = false
+
+
+func DEBT_TEXT_OK(game: Node) -> bool:
+	return game.DEBT_END_TEXT == "Tu as abandonné ton objectif de devenir millionnaire."
+
+
+func _test_door_lock(game: Node) -> void:
+	# Porte verrouillée : même état pour la collision, les interactions et les PNJ ; aucun policier ne la franchit.
+	await _frames(5)
+	var w = game.world
+	var c = game.camp
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.inventory.add("cles", 1)
+	game.inventory.select(0)
+	game._refresh()
+	c.door["open"] = true
+	c.door["locked"] = false
+	w.set_door(true)
+	game._door_do("close")
+	_check(not c.door["open"] and not c.door["locked"], "fermer la porte")
+	game._door_do("lock")
+	_check(not c.door["open"] and c.door["locked"], "verrouiller : fermée et verrouillée")
+	_check(w.door_body.collision_layer == 1 and absf(w.door_pivot.rotation.y) < 0.01, "verrouillée : battant fermé, collision en place")
+	# un policier armé qui veut entrer (enfoncer) ne peut ni l'ouvrir ni la traverser
+	var cop: Node3D = w.actor("police_1")
+	cop.global_position = Vector3(0.0, 0.0, -0.4)
+	game.player.global_position = Vector3(0.0, 0.05, -4.0)
+	game._anger("police_1", false, true, false, true)
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000:
+		await get_tree().process_frame
+		if not game.npc_ai.has("police_1"):
+			game._anger("police_1", false, true, false, true)
+	_check(c.door["locked"] and not c.door["open"], "porte verrouillée : le policier ne l'a ni ouverte ni déverrouillée")
+	_check(cop.global_position.z > -0.95, "le policier est resté dehors (z=%.2f)" % cop.global_position.z)
+	game._calm_all()
+	# même poursuite pour arrestation
+	cop.global_position = Vector3(0.0, 0.0, -0.4)
+	game._anger("police_1", false, false, true, true)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 4000:
+		await get_tree().process_frame
+	_check(c.door["locked"] and not c.door["open"] and cop.global_position.z > -0.95, "poursuite d'arrestation : la porte verrouillée reste fermée")
+	game._calm_all()
+	# non verrouillée mais fermée : un policier peut l'ouvrir (pas la déverrouiller : elle ne l'est pas)
+	c.door["locked"] = false
+	c.door["open"] = false
+	w.set_door(false)
+	cop.global_position = Vector3(0.0, 0.0, -0.4)
+	game._anger("police_1", false, true, false, true)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000 and not c.door["open"]:
+		await get_tree().process_frame
+	_check(c.door["open"] and not c.door["locked"], "porte fermée non verrouillée : un policier peut l'ouvrir")
+	game._calm_all()
+	# sauvegarder → recharger → déverrouiller → ouvrir
+	c.door["open"] = false
+	game._door_do("lock")
+	var data: Dictionary = {"camp": c.to_dict(), "day": game.day, "minutes": game.minutes, "state": game._save_state()}
+	game._apply_save(data)
+	await _frames(4)
+	_check(game.camp.door["locked"] and not game.camp.door["open"] and absf(w.door_pivot.rotation.y) < 0.01, "rechargement : porte toujours verrouillée et fermée")
+	game.inventory.add("cles", 1)
+	game._door_use()
+	_check(not game.camp.door["locked"] and not game.camp.door["open"], "déverrouillée avec la clé (reste fermée)")
+	game._door_do("open")
+	_check(game.camp.door["open"] and not game.camp.door["locked"] and absf(w.door_pivot.rotation.y - PI / 2.0) < 0.01, "puis ouverte")
+	# invariant : verrouillée implique fermée (même si un fichier ancien dit l'inverse)
+	var c4 = c.get_script().new()
+	c4.from_dict({"door": {"open": true, "locked": true}})
+	_check(not c4.door["open"] and c4.door["locked"], "sauvegarde incohérente : verrouillée prime, la porte est fermée")
 
 
 func _test_shots(game: Node) -> void:
@@ -748,7 +913,8 @@ func _test_intro(game: Node) -> void:
 	_check(game.camp.pot["state"] == "empty", "bac vide après récolte")
 	await _frames(2)
 	_check(game.interaction_text.begins_with("Replanter"), "HUD : « %s »" % game.interaction_text)
-	_check(game.interact() == "noplant", "replanter impossible à découvert (−50 €)")
+	_check(game.interact() == "plantmenu" and game.dialog_open, "replanter à −50 € : possible (le découvert le permet)")
+	game.choose_dialog(1) if game._dialog["choices"].size() > 1 else game._close_dialog()
 	c.money = 60
 	var m0: int = c.money
 	_check(game.interact() == "plantmenu" and game.dialog_open, "replanter : choix de l'ingrédient")
@@ -1598,7 +1764,7 @@ func _test_acte3(game: Node) -> void:
 	_check(a.act == 3 and a.notifs.any(func(n): return n["id"] == "acte3_loic"), "jour 20 : acte 3 « Ça commence à faire du bruit »")
 	_check(a.demands.has("nora") and a.demands.has("theo") and int(a.demands["nora"]["qty"]) > 3 and int(a.demands["theo"]["unit"]) > 50, "le réseau s'étend : Nora et Théo, quantités et prix en hausse")
 	# ---- achats
-	_check(not a.can_buy("car"), "voiture : pas assez d'argent")
+	_check(a.can_buy("car"), "voiture : achat possible même avec un petit solde (le découvert est la limite, pas le solde)")
 	a.money = 5000
 	_check(a.buy("car", "gares") and a.money == 5000 - B.CAR_PRICE and a.owns_car and not a.buy("car", "gares"), "voiture achetée une seule fois")
 	_check(a.buy("phone", "gares") and a.has_crypto and a.money == 5000 - B.CAR_PRICE - B.PHONE_PRICE, "téléphone chiffré acheté")
@@ -1711,6 +1877,8 @@ func _test_acte3_game(game: Node) -> void:
 	game.day = 21
 	# voiture
 	game.buy("car")
+	_check(game.dialog_open and "Solde après achat" in game.ui.dialog_text and not c.owns_car, "achat de la voiture : confirmation avec prix et solde après achat")
+	game.choose_dialog(0)
 	_check(c.owns_car and game.world.rennes.cars["gares"].visible and not game.world.rennes.cars["cdg"].visible, "voiture garée à Gares, visible là seulement")
 	_stand_at_spot(game, "car_gares", 1.5)
 	await _frames(3)
@@ -1738,6 +1906,7 @@ func _test_acte3_game(game: Node) -> void:
 	_check(game.interaction_text == "" and c.car_zone == "cdg", "voiture restée à CDG : rien à faire à Gares")
 	# téléphone chiffré
 	game.buy("phone")
+	game.choose_dialog(0)
 	game.toggle_phone()
 	_check(c.has_crypto and game.ui._tab == "dash" and game.ui.phone_body.get_child_count() >= 8, "téléphone chiffré : onglet Tableau groupé")
 	game.ui.show_tab("bank")

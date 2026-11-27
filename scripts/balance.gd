@@ -2,6 +2,7 @@ extends RefCounted
 # Tous les montants, durées et seuils de la campagne : on règle l'équilibrage ici.
 
 const START_MONEY := -50              # solde bancaire au réveil (en euros)
+const OVERDRAFT_LIMIT_CENTS := -20000   # découvert maximal : -200,00 € inclus ; strictement dessous = fin de partie
 const GOAL_MONEY := 1000000           # objectif final : partir dans le Sud
 const RENT := 430                     # loyer mensuel
 const RENT_FIRST_DAY := 5             # premier prélèvement : fin du jour 5
