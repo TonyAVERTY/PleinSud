@@ -136,6 +136,10 @@ func run(game: Node, mode: String) -> void:
 			await _shots_game(game)
 		"refonte":
 			await _shots_refonte(game)
+		"refonte2":
+			await _shots_refonte2(game)
+		"photo_yanis":
+			await _photo_yanis(game)
 		"fenetre":
 			await _test_window(game)
 		"personnages":
@@ -3186,6 +3190,114 @@ func _shots_refonte(game: Node) -> void:
 	game.player.set_pitch(0.1)
 	await _frames(15)
 	await _shot(pre + "_8_immeuble_en_face")
+
+
+func _aim_from(game: Node, from: Vector3, target: Vector3) -> void:
+	# Place le joueur en `from` (pieds) et oriente le regard vers `target`.
+	var p = game.player
+	p.global_position = from
+	var to: Vector3 = target - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _shots_refonte2(game: Node) -> void:
+	# Vues de référence de la phase 2 (même position avant/après) : --prefix=avant2|apres2 --hour=10|22 --only=nom,nom
+	var pre := "avant2"
+	var hour := 10.0
+	var only: Array = []
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--prefix="):
+			pre = a.get_slice("=", 1)
+		if a.begins_with("--hour="):
+			hour = float(a.get_slice("=", 1))
+		if a.begins_with("--only="):
+			only = Array(a.get_slice("=", 1).split(","))
+	_size_from_args()
+	GameSettings.set_quality(1)
+	_items(game)
+	game.camp.owns_car = true
+	game.camp.car_zone = "gares"
+	game.inventory.select(4)          # mains vides : pas de cercle rouge ni de poursuite pendant les vues
+	game._refresh()
+	game._sync_world()
+	game.minutes = hour * 60.0
+	game.world.set_time(game.minutes)
+	game.world.set_door(true)
+	var tag := "jour" if hour >= 7.0 and hour < 19.0 else "nuit"
+	var views := [
+		["01_studio_depuis_entree", Vector3(0.3, 0.05, -1.75), Vector3(-0.6, 1.0, -6.0)],
+		["02_fenetre_depuis_le_lit", Vector3(-2.0, 0.05, -5.2), Vector3(-1.9, 1.5, -1.2)],
+		["03_bureau_de_pres", Vector3(0.8, 0.05, -5.3), Vector3(0.7, 0.8, -6.4)],
+		["04_facade_depuis_la_rue", Vector3(1.0, 0.05, 5.0), Vector3(0.0, 2.2, -1.1)],
+		["05_voiture_profil", Vector3(2.0, 0.05, 1.6), Vector3(2.0, 0.8, 5.6)],
+		["06_voiture_trois_quarts", Vector3(5.6, 0.05, 2.6), Vector3(2.0, 0.7, 5.6)],
+		["07_voiture_vitre", Vector3(2.6, 0.05, 4.2), Vector3(2.3, 0.9, 5.8)],
+		["08_laverie_trottoir", Vector3(10.2, 0.05, 3.2), Vector3(10.2, 1.8, 9.0)],
+		["09_laverie_vitrine", Vector3(9.6, 0.05, 7.6), Vector3(9.4, 1.1, 11.5)],
+		["10_malo_conversation", Vector3.ZERO, Vector3.ZERO],
+		["11_rue_gares", Vector3(14.0, 0.05, 4.0), Vector3(4.0, 2.0, 0.0)],
+		["12_rue_cdg", Vector3(190.0, 0.05, 8.0), Vector3(200.0, 2.5, -10.0)],
+		["13_rue_republique", Vector3(408.0, 0.05, 11.0), Vector3(392.0, 1.8, 2.0)],
+		["14_cafe_des_quais", Vector3(386.0, 0.05, 10.5), Vector3(386.0, 1.6, 16.0)],
+		["15_rue_sainte_anne", Vector3(600.0, 0.05, 4.5), Vector3(594.0, 2.5, -12.0)],
+		["16_fumoir_terrasse", Vector3(592.0, 0.05, 5.0), Vector3(586.0, 1.5, 15.0)],
+		["17_montpellier", Vector3(790.0, 0.05, 2.0), Vector3(800.0, 2.0, -14.0)],
+		["18_balcon_yanis", Vector3(783.0, 0.05, -10.5), Vector3(779.0, 0.6, -13.0)],
+		["19_lit_de_pres", Vector3(-1.2, 0.05, -4.2), Vector3(-2.4, 0.45, -5.6)],
+		["20_chevet_telephone", Vector3(-1.0, 0.05, -5.5), Vector3(-1.6, 0.4, -6.6)],
+		["21_cuisine", Vector3(1.4, 0.05, -4.2), Vector3(2.7, 1.0, -5.0)],
+		["22_voiture_arriere", Vector3(-1.5, 0.05, 3.4), Vector3(2.0, 0.7, 5.6)],
+		["23_laverie_interieur_porte", Vector3(14.4, 0.05, 7.8), Vector3(11.0, 1.0, 14.0)],
+	]
+	for v in views:
+		if not only.is_empty() and not only.has(str(v[0]).substr(0, 2)):
+			continue
+		var talk := str(v[0]) == "10_malo_conversation"
+		if talk:
+			# vraie conversation : Malo se tourne vers le joueur, dialogue ouvert
+			var mn: Node3D = game.world.actor("malo")
+			_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.5)
+			game.open_dialog("Malo", "« Alors. Commande de la dernière fois, je t'écoute. »", [{"label": "Tout est là.", "do": ""}], true)
+			await _frames(110)
+			_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.5)
+		else:
+			_aim_from(game, v[1], v[2])
+		await _frames(45)
+		await _shot("%s_%s_%s" % [pre, v[0], tag])
+		if talk:
+			game.choose_dialog(0)
+			await _frames(10)
+
+
+func _photo_yanis(game: Node) -> void:
+	# Prend la « vieille photo » posée sur la caisse de chevet : Yanis et le héros, plus jeunes, sur une plage.
+	# Sortie : --shots-dir/photo_yanis_brut.png (retouchée ensuite par tools/blender/props/photo_vieillie.py).
+	_size_from_args()
+	game.minutes = 18.2 * 60.0
+	game.world.set_time(game.minutes)
+	var ox := 800.0
+	game.player.global_position = Vector3(ox + 8.0, 0.05, 0.0)
+	await _frames(10)
+	var pair: Array = []
+	for k in [["yanis", -0.24, 0.3], ["crowd_0", 0.24, -0.25]]:
+		var n := Node3D.new()
+		n.position = Vector3(ox + 16.2, 0.0, float(k[1]))
+		n.rotation.y = PI / 2.0 + float(k[2])
+		game.world.add_child(n)
+		game.world.attach_person_model(n, str(k[0]))
+		pair.append(n)
+	var cam := Camera3D.new()
+	cam.fov = 38.0
+	game.world.add_child(cam)
+	cam.global_position = Vector3(ox + 14.75, 1.62, 0.05)
+	cam.look_at(Vector3(ox + 16.2, 1.45, 0.0))
+	cam.current = true
+	game.ui.visible = false
+	await _frames(60)
+	await _shot("photo_yanis_brut")
+	cam.current = false
+	game.ui.visible = true
 
 
 func _size_from_args() -> void:
