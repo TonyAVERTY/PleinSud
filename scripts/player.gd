@@ -50,6 +50,7 @@ func _ready() -> void:
 	shape.shape = cap
 	shape.position.y = 0.875
 	add_child(shape)
+	collision_mask = 3                # décor (1) + corps des PNJ (2)
 	floor_snap_length = 0.4           # redescend une bordure sans tomber
 	head = Node3D.new()
 	head.position.y = 1.62

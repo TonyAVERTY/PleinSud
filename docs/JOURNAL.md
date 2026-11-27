@@ -223,3 +223,11 @@
   - Position sauvegardée devenue invalide : `find_free_position` / `_validate_player_position` (point libre le plus proche, même quartier, même niveau) après chargement.
 - Vérifié sans défaut : longer un mur en diagonale (aucune oscillation), sprint contre façades et fenêtres à 20/30/60/144 Hz de physique (aucune traversée), apparitions (nouvelle partie, réveil, 5 quartiers), pas de trou de sol.
 - Non couvert ou à contrôler à l'œil : affichage des formes de collision (Godot ne le propose que pour les formes créées après son activation), trajet de métro joué en entier (seules les arrivées sont testées), tremblement de caméra à l'écran.
+
+## 2026-11-27 — Policiers : tirs groupés, fenêtre brisée, cercles à la bonne taille
+- Un policier qui tire alerte les autres agents qui voient la scène (rayon sans obstacle entre eux, moins de 30 m) : ils dégainent et tirent aussi (`_alert_cops`). Un agent qui n'a pas la vue sur la scène (mur entre eux) ne réagit pas.
+- Guet par la fenêtre : l'agent qui voit le plant (volets et rideaux ouverts) dégaine et tire au lieu de venir arrêter. La balle suit un rayon (`_fire_clear`) : elle brise la vitre du studio sur son passage (verre et collision retirés, éclats, bruit de verre), un mur ou une porte fermée l'arrête. Les fenêtres brisées sont sauvegardées (`windows_broken`) et restent brisées. L'arrestation reste pour la weed en main.
+- Un agent armé qui n'a pas de ligne de tir rejoint la porte du studio et l'enfonce (même trajet que l'arrestation).
+- Cercles au sol : la taille suit ce qui attire l'attention de l'agent : 9 m et rouge quand tu tiens de la weed (portée de repérage), 2,5 m et ambre sinon. Quand le plant est visible de la rue (volets et rideaux ouverts), deux zones rouges apparaissent devant les fenêtres du studio.
+- Les corps des PNJ passent sur la couche 2 : ils bloquent le joueur (masque 3) mais plus les rayons de visée ni les balles (une personne entre toi et une station ne bloque plus l'interaction).
+- Tests : `tirs` ajouté, `violence` adapté ; ces modes ne dépendent plus de la position de la ronde (guet coupé dans les autres tests). 35 modes verts.

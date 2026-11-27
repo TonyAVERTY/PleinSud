@@ -161,6 +161,8 @@ var _card_cb: Callable = Callable()
 var epi := {}
 var _events_timer := 0.0
 var _sight_t := 0.0
+const NEAR_AWARE := 2.5        # sans rien de suspect, un agent ne remarque que ce qui est tout près
+var _window_zones: Array = []   # zones de rue d'où un agent voit à l'intérieur par une fenêtre dégagée
 var _rings := {}                # clé de policier -> {"root", "disc", "edge"} : cercle de vision au sol
 var _yc := {}
 var _arrest_cd := 0.0
@@ -309,6 +311,7 @@ func _sync_world() -> void:
 	_update_cue()
 	world.set_shutters(camp.shutters_open)
 	world.set_curtains(camp.curtains_closed)
+	world.set_windows_broken(camp.windows_broken)
 	world.set_plant(camp.pot["state"] != "empty")
 
 
@@ -427,7 +430,7 @@ func _spot_ok(p: Vector3) -> bool:
 	cap.height = 1.75
 	q.shape = cap
 	q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0, 0.92, 0))
-	q.collision_mask = 1
+	q.collision_mask = 3
 	q.exclude = [player.get_rid()]
 	if not space.intersect_shape(q, 1).is_empty():
 		return false
@@ -1042,11 +1045,13 @@ func _anger(key: String, armed: bool, gun := false, arrest := false, breach := f
 	var st: Dictionary = npc_ai.get(key, {"armed": false, "gun": false, "arrest": false, "t": ANGER_SECONDS, "cd": 0.6})
 	st["armed"] = bool(st["armed"]) or armed
 	st["gun"] = bool(st["gun"]) or gun
-	if arrest and not bool(st["gun"]):
+	if bool(st["gun"]):
+		st["arrest"] = false
+	elif arrest:
 		st["arrest"] = true
 		st["catch"] = 0.0
-		st["door_t"] = 0.0
-		st["breach"] = breach
+	st["door_t"] = float(st.get("door_t", 0.0))
+	st["breach"] = breach or bool(st.get("breach", false))
 	st["t"] = 40.0 if st["gun"] else ANGER_SECONDS
 	npc_ai[key] = st
 	world.set_angry(key, true, st["armed"], st["gun"])
@@ -1122,10 +1127,12 @@ func _update_npcs(delta: float) -> void:
 		# Le joueur est dans le studio : l'agent passe par la porte (et l'enfonce si elle est fermée).
 		var move_to := to
 		var move_dist := dist
-		if arrest and player.global_position.z < -1.1 and player.global_position.z > -7.0 and absf(player.global_position.x) < 3.1 and n.position.z > -1.5:
+		if (arrest or gun) and player.global_position.z < -1.1 and player.global_position.z > -7.0 and absf(player.global_position.x) < 3.1 and n.position.z > -1.5:
 			move_to = Vector3(0.0, 0.0, -1.5) - n.global_position
 			move_to.y = 0.0
 			move_dist = move_to.length()
+			if gun:
+				stop = 0.3      # armé : il va d'abord à la porte, puis ses balles passent par l'ouverture
 			if blocked and bool(st.get("breach", false)) and n.position.z > -0.9 and absf(n.position.x) < 1.3:
 				st["door_t"] = float(st.get("door_t", 0.0)) + delta
 				if float(st["door_t"]) >= DOOR_BREACH_SECONDS:
@@ -1156,19 +1163,74 @@ func _update_npcs(delta: float) -> void:
 				st["catch"] = maxf(0.0, float(st.get("catch", 0.0)) - delta * 2.0)
 			continue
 		if gun:
-			if dist <= GUN_RANGE and not blocked:
+			if dist <= GUN_RANGE:
 				st["cd"] = float(st["cd"]) - delta
 				if float(st["cd"]) <= 0.0:
 					st["cd"] = GUN_COOLDOWN
 					world.npc_lunge(key, player.global_position, true)
 					GameSettings.play_sfx("shot")
-					damage(GUN_DAMAGE, key)
+					if key.begins_with("police"):
+						_alert_cops(key)
+					if _fire_clear(n):
+						damage(GUN_DAMAGE, key)
 		elif dist <= NPC_REACH and not blocked:
 			st["cd"] = float(st["cd"]) - delta
 			if float(st["cd"]) <= 0.0:
 				st["cd"] = NPC_COOLDOWN
 				world.npc_lunge(key, player.global_position)
 				damage(KNIFE_DAMAGE if st["armed"] else PUNCH_DAMAGE, key)
+
+
+# ---------- tirs : vitres brisées, policiers qui se couvrent ----------
+
+func _fire_clear(shooter: Node3D) -> bool:
+	# Trajectoire de la balle : le verre se brise et la balle continue, un mur ou une porte l'arrête.
+	var origin := shooter.global_position + Vector3(0, 1.3, 0)
+	var target := player.global_position + Vector3(0, 1.1, 0)
+	var space := player.get_world_3d().direct_space_state
+	for i in range(4):
+		var q := PhysicsRayQueryParameters3D.create(origin, target, 1, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return true
+		var col: Object = hit["collider"]
+		var pane: Node = (col as Node).get_parent() if col is Node else null
+		if pane != null and pane.has_meta("glass_x"):
+			var sx: float = float(pane.get_meta("glass_x"))
+			if world.break_window(sx):
+				camp.windows_broken = world.broken_windows.duplicate()
+				ui.toast("La vitre vole en éclats.", 2.0)
+			origin = hit["position"] + (target - origin).normalized() * 0.12
+			continue
+		return false
+	return false
+
+
+func _alert_cops(shooter: String) -> void:
+	# Un policier tire : les autres qui voient la scène (ou l'agent qui tire) dégainent et tirent aussi.
+	var from: Node3D = world.actor(shooter)
+	if from == null:
+		return
+	for k in ["police_1", "police_2"]:
+		if k == shooter:
+			continue
+		var o: Node3D = world.actor(k)
+		if o == null or not o.is_visible_in_tree():
+			continue
+		if npc_ai.has(k) and bool(npc_ai[k]["gun"]):
+			continue
+		var d := Vector2(o.global_position.x - from.global_position.x, o.global_position.z - from.global_position.z).length()
+		if d > 30.0:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(from.global_position + Vector3(0, 1.3, 0), o.global_position + Vector3(0, 1.3, 0), 1, [player.get_rid()])
+		var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+		var sees := hit.is_empty() or d < 4.0
+		if not sees:
+			var hc: Object = hit["collider"]
+			sees = hc is Node and (hc as Node).get_parent() == o       # seul son propre corps les sépare
+		if sees:
+			_anger(k, false, true, false, true)
+			ui.toast("Policier : « Il a tiré ! Feu ! »", 2.5)
 
 
 # ---------- police : soupçons, fouille, arrestation ----------
@@ -1238,7 +1300,22 @@ func _build_police_rings() -> void:
 		root.add_child(edge)
 		for mi in [disc, edge]:
 			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_rings[key] = {"root": root, "disc": dm, "edge": em, "a_disc": 0.10, "a_edge": 0.55}
+		_rings[key] = {"root": root, "disc": dm, "edge": em, "a_disc": 0.10, "a_edge": 0.55, "r": NEAR_AWARE}
+		root.scale = Vector3(NEAR_AWARE / ARREST_SIGHT, 1.0, NEAR_AWARE / ARREST_SIGHT)
+	# zones devant les fenêtres du studio (où un agent qui passe voit le plant si volets et rideaux sont ouverts)
+	for sx in [-1.9, 1.9]:
+		var zn := MeshInstance3D.new()
+		var zm := BoxMesh.new()
+		zm.size = Vector3(1.8, 0.004, 4.5)
+		zn.mesh = zm
+		var zmat := _ring_material(0.16)
+		zmat.albedo_color = Color(1.0, 0.2, 0.15, 0.16)
+		zn.material_override = zmat
+		zn.position = Vector3(sx, 0.09, 1.75)
+		zn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		zn.visible = false
+		world.add_child(zn)
+		_window_zones.append(zn)
 
 
 func _ring_material(alpha: float) -> StandardMaterial3D:
@@ -1252,8 +1329,15 @@ func _ring_material(alpha: float) -> StandardMaterial3D:
 
 
 func _update_police_rings() -> void:
-	# Ambre tant que tout va bien ; rouge quand tu tiens de la weed en main (c'est ce qui te fait repérer).
+	# La taille du cercle = ce qui attire l'attention de l'agent :
+	#  - weed en main : 9 m (il te repère de loin et veut t'interpeller), rouge ;
+	#  - sinon : 2,5 m seulement (il ne remarque que ce qui est tout près), ambre.
+	# Devant les fenêtres du studio, une zone rouge apparaît quand le plant est visible de la rue.
 	var danger: bool = player.held_id == "brume" and inventory.count("brume") > 0
+	var exposed: bool = camp.shutters_open and not camp.curtains_closed and camp.pot["state"] != "empty" and not epilogue
+	for z in _window_zones:
+		z.visible = exposed and zone == "gares"
+	var target_r := ARREST_SIGHT if danger else NEAR_AWARE
 	for key in _rings:
 		var r: Dictionary = _rings[key]
 		var cop: Node3D = world.actor(key)
@@ -1261,6 +1345,9 @@ func _update_police_rings() -> void:
 		root.visible = cop != null and cop.is_visible_in_tree() and not npc_ai.has(key) and not epilogue
 		if not root.visible:
 			continue
+		r["r"] = lerpf(float(r["r"]), target_r, 0.12)
+		var k: float = float(r["r"]) / ARREST_SIGHT
+		root.scale = Vector3(k, 1.0, k)
 		var col := Color(1.0, 0.2, 0.15) if danger else Color(1.0, 0.75, 0.2)
 		(r["disc"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.11 if danger else 0.06)
 		(r["edge"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.65 if danger else 0.4)
@@ -1294,9 +1381,9 @@ func _check_window_spy(delta: float) -> void:
 	camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
 	if not camp.has_decision("police_saw_plant"):
 		camp.decide("police_saw_plant", day, "Un agent a vu ton plant par la fenêtre du studio.")
-	_anger(spotter, false, false, true, true)
+	_anger(spotter, false, true, false, true)
 	GameSettings.play_sfx("siren")
-	ui.toast("Le policier colle son nez à ta fenêtre : « Hé ! C'est quoi ça, chez vous ?! » Il fonce vers ta porte. Fuis, ou ferme-lui la porte au nez… il l'enfoncera.", 8.0)
+	ui.toast("Policier : « C'est quoi ça, chez vous ?! Plus un geste ! »", 5.0)
 
 
 func _update_chase_music() -> void:

@@ -30,6 +30,8 @@ var bed_point := Vector3(-2.4, 0.6, -5.6)
 var spots := {}              # id -> {"point", "dot"} : endroits où l'on peut interagir
 var shutters: Node3D
 var front_shutters: Node3D
+var window_panes := {}          # abscisse -> vitrage cassable de la façade du studio
+var broken_windows: Array = []
 var front_glows: Array = []
 var curtain_panels: Array = []
 var plant_node: Node3D
@@ -205,11 +207,25 @@ func build() -> void:
 	npcs["malo"] = _make_npc("malo", Vector3(19.4, 0.0, 6.8))
 	for k in npcs:
 		npc_home[k] = npcs[k].position
+	_npc_bodies_to_layer2()
 	merge_static(self)
 	for z in rennes.roots:
 		merge_static(rennes.roots[z])
 	GameSettings.video_changed.connect(apply_quality)
 	apply_quality()
+
+
+func _npc_bodies_to_layer2() -> void:
+	# Les corps des PNJ sont sur la couche 2 : ils bloquent le joueur (son masque inclut 2) mais ni les rayons de visée
+	# ni les balles (masque 1) : une personne qui passe entre toi et une station de métro ne t'empêche pas d'interagir.
+	for k in actor_keys():
+		var a := actor(k)
+		if a == null:
+			continue
+		for c in a.get_children():
+			if c is StaticBody3D:
+				(c as StaticBody3D).collision_layer = 2
+				(c as StaticBody3D).collision_mask = 0
 
 
 func merge_static(root: Node3D) -> void:
@@ -473,6 +489,61 @@ func set_shutters(open: bool) -> void:
 	front_shutters.visible = not open
 	for g in front_glows:
 		g.visible = open
+
+
+func is_window_broken(sx: float) -> bool:
+	return broken_windows.has(sx)
+
+
+func set_windows_broken(list: Array) -> void:
+	# Restaure l'état (chargement) sans effet ni son.
+	for sx in window_panes:
+		_set_pane(sx, list.has(sx))
+	broken_windows = list.duplicate()
+
+
+func _set_pane(sx: float, broken: bool) -> void:
+	var pane: MeshInstance3D = window_panes.get(sx)
+	if pane == null:
+		return
+	pane.visible = not broken
+	for c in pane.get_children():
+		if c is StaticBody3D:
+			(c as StaticBody3D).collision_layer = 0 if broken else 1
+
+
+func break_window(sx: float) -> bool:
+	# Une balle brise la vitre : le verre disparaît, la collision aussi, des éclats retombent à l'intérieur.
+	if broken_windows.has(sx) or not window_panes.has(sx):
+		return false
+	broken_windows.append(sx)
+	_set_pane(sx, true)
+	GameSettings.play_sfx("glass")
+	var shards := CPUParticles3D.new()
+	shards.amount = 46
+	shards.one_shot = true
+	shards.explosiveness = 0.95
+	shards.lifetime = 1.4
+	shards.direction = Vector3(0, 0.25, -1)
+	shards.spread = 55.0
+	shards.initial_velocity_min = 1.0
+	shards.initial_velocity_max = 3.2
+	shards.gravity = Vector3(0, -9.8, 0)
+	shards.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	shards.emission_box_extents = Vector3(0.55, 0.65, 0.02)
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.05, 0.05, 0.008)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.8, 0.92, 1.0, 0.7)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.material = sm
+	shards.mesh = bm
+	shards.position = Vector3(sx, 1.75, -1.1)
+	add_child(shards)
+	shards.emitting = true
+	get_tree().create_timer(2.5).timeout.connect(shards.queue_free)
+	return true
 
 
 func set_curtains(closed: bool) -> void:
@@ -745,6 +816,8 @@ func _studio_window(sx: float) -> void:
 	box(self, Vector3(sx, y + 0.2, -1.1), Vector3(1.24, 0.04, 0.1), frame, false)
 	var pane := box(self, Vector3(sx, y, -1.1), Vector3(1.18, 1.34, 0.05), Color.WHITE, true, 0.0, 1.0, glass_material())
 	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pane.set_meta("glass_x", sx)
+	window_panes[sx] = pane
 	box(self, Vector3(sx, 1.02, -0.9), Vector3(1.5, 0.06, 0.3), Color(0.58, 0.58, 0.6), false)
 	box(self, Vector3(sx, 1.06, -1.27), Vector3(1.4, 0.04, 0.24), Color(0.45, 0.32, 0.2), false)
 	for k in [-1.0, 1.0]:

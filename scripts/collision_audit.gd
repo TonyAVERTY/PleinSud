@@ -84,7 +84,7 @@ func capsule_free(pos: Vector3) -> bool:
 	cap.height = 1.75
 	q.shape = cap
 	q.transform = Transform3D(Basis.IDENTITY, pos + Vector3(0, 0.9, 0))
-	q.collision_mask = 1
+	q.collision_mask = 3
 	q.exclude = [game.player.get_rid()]
 	return space().intersect_shape(q, 1).is_empty()
 

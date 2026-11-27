@@ -13,6 +13,7 @@ var rent_amount := B.RENT
 var rent_paid_count := 0
 var shutters_open := false
 var curtains_closed := false
+var windows_broken: Array = []     # abscisses (x) des fenêtres du studio brisées par des tirs
 var pot := {}
 var demands := {}                     # client -> {qty, unit, state, accepted_at, special, deadline, min_quality}
 var notifs: Array = []                # {id, from, title, text, read, choices, answered}
@@ -1296,7 +1297,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -1329,6 +1330,7 @@ func from_dict(d: Dictionary) -> void:
 	rent_paid_count = int(d.get("rent_paid_count", 0))
 	shutters_open = bool(d.get("shutters_open", false))
 	curtains_closed = bool(d.get("curtains_closed", false))
+	windows_broken = (d.get("windows_broken", []) as Array).duplicate()
 	var p: Variant = d.get("pot", null)
 	if typeof(p) == TYPE_DICTIONARY and ["ready", "growing", "empty"].has(str(p.get("state", ""))):
 		pot = {"state": str(p["state"]), "yield": int(p.get("yield", 0)), "ready_at": float(p.get("ready_at", 0.0)),

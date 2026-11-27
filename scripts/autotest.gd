@@ -71,6 +71,10 @@ func run(game: Node, mode: String) -> void:
 	_game = game
 	await _frames(2)
 	print("== autotest : ", mode)
+	# Les patrouilleurs qui voient le plant par la fenêtre dégainent : on coupe ce guet pour les tests qui n'en parlent pas
+	# (sinon leur résultat dépendrait de la position de la ronde à l'instant du test).
+	if not ["violence", "tirs", "tirs_vue", "collisions"].has(mode):
+		game._spy_cd = 1.0e9
 	match mode:
 		"laverie", "arret":
 			await _test_sale(game, mode)
@@ -156,11 +160,153 @@ func run(game: Node, mode: String) -> void:
 			await _shots_stamina(game)
 		"cercles":
 			await _test_rings(game)
+		"tirs":
+			await _test_shots(game)
+		"tirs_vue":
+			await _shots_tirs(game)
 		"collisions":
 			var aud = preload("res://scripts/collision_audit.gd").new()
 			add_child(aud)
 			failures += await aud.run(game)
 	_finish(mode)
+
+
+func _shots_tirs(game: Node) -> void:
+	_size_from_args()
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	var w = game.world
+	var c = game.camp
+	game.minutes = 14.0 * 60.0
+	w.set_time(game.minutes)
+	c.shutters_open = true
+	c.curtains_closed = false
+	c.pot = {"state": "ready", "yield": 5, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	game._sync_world()
+	var c1: Node3D = w.actor("police_1")
+	var c2: Node3D = w.actor("police_2")
+	c1.global_position = Vector3(2.5, 0.0, 1.3)
+	c2.global_position = Vector3(3.7, 0.0, 1.3)
+	for i in range(game.inventory.slots.size()):
+		if not game.inventory.is_empty(i) and game.inventory.slots[i]["id"] == "brume":
+			game.inventory.remove("brume", game.inventory.count("brume"))
+	game._refresh()
+	game._arrest_cd = 1.0e9
+	game._spy_cd = 1.0e9
+	var cam_pos := Vector3(-3.0, 8.0, 9.0)
+	var shots := [["1_sans_weed", false], ["2_weed_en_main", true]]
+	for sh in shots:
+		if sh[1]:
+			game.inventory.add("brume", 2)
+			game.inventory.select(0)
+			game._refresh()
+		game.player.global_position = cam_pos
+		var look: Vector3 = Vector3(1.5, 0.0, 1.0) - game.player.look_origin()
+		game.player.rotation.y = atan2(-look.x, -look.z)
+		game.player.set_pitch(atan2(look.y, Vector2(look.x, look.z).length()))
+		game.player.velocity = Vector3.ZERO
+		await _frames(70)
+		game.player.global_position = cam_pos
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/tirs_%s.png" % [dir, sh[0]])
+	# fenêtre brisée vue de l'intérieur, éclats en l'air
+	game.player.global_position = Vector3(-1.9, 0.05, -3.4)
+	game.player.rotation.y = PI
+	game.player.set_pitch(0.05)
+	await _frames(5)
+	w.break_window(-1.9)
+	await get_tree().create_timer(0.25).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/tirs_3_fenetre_brisee.png" % dir)
+	print("  vues enregistrées")
+
+
+func _test_shots(game: Node) -> void:
+	# Tirs de la police : vitres brisées, trajectoire arrêtée par les murs, autres agents qui tirent aussi, taille des cercles.
+	await _frames(5)
+	var w = game.world
+	var c = game.camp
+	c.shutters_open = true
+	c.curtains_closed = false
+	game._sync_world()
+	var c1: Node3D = w.actor("police_1")
+	var c2: Node3D = w.actor("police_2")
+	# 1. la vitre se brise au premier tir qui la traverse ; elle ne bloque plus ensuite
+	c1.global_position = Vector3(-1.9, 0.0, 1.3)
+	game.player.global_position = Vector3(-1.9, 0.05, -3.0)
+	await _frames(3)
+	_check(not w.is_window_broken(-1.9), "la vitre est intacte au départ")
+	var ok1: bool = game._fire_clear(c1)
+	_check(ok1 and w.is_window_broken(-1.9) and -1.9 in c.windows_broken, "un tir à travers la fenêtre la brise, la balle passe, l'état est mémorisé")
+	var pane: MeshInstance3D = w.window_panes[-1.9]
+	var body := pane.get_child(0) as StaticBody3D
+	_check(not pane.visible and body.collision_layer == 0, "vitre brisée : plus visible et plus de collision")
+	await _frames(3)
+	_check(game._fire_clear(c1) and not w.is_window_broken(1.9), "le second tir passe sans rien casser d'autre ; l'autre fenêtre reste intacte")
+	# 2. un mur plein arrête la balle ; la porte fermée aussi
+	c1.global_position = Vector3(-3.0, 0.0, 1.3)
+	game.player.global_position = Vector3(-3.0, 0.05, -3.0)
+	await _frames(3)
+	_check(not game._fire_clear(c1), "un mur plein arrête la balle")
+	c.door["open"] = false
+	w.set_door(false)
+	c1.global_position = Vector3(0.0, 0.0, 1.3)
+	game.player.global_position = Vector3(0.0, 0.05, -3.0)
+	await _frames(3)
+	_check(not game._fire_clear(c1), "la porte fermée arrête la balle")
+	# 3. sauvegarde : une fenêtre brisée le reste après rechargement
+	var d: Dictionary = c.to_dict()
+	var c3 = c.get_script().new()
+	c3.from_dict(d)
+	_check(-1.9 in c3.windows_broken and not (1.9 in c3.windows_broken), "fenêtre brisée conservée dans la sauvegarde")
+	w.set_windows_broken([])
+	c.windows_broken = []
+	_check(not w.is_window_broken(-1.9) and (w.window_panes[-1.9] as MeshInstance3D).visible, "réinitialisation : vitre remise")
+	# 4. un policier tire : l'autre, qui voit la scène, dégaine et tire aussi
+	game._calm_all()
+	c1.global_position = Vector3(-6.0, 0.0, 1.3)
+	c2.global_position = Vector3(-4.8, 0.0, 1.3)
+	game.player.global_position = Vector3(-1.0, 0.05, 4.6)
+	game._arrest_cd = 1.0e9
+	game._anger("police_1", false, true)
+	game.npc_ai["police_1"]["cd"] = 0.0
+	var t0 := Time.get_ticks_msec()
+	while not game.npc_ai.has("police_2") and Time.get_ticks_msec() - t0 < 3000:
+		await get_tree().process_frame
+	_check(game.npc_ai.has("police_2") and game.npc_ai["police_2"]["gun"], "le second policier, témoin du tir, dégaine aussi")
+	game._calm_all()
+	# 5. s'il ne voit pas la scène (mur plein entre eux), il ne réagit pas
+	c1.global_position = Vector3(-1.0, 0.0, 1.3)
+	c2.global_position = Vector3(-1.0, 0.0, -3.0)       # dans le studio, porte fermée
+	game.player.global_position = Vector3(3.0, 0.05, 4.6)
+	game._anger("police_1", false, true)
+	game._alert_cops("police_1")
+	_check(not game.npc_ai.has("police_2"), "un policier qui ne voit pas la scène (mur entre eux) ne réagit pas")
+	game._calm_all()
+	# 6. cercles : taille = ce qui attire l'attention
+	game.player.global_position = Vector3(5.0, 0.05, 4.6)
+	for i in range(game.inventory.slots.size()):
+		if not game.inventory.is_empty(i) and game.inventory.slots[i]["id"] == "brume":
+			game.inventory.remove("brume", game.inventory.count("brume"))
+	game._refresh()
+	await _frames(40)
+	var r0: float = float(game._rings["police_1"]["r"])
+	_check(r0 < 3.0, "sans weed en main : cercle réduit à ce qu'ils remarquent de près (%.1f m)" % r0)
+	game.inventory.add("brume", 2)
+	game.inventory.select(0)
+	game._refresh()
+	await _frames(60)
+	var r1: float = float(game._rings["police_1"]["r"])
+	_check(game.player.held_id == "brume" and r1 > 8.0 and absf(game._rings["police_1"]["root"].scale.x - r1 / game.ARREST_SIGHT) < 0.05, "weed en main : cercle à la portée de repérage (%.1f m)" % r1)
+	c.pot = {"state": "ready", "yield": 5, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	await _frames(5)
+	_check(game._window_zones[0].visible, "plant visible de la rue : zone rouge devant les fenêtres")
+	c.curtains_closed = true
+	await _frames(5)
+	_check(not game._window_zones[0].visible, "rideaux fermés : la zone disparaît")
+	c.curtains_closed = false
 
 
 func _test_rings(game: Node) -> void:
@@ -947,7 +1093,7 @@ func _test_transit(game: Node) -> void:
 	# en jeu : ouvrir la station de Gares
 	game.camp.shutters_open = true
 	_stand_at_spot(game, "metro_gares")
-	await _frames(3)
+	await _frames(10)
 	_check(game.interaction_text == "Prendre le métro", "HUD : « %s »" % game.interaction_text)
 	_check(game.interact() == "metro" and game.metro_open and game.ui.metro_panel.visible, "la station s'ouvre")
 	_check(game.ui.metro_buttons.size() == og.size(), "un bouton par trajet (%d)" % og.size())
@@ -1031,7 +1177,7 @@ func _test_transit(game: Node) -> void:
 	_check("cinq minutes" in w.rennes.announcement(8.0 * 60.0 + 55.0), "annonce de gare 5 minutes avant un départ")
 	var pn: Node3D = w.rennes.extras["police_1"]
 	_look_at_point(game, pn.global_position + Vector3(0, 1.2, 0), 1.4)
-	await _frames(3)
+	await _frames(10)
 	_check(game.interaction_text == "Saluer la patrouille", "HUD : « %s »" % game.interaction_text)
 	var seen0: int = game.camp.police_seen
 	_check(game.interact() == "police" and game.camp.police_seen == seen0 + 1 and ("Policier" in game.ui._toast_text or "Policière" in game.ui._toast_text), "dialogue avec la patrouille (jour 1, aucune conséquence)")
@@ -2279,7 +2425,7 @@ func _test_violence(game: Node) -> void:
 	_stand_at_spot(game, "door", 1.0)
 	await _frames(3)
 	_check(game.interaction_text == "Ouvrir la porte", "HUD : « %s »" % game.interaction_text)
-	_check(game.interact() == "door" and c.door["open"] and w.door_body.collision_layer == 0 and absf(w.door_pivot.rotation.y - PI / 2.0) < 0.01, "la porte s'ouvre (plus de collision)")
+	_check(game.interact() == "door" and c.door["open"] and w.door_body.collision_layer == 1 and absf(w.door_pivot.rotation.y - PI / 2.0) < 0.01, "la porte s'ouvre (battant replié, collision à sa place)")
 	game.interact()
 	_check(not c.door["open"] and w.door_body.collision_layer == 1, "la porte se referme")
 	game.inventory.add("cles", 1)
@@ -2457,7 +2603,10 @@ func _test_violence(game: Node) -> void:
 	_check(not game.npc_ai.has("police_1"), "volets fermés : le policier ne voit rien")
 	c.shutters_open = true
 	game._check_window_spy(3.0)
-	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "fenêtre dégagée : il voit le plant et fonce vers la porte")
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and not game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "fenêtre dégagée : il voit le plant, dégaine et va tirer")
+	# la suite vérifie la poursuite pour arrestation (weed en main / plant) : on repart d'un agent en mode arrestation
+	game._calm_all()
+	game._anger("police_1", false, false, true, true)
 	game._update_chase_music()
 	_check(game._chase_on, "musique de poursuite lancée")
 	# fuite : à distance, la prise se relâche
