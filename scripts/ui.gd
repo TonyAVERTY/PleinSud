@@ -57,6 +57,10 @@ var _toast_label: Label
 var _fps_panel: PanelContainer
 var _hearts: Control
 var _bar_panel: Control
+var _stam_root: Control
+var _stam_fill: ColorRect
+var _stam_fade := 0.0
+var _player: Node
 var _clock_panel: PanelContainer
 var _clock_label: Label
 var _phone_clock: Label
@@ -125,6 +129,7 @@ func setup(offers_data: Dictionary) -> void:
 
 
 func bind(game: Node) -> void:
+	_player = game.player
 	game.state_changed.connect(refresh)
 	game.money_changed.connect(_on_money_changed)
 	game.message_received.connect(notify_message)
@@ -279,6 +284,22 @@ func _build_hud() -> void:
 	_hearts.value = _health
 	bv.add_child(_hearts)
 	_bar_panel = bar
+	# jauge d'endurance (sprint) : fine, visible seulement quand elle n'est pas pleine
+	_stam_root = Control.new()
+	_stam_root.custom_minimum_size = Vector2(_s(230), _s(8))
+	_stam_root.modulate.a = 0.0
+	var st_track := ColorRect.new()
+	st_track.color = Color(0.03, 0.04, 0.06, 0.9)
+	st_track.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stam_root.add_child(st_track)
+	_stam_fill = ColorRect.new()
+	_stam_fill.color = Color(0.35, 0.82, 0.95)
+	_stam_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stam_fill.anchor_right = 1.0
+	_stam_root.add_child(_stam_fill)
+	var st_wrap := CenterContainer.new()
+	st_wrap.add_child(_stam_root)
+	bv.add_child(st_wrap)
 	_item_label = Style.label("", _s(16), Style.TEXT)
 	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bv.add_child(_item_label)
@@ -456,7 +477,20 @@ func fps_text() -> String:
 	return _fps_label.text
 
 
+func _update_stamina(delta: float) -> void:
+	if _player == null or _stam_root == null or not is_instance_valid(_stam_root):
+		return
+	var v: float = _player.stamina
+	var show: bool = v < 0.995 or _player.sprinting
+	_stam_fade = move_toward(_stam_fade, 1.0 if show else 0.0, delta * (6.0 if show else 2.5))
+	_stam_root.modulate.a = _stam_fade
+	_stam_fill.anchor_right = clampf(v, 0.0, 1.0)
+	_stam_fill.offset_right = 0.0
+	_stam_fill.color = Color(0.95, 0.55, 0.2) if _player.exhausted else Color(0.35, 0.82, 0.95)
+
+
 func _process(delta: float) -> void:
+	_update_stamina(delta)
 	_fps_timer -= delta
 	if _fps_timer <= 0.0 and _fps_label != null:
 		_fps_timer = 0.25

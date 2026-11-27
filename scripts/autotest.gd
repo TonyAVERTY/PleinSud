@@ -152,7 +152,30 @@ func run(game: Node, mode: String) -> void:
 			await _test_display(game)
 		"sprint":
 			await _test_sprint(game)
+		"jauge":
+			await _shots_stamina(game)
 	_finish(mode)
+
+
+func _shots_stamina(game: Node) -> void:
+	_size_from_args()
+	var dir := "."
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	var pl = game.player
+	pl.global_position = Vector3(1.0, 0.05, 5.0)
+	await _frames(10)
+	for st in [[0.62, false, "mi"], [0.12, true, "epuise"]]:
+		pl.stamina = st[0]
+		pl.exhausted = st[1]
+		pl._stam_wait = 5.0
+		await _frames(40)
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var sz := img.get_size()
+		img.get_region(Rect2i(sz.x / 2 - 400, sz.y - 190, 800, 190)).save_png("%s/jauge_%s.png" % [dir, st[2]])
+	print("  jauges enregistrées")
 
 
 func _run_dist(game: Node, seconds: float) -> float:
@@ -200,6 +223,29 @@ func _test_sprint(game: Node) -> void:
 	_key(KEY_Z, false)
 	await _frames(5)
 	_check(not pl.sprinting, "Z relâché : le sprint s'arrête")
+	# endurance : le sprint s'épuise en ~4 s, puis il faut récupérer ; la police court moins vite que le sprint ET que la marche
+	_check(game.NPC_SPEED + 0.3 < pl.SPEED and pl.SPRINT_SPEED > game.NPC_SPEED * 1.8, "le joueur court plus vite que la police (marche %.1f, sprint %.1f, police %.1f m/s)" % [pl.SPEED, pl.SPRINT_SPEED, game.NPC_SPEED])
+	pl.stamina = 1.0
+	pl.exhausted = false
+	pl.global_position = Vector3(-17.0, 0.05, 4.5)
+	_key(KEY_Z, true)
+	_key(KEY_CTRL, true)
+	var t_run := Time.get_ticks_msec()
+	await _frames(4)
+	while pl.sprinting and Time.get_ticks_msec() - t_run < 8000:
+		await get_tree().physics_frame
+	var run_s := float(Time.get_ticks_msec() - t_run) / 1000.0
+	_check(pl.exhausted and run_s > 3.0 and run_s < 5.0 and not pl.sprinting, "le sprint s'épuise après %.1f s" % run_s)
+	await _frames(20)
+	_check(not pl.sprinting, "épuisé : Ctrl maintenu ne relance pas le sprint")
+	_check(game.ui._stam_root.modulate.a > 0.5 and game.ui._stam_fill.color.r > 0.8, "la jauge est visible et orange quand on est épuisé")
+	_key(KEY_Z, false)
+	_key(KEY_CTRL, false)
+	var t_rec := Time.get_ticks_msec()
+	while pl.exhausted and Time.get_ticks_msec() - t_rec < 8000:
+		await get_tree().physics_frame
+	_check(not pl.exhausted and pl.stamina >= pl.STAMINA_RESTART - 0.01, "récupération : sprint de nouveau possible (%.1f s)" % (float(Time.get_ticks_msec() - t_rec) / 1000.0))
+	pl.stamina = 1.0
 	# un appui simple n'enclenche pas le sprint ; reculer ne sprinte pas
 	_key(KEY_Z, true)
 	await _frames(12)

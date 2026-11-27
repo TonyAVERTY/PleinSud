@@ -5,6 +5,10 @@ const Inventory := preload("res://scripts/inventory.gd")
 
 const SPEED := 4.2
 const SPRINT_SPEED := 6.8
+const STAMINA_DRAIN := 0.25     # par seconde de sprint : 4 s d'effort
+const STAMINA_REGEN := 0.2      # par seconde au repos : 5 s pour tout récupérer
+const STAMINA_DELAY := 0.8      # pause avant la récupération
+const STAMINA_RESTART := 0.3    # après un épuisement, il faut regagner 30 % pour repartir
 const DOUBLE_TAP_S := 0.28     # double appui sur Avancer : sprint jusqu'au relâchement
 const MOUSE_SENS := 0.0025
 const GRAVITY := 20.0
@@ -18,6 +22,9 @@ var pitch := 0.0
 var view_mode := 0          # 0 première personne, 1 vue de dos, 2 vue de face
 var held_id := ""
 var sprinting := false
+var stamina := 1.0
+var exhausted := false
+var _stam_wait := 0.0
 var _fwd_tap_t := 99.0
 var _fwd_double := false
 var punch_t := -1.0
@@ -244,6 +251,20 @@ func _physics_process(delta: float) -> void:
 		run = (Input.is_action_pressed("sprint") or _fwd_double) and v.y < 0.2 and v.length() > 0.1
 	else:
 		_fwd_double = false
+	if exhausted:
+		run = false
+	if run:
+		stamina = maxf(0.0, stamina - STAMINA_DRAIN * delta)
+		_stam_wait = STAMINA_DELAY
+		if stamina <= 0.0:
+			exhausted = true
+			run = false
+	else:
+		_stam_wait = maxf(0.0, _stam_wait - delta)
+		if _stam_wait <= 0.0:
+			stamina = minf(1.0, stamina + STAMINA_REGEN * delta)
+		if exhausted and stamina >= STAMINA_RESTART:
+			exhausted = false
 	sprinting = run
 	var spd := SPRINT_SPEED if run else SPEED
 	velocity.x = dir.x * spd

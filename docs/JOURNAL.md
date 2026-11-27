@@ -202,3 +202,7 @@
 ## 2026-11-27 — Sprint et mode fenêtré
 - Sprint : touche Ctrl maintenue (action « Sprinter », remappable dans Paramètres → Commandes) ou double appui sur Avancer (Z) maintenu jusqu'au relâchement. 6,8 m/s contre 4,2 m/s en marche ; pas de sprint en reculant, téléphone ouvert, en dialogue ou en pause. Pas de jauge d'endurance. Test `sprint`.
 - Paramètres vidéo : passer du plein écran au fenêtré avec une résolution égale à celle de l'écran donnait une fenêtre aussi grande que l'écran (titre hors écran), donc l'impression que rien ne changeait. La fenêtre est maintenant réduite pour tenir dans la zone utilisable. Test `affichage` (fenêtre réelle).
+
+## 2026-11-27 — Endurance du sprint
+- Le sprint consomme une jauge : 4 s d'effort continu, 0,8 s de pause puis 5 s pour tout récupérer ; épuisée, elle doit regagner 30 % avant de relancer le sprint. Petite barre fine au-dessus de la barre d'objets : bleue, orange quand on est épuisé, invisible quand elle est pleine.
+- Vitesses : police 3,2 m/s (3,5 armée), joueur 4,2 en marche et 6,8 en sprint : on distance toujours les agents, et à pied seulement de justesse (la poursuite se joue sur l'endurance). Test `sprint` étendu, mode `jauge` pour les captures.
