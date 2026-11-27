@@ -3015,6 +3015,15 @@ func _perf_zones(game: Node) -> void:
 		if a == "--hide=chars":
 			for k in game.world.actor_keys():
 				game.world.actor(k).visible = false
+		if a == "--hide=glows":
+			for gl in game.world.front_glows:
+				gl.visible = false
+		if a == "--hide=props":
+			for n in game.world.find_children("*", "Node3D", true, false):
+				if n.has_meta("prop") and str(n.get_meta("prop")).contains("boutique"):
+					n.visible = false
+		if a == "--hide=rain":
+			game.world.rain.visible = false
 	game.camp.shutters_open = true
 	game.minutes = 16.0 * 60.0
 	game.world.set_time(game.minutes)
@@ -3023,6 +3032,12 @@ func _perf_zones(game: Node) -> void:
 		["gares", Vector3(14.0, 0.05, 4.0), -0.4, 0.05], ["gares_studio", Vector3(0.0, 0.05, 4.5), 0.0, 0.1], ["cdg", Vector3(-10.0, 0.05, 8.0), -1.1, 0.1],
 		["republique", Vector3(8.0, 0.05, 11.0), 0.5, 0.05], ["sainte_anne", Vector3(0.0, 0.05, 4.5), 0.0, 0.12],
 	]
+	# tour de chauffe : compile les shaders et charge les textures de chaque vue avant de mesurer
+	for v in views:
+		var zw: String = "gares" if str(v[0]).begins_with("gares") else str(v[0])
+		game.player.global_position = (game.Transit.ZONES[zw]["origin"] as Vector3) + (v[1] as Vector3)
+		game.player.rotation.y = v[2]
+		await _frames(30)
 	var worst := 0.0
 	for v in views:
 		var zid: String = "gares" if str(v[0]).begins_with("gares") else str(v[0])

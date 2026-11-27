@@ -90,8 +90,11 @@ func _ground(ox: float, pav_color: Color, shared: Dictionary) -> void:
 	w.slab(w, Vector3(ox, 0.02, 0), Vector3(52, 0.04, 36), false, shared["pav"], holes)
 
 
-func _shared(pav: Color) -> Dictionary:
-	return {"asph": w.surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0), "pav": w.surf(3, pav, 1.0, 0.9, 0.0)}
+func _shared(pav: Color, tex := "", meters := 2.0, tint := Color.WHITE) -> Dictionary:
+	# Sol propre au quartier : texture de dallage (assets/textures/sols) si présente, sinon le motif généré.
+	var a = w.tex_mat("asphalte", 5.0, Color(0.78, 0.78, 0.82))
+	var p = w.tex_mat(tex, meters, tint) if tex != "" else null
+	return {"asph": a if a != null else w.surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0), "pav": p if p != null else w.surf(3, pav, 1.0, 0.9, 0.0)}
 
 
 func _closing(ox: float, color: Color) -> void:
@@ -186,7 +189,8 @@ func _montpellier() -> void:
 	var ox := 800.0
 	var n0 := _begin()
 	var sand := Color(0.66, 0.56, 0.38)
-	w.box(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), Color.WHITE, true, 0.0, 1.0, w.surf(3, Color(0.5, 0.44, 0.34), 1.0, 0.9, 0.0))
+	var mtp_sol = w.tex_mat("calcaire", 2.0, Color(1.3, 1.25, 1.15))
+	w.box(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), Color.WHITE, true, 0.0, 1.0, mtp_sol if mtp_sol != null else w.surf(3, Color(0.5, 0.44, 0.34), 1.0, 0.9, 0.0))
 	w.box(w, Vector3(ox + 14.5, 0.01, 0), Vector3(8, 0.04, 36), sand, false)                       # plage
 	var sea = w.box(w, Vector3(ox + 70.0, 0.06, 0), Vector3(100, 0.1, 160), Color(0.06, 0.32, 0.58), false, 0.5)
 	sea.name = "Mer"
@@ -196,11 +200,14 @@ func _montpellier() -> void:
 	for zz in [-19.5, 19.5]:
 		w.box(w, Vector3(ox, 4, zz), Vector3(64, 8, 4), Color.WHITE, true, 0.0, 1.0, wall)         # murs nord et sud
 	var ochre := [Color(0.88, 0.68, 0.42), Color(0.9, 0.78, 0.55), Color(0.82, 0.55, 0.38)]
+	w.facade_style = "montpellier"
+	w.shops_plan = [{"x": ox - 6.0, "type": "cafe", "name": "La Terrasse"}]
 	_facade(ox, -14.0, 20.0, -16.0, 1.0, 1, ochre[0], 9.0, 1)
 	_facade(ox, 6.0, 20.0, -16.0, 1.0, 1, ochre[1], 10.0, 4)
 	_facade(ox, -10.0, 28.0, 16.0, -1.0, 1, ochre[2], 9.0, 6)
 	_facade(ox, 14.0, 12.0, 16.0, -1.0, 1, ochre[0], 8.0, 2)
-	_label(w, "MONTPELLIER · SAINT-ROCH", Vector3(ox - 22.5, 4.2, 1.0), 0.008, Color(1, 1, 1)).rotation.y = PI / 2.0
+	w.shops_plan = []
+	_street_plate(w, "PLACE SAINT-ROCH · MONTPELLIER", Vector3(ox - 25.95, 3.4, 1.0), PI / 2.0)
 	# palmiers
 	for px in [-14.0, -2.0, 10.0]:
 		for pz in [-6.0, 12.0]:
@@ -214,7 +221,7 @@ func _montpellier() -> void:
 	var par := [Color(0.95, 0.9, 0.8), Color(0.9, 0.5, 0.3), Color(0.3, 0.6, 0.75)]
 	for k in range(4):
 		_table_set(ox, -10.0 + k * 3.6, 6.0 + (k % 2) * 3.0, par[k % 3])
-	_label(w, "LA TERRASSE", Vector3(ox - 6.0, 3.4, 15.2), 0.008, Color(1.0, 0.85, 0.4), true)
+
 	w.spots["mtp_terrasse"] = {"point": Vector3(ox - 5.4, 0.9, 7.5), "dot": 0.85}
 	_friend("yanis", "Yanis", Vector3(ox - 6.2, 0, 7.0), Color(0.25, 0.55, 0.7), 0.0)
 	# plage : trépied du retardateur
@@ -280,6 +287,32 @@ func _crowd(parent: Node, pos: Vector3, color: Color, face := 0.0) -> Node3D:
 	return n
 
 
+func _bikes(x: float, z: float, yaw: float, n: int) -> void:
+	# Arceaux de stationnement avec quelques vélos attachés (près d'une entrée de métro, d'une gare, d'un café).
+	var p := Node3D.new()
+	p.position = Vector3(x, 0, z)
+	p.rotation.y = yaw
+	w.add_child(p)
+	for k in n:
+		var zz := float(k) * 0.9
+		w.model(p, "res://assets/props/arceau.glb", Vector3(0, 0, zz), 0.0, 40.0)
+		if k % 3 != 2:
+			w.model(p, "res://assets/props/velo.glb", Vector3(0.05, 0, zz + 0.28), (0.05 if k % 2 == 0 else -0.06), 40.0)
+	w.solid_box(Vector3(0, 0.5, float(n - 1) * 0.45 + 0.14), Vector3(1.6, 1.0, float(n - 1) * 0.9 + 0.7), p)
+
+
+func _street_plate(parent: Node, text: String, pos: Vector3, yaw := 0.0) -> void:
+	# Plaque de nom de lieu émaillée, posée sur une façade à hauteur de premier étage.
+	var p := Node3D.new()
+	p.position = pos
+	p.rotation.y = yaw
+	parent.add_child(p)
+	var wd := 0.25 + float(text.length()) * 0.085
+	w.box(p, Vector3(0, 0, 0), Vector3(wd + 0.06, 0.46, 0.03), Color(0.95, 0.95, 0.93), false)
+	w.box(p, Vector3(0, 0, 0.018), Vector3(wd, 0.4, 0.01), Color(0.08, 0.2, 0.5), false)
+	w.text3d(p, text, Vector3(0, 0, 0.026), 0.0032, Color(1, 1, 1), false, 0)
+
+
 func _facade(ox: float, cx: float, width: float, face_z: float, normal: float, kind: int, color: Color, h := 9.0, door := 1) -> void:
 	var cz: float = face_z - normal * 3.0
 	w._block(ox + cx, cz, width, 6.0, h, kind, color, face_z, normal, door)
@@ -318,7 +351,8 @@ func _gares_additions() -> void:
 	tsign.rotation.y = -PI / 2.0
 	w.spots["train"] = {"point": Vector3(20.8, 1.2, 7.6), "dot": 0.8}
 	# parvis : bandeau de dalles claires et grand panneau « GARE » sur le bout de rue
-	w.slab(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), false, w._mat(Color(0.62, 0.62, 0.66)), [metro_hole("gares")])
+	var parvis = w.tex_mat("esplanade", 2.0, Color(1.05, 1.05, 1.07))
+	w.slab(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), false, parvis if parvis != null else w._mat(Color(0.62, 0.62, 0.66)), [metro_hole("gares")])
 	w.box(w, Vector3(21.9, 4.0, 4.0), Vector3(0.15, 6.5, 8.0), Color(0.12, 0.14, 0.2), false)
 	_label(w, "GARE DE RENNES", Vector3(21.8, 6.2, 4.0), 0.014, Color(1, 1, 1)).rotation.y = -PI / 2.0
 	if w.model(w, "res://assets/props/departs.glb", Vector3(21.86, 3.45, 4.0), -PI / 2.0, 80.0) == null:
@@ -327,6 +361,7 @@ func _gares_additions() -> void:
 	board.rotation.y = -PI / 2.0
 	_tag_board = ""
 	w.omni(Vector3(19.5, 3.5, 4.0), Color(1.0, 0.85, 0.55), 0.8, 8.0)
+	_bikes(20.4, 0.1, 0.0, 3)
 	# patrouille : deux agents qui font les cent pas sur le trottoir nord
 	var kit := [Color(0.12, 0.17, 0.35), Color(0.12, 0.17, 0.35)]
 	for i in range(2):
@@ -471,9 +506,10 @@ func announcement(minutes: float) -> String:
 func _cdg() -> void:
 	var ox := 200.0
 	var n0 := _begin()
-	var sh := _shared(Color(0.7, 0.7, 0.72))
+	var sh := _shared(Color(0.7, 0.7, 0.72), "calcaire", 2.6, Color(1.05, 1.02, 0.98))
 	_ground(ox, Color(0.7, 0.7, 0.72), sh)
 	_closing(ox, Color(0.5, 0.52, 0.56))
+	w.facade_style = "cdg"
 	# façades modernes, claires, de part et d'autre de l'esplanade
 	_facade(ox, -16.0, 18.0, -16.0, 1.0, 1, Color(0.66, 0.72, 0.78), 12.0, 3)
 	_facade(ox, 4.0, 20.0, -16.0, 1.0, 1, Color(0.78, 0.76, 0.7), 10.0, 5)
@@ -497,7 +533,7 @@ func _cdg() -> void:
 		w._lamp(ox + lx, 12.5)
 	var sign_p := Node3D.new()
 	w.add_child(sign_p)
-	_label(sign_p, "ESPLANADE CHARLES-DE-GAULLE", Vector3(ox, 6.0, -12.9), 0.012, Color(1, 1, 1))
+	_street_plate(sign_p, "ESPLANADE CHARLES-DE-GAULLE", Vector3(ox - 4.0, 3.6, -15.93))
 	# marché de l'après-midi (12 h – 17 h)
 	event_day = Node3D.new()
 	w.add_child(event_day)
@@ -577,7 +613,7 @@ func _bus_stop(zone: String, ox: float, x: float, z: float, yaw: float) -> void:
 func _republique() -> void:
 	var ox := 400.0
 	var n0 := _begin()
-	var sh := _shared(Color(0.6, 0.58, 0.55))
+	var sh := _shared(Color(0.6, 0.58, 0.55), "granit_dalles", 2.0, Color(1.15, 1.15, 1.18))
 	# sol en deux rives ; entre les deux, la rivière (plus bas) et un pont
 	var holes := [metro_hole("republique")]
 	for zc in [-13.5, 13.5]:
@@ -616,17 +652,18 @@ func _republique() -> void:
 		rail.position = Vector3(ox + sx, 0.7, 0)
 		rail.add_child(rcs)
 		w.add_child(rail)
+	w.facade_style = "republique"
+	w.shops_plan = [{"x": ox - 14.0, "type": "cafe", "name": "Café des Quais"}]
 	_facade(ox, -12.0, 26.0, -16.0, 1.0, 0, Color(0.55, 0.52, 0.5), 11.0, 3)
 	_facade(ox, 12.0, 22.0, -16.0, 1.0, 1, Color(0.72, 0.64, 0.5), 10.0, 4)
 	_facade(ox, -8.0, 30.0, 16.0, -1.0, 1, Color(0.62, 0.7, 0.66), 9.0, 7)
 	_facade(ox, 16.0, 16.0, 16.0, -1.0, 0, Color(0.5, 0.5, 0.55), 10.0, 2)
-	# café fictif des quais (futur lieu de stockage)
-	w.box(w, Vector3(ox - 14.0, 3.0, 15.2), Vector3(7.0, 0.8, 0.3), Color(0.1, 0.25, 0.2), false, 0.3)
-	_label(w, "CAFÉ DES QUAIS", Vector3(ox - 14.0, 3.0, 15.0), 0.0075, Color(1.0, 0.85, 0.4), true)
+	# café fictif des quais (futur lieu de stockage) : devanture dans la façade sud (shops_plan)
+	w.shops_plan = []
 	for lx in [-18.0, -6.0, 6.0, 18.0]:
 		w._lamp(ox + lx, -6.0)
 		w._lamp(ox + lx, 6.0)
-	_label(w, "QUAIS · RÉPUBLIQUE", Vector3(ox, 6.5, -12.9), 0.012, Color(1, 1, 1))
+	_street_plate(w, "QUAIS · RÉPUBLIQUE", Vector3(ox + 2.0, 3.6, -15.93))
 	_bus_stop("republique", ox, -14.0, -9.0, 0.0)
 	_bus_stop("republique", ox, 10.0, 9.0, PI)
 	_van("republique", ox, 8.0, -9.5, 0.0)
@@ -634,6 +671,7 @@ func _republique() -> void:
 	w.npcs["nora"] = w._make_npc("nora", Vector3(ox + 4.0, 0.0, 7.0))
 	w.npc_home["nora"] = w.npcs["nora"].position
 	_metro_entrance("republique", ox, 18.0, 14.0, -PI / 2.0)
+	_bikes(ox + 13.0, 12.2, PI / 2.0, 4)
 	_friend("ines", "Inès", Vector3(ox + 6.0, 0, -6.0), Color(0.75, 0.3, 0.45), PI)
 	w.spots["nourrice_republique"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}
 	# beaucoup de monde : c'est là que se trouve la clientèle
@@ -649,10 +687,12 @@ func _republique() -> void:
 func _sainte_anne() -> void:
 	var ox := 600.0
 	var n0 := _begin()
-	var sh := _shared(Color(0.58, 0.54, 0.48))
+	var sh := _shared(Color(0.58, 0.54, 0.48), "pave", 1.6, Color(0.95, 0.92, 0.88))
 	_ground(ox, Color(0.58, 0.54, 0.48), sh)
 	_closing(ox, Color(0.46, 0.43, 0.4))
 	var warm := [Color(0.82, 0.66, 0.46), Color(0.74, 0.55, 0.4), Color(0.85, 0.78, 0.6), Color(0.6, 0.45, 0.38)]
+	w.facade_style = "sainte_anne"
+	w.shops_plan = [{"x": ox - 14.0, "type": "cafe", "name": "Le Fumoir"}]
 	var x := -22.0
 	var i := 0
 	while x < 22.0:
@@ -680,19 +720,20 @@ func _sainte_anne() -> void:
 		_table_set(ox, -18.0 + k * 3.4, 11.0 if k % 2 == 0 else 7.5, par[k % 3])
 	for k in range(3):
 		_table_set(ox, 8.0 + k * 3.6, 9.5, par[(k + 1) % 3])
-	_label(w, "LE FUMOIR · TERRASSE", Vector3(ox - 14.0, 3.4, 15.2), 0.007, Color(1.0, 0.85, 0.4), true)
+	w.shops_plan = []
 	# arbre central et pavage en cercle, lampadaires anciens
 	w.cyl(w, Vector3(ox, 0.04, -2.0), 4.0, 0.08, Color(0.48, 0.44, 0.4), 0.0, Vector3.ZERO, 1.0, 0.8)
 	w.cyl(w, Vector3(ox, 1.4, -2.0), 0.35, 2.8, Color(0.3, 0.2, 0.12))
 	w.ball(w, Vector3(ox, 4.0, -2.0), 2.6, Color(0.25, 0.5, 0.25))
 	for lx in [-16.0, -5.0, 5.0, 16.0]:
 		w._lamp(ox + lx, 3.0)
-	_label(w, "PLACE SAINTE-ANNE", Vector3(ox, 6.5, -9.0), 0.012, Color(1, 1, 1))
+	_street_plate(w, "PLACE SAINTE-ANNE", Vector3(ox + 5.2, 3.2, -10.47))
 	# habitués attablés
 	var pc := [Color(0.5, 0.35, 0.3), Color(0.3, 0.4, 0.55), Color(0.55, 0.5, 0.3), Color(0.4, 0.5, 0.45)]
 	for k in range(5):
 		_crowd(w, Vector3(ox - 18.0 + k * 3.4 + 0.65, 0, (11.0 if k % 2 == 0 else 7.5)), pc[k % 4], PI * 0.5 + k)
 	_metro_entrance("sainte_anne", ox, 0.0, 13.5, PI)
+	_bikes(ox - 9.0, 14.6, PI / 2.0, 3)
 	_player_car("sainte_anne", ox)
 	_friend("nino", "Nino", Vector3(ox - 8.0, 0, 9.0), Color(0.9, 0.6, 0.15), 0.0)
 	w.spots["nourrice_sainte_anne"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}

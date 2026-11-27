@@ -83,6 +83,33 @@ func _mat(color: Color, glow := 0.0, alpha := 1.0, rough := 0.85) -> StandardMat
 	return m
 
 
+var _tex_mats := {}
+
+
+func tex_mat(name: String, meters := 2.0, tint := Color.WHITE, rough := 1.0) -> Material:
+	# Matériau de sol texturé (assets/textures/sols/<nom>_albedo|_normal|_rough.jpg), projeté à plat en coordonnées monde (shaders/sol.gdshader) :
+	# l'échelle (une image = `meters` mètres) reste la même partout, les dalles coupées en morceaux restent raccord.
+	var key := "%s|%.2f|%s" % [name, meters, tint.to_html()]
+	if _tex_mats.has(key):
+		return _tex_mats[key]
+	var base := "res://assets/textures/sols/%s_" % name
+	if not ResourceLoader.exists(base + "albedo.jpg"):
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/sol.gdshader")
+	m.set_shader_parameter("albedo_tex", load(base + "albedo.jpg"))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("meters", meters)
+	if ResourceLoader.exists(base + "normal.jpg"):
+		m.set_shader_parameter("normal_tex", load(base + "normal.jpg"))
+		m.set_shader_parameter("has_normal", true)
+	if ResourceLoader.exists(base + "rough.jpg"):
+		m.set_shader_parameter("rough_tex", load(base + "rough.jpg"))
+		m.set_shader_parameter("has_rough", true)
+	_tex_mats[key] = m
+	return m
+
+
 func surf(kind: int, color: Color, tile := 1.0, rough := 0.9, dirt := 0.35) -> ShaderMaterial:
 	if _shader == null:
 		_shader = load("res://shaders/surface.gdshader")
@@ -381,7 +408,10 @@ func merge_static(root: Node3D) -> void:
 			var sm := mat as StandardMaterial3D
 			if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				continue
-			key = "s|%s|%s|%.2f|%.2f|%.2f" % [sm.albedo_color.to_html(), sm.emission.to_html() if sm.emission_enabled else "-", sm.emission_energy_multiplier if sm.emission_enabled else 0.0, sm.roughness, sm.metallic]
+			if sm.albedo_texture != null or sm.normal_texture != null:
+				key = "t|%d" % sm.get_instance_id()       # matériau texturé : on ne fusionne qu'avec lui-même
+			else:
+				key = "s|%s|%s|%.2f|%.2f|%.2f" % [sm.albedo_color.to_html(), sm.emission.to_html() if sm.emission_enabled else "-", sm.emission_energy_multiplier if sm.emission_enabled else 0.0, sm.roughness, sm.metallic]
 		elif mat is ShaderMaterial:
 			key = "m|%d" % mat.get_instance_id()
 		else:
@@ -824,11 +854,16 @@ func _rain() -> void:
 
 func _ground() -> void:
 	var holes := [Rennes.metro_hole("gares")]
-	slab(self, Vector3(0, -0.2, 4), Vector3(120, 0.4, 80), true, surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0), holes)
-	var pav := surf(3, Color(0.42, 0.42, 0.45), 1.0, 0.9, 0.0)
+	var asph := tex_mat("asphalte", 5.0, Color(0.78, 0.78, 0.82), 1.0)
+	slab(self, Vector3(0, -0.2, 4), Vector3(120, 0.4, 80), true, asph if asph != null else surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0), holes)
+	var pav: Material = tex_mat("esplanade", 2.0, Color(0.82, 0.82, 0.84))
+	if pav == null:
+		pav = surf(3, Color(0.42, 0.42, 0.45), 1.0, 0.9, 0.0)
 	slab(self, Vector3(0, 0.02, 0.75), Vector3(52, 0.04, 3.5), false, pav, holes)
 	box(self, Vector3(0, 0.02, 7.75), Vector3(52, 0.04, 2.5), Color.WHITE, false, 0.0, 1.0, pav)
-	var curb := surf(0, Color(0.6, 0.6, 0.63), 1.0, 0.9, 0.0)
+	var curb: Material = tex_mat("granit_dalles", 1.2, Color(1.25, 1.25, 1.28))
+	if curb == null:
+		curb = surf(0, Color(0.6, 0.6, 0.63), 1.0, 0.9, 0.0)
 	box(self, Vector3(0, 0.03, 2.5), Vector3(52, 0.06, 0.14), Color.WHITE, false, 0.0, 1.0, curb)
 	box(self, Vector3(0, 0.03, 6.5), Vector3(52, 0.06, 0.14), Color.WHITE, false, 0.0, 1.0, curb)
 	var x := -21.0
@@ -856,6 +891,30 @@ func _ground() -> void:
 
 
 const OPEN_W := 1.3          # largeur des ouvertures de façade
+const SHOP_W := 2.4          # largeur d'une vitrine de commerce
+
+# Vocabulaire de façade par quartier : volets, garde-corps, couleur des menuiseries et des enseignes, part de commerces.
+const STYLES := {
+	"gares": {"shutters": 0.12, "shop": 0.22, "rail": "barre", "frame": Color(0.22, 0.24, 0.27), "sign": Color(0.1, 0.12, 0.16), "awning": Color(0.15, 0.3, 0.45)},
+	"cdg": {"shutters": 0.0, "shop": 0.25, "rail": "verre", "frame": Color(0.3, 0.32, 0.34), "sign": Color(0.16, 0.16, 0.18), "awning": Color(0.55, 0.2, 0.18)},
+	"republique": {"shutters": 0.35, "shop": 0.3, "rail": "balcon", "frame": Color(0.12, 0.2, 0.17), "sign": Color(0.08, 0.18, 0.15), "awning": Color(0.12, 0.3, 0.22)},
+	"sainte_anne": {"shutters": 0.7, "shop": 0.4, "rail": "", "frame": Color(0.2, 0.12, 0.08), "sign": Color(0.28, 0.08, 0.06), "awning": Color(0.55, 0.12, 0.1)},
+	"montpellier": {"shutters": 0.85, "shop": 0.35, "rail": "balcon", "frame": Color(0.6, 0.55, 0.45), "sign": Color(0.15, 0.35, 0.4), "awning": Color(0.85, 0.75, 0.55)},
+}
+const SHOP_TYPES := ["epicerie", "boulangerie", "cafe", "librairie", "pharmacie"]
+const SHOP_NAMES := {
+	"epicerie": ["Épicerie du Coin", "Le Panier", "Proxi Goélands", "Alimentation Kerdalu"],
+	"boulangerie": ["Le Fournil", "Au Pain d'Avoine", "Maison Kerbrat"],
+	"cafe": ["Le Ty Zef", "Bar des Lices", "L'Escale"],
+	"librairie": ["Librairie La Marge", "Le Livre Ouvert"],
+	"pharmacie": ["Pharmacie de la Gare", "Pharmacie du Centre"],
+}
+var facade_style := "gares":
+	set(v):
+		facade_style = v
+		_zone_shops.clear()          # chaque quartier tire ses propres commerces, sans doublon
+var _zone_shops: Array = []
+var shops_plan: Array = []          # [{"x": abscisse monde, "type", "name"}] : commerces voulus à un endroit précis
 const SHELL_T := 2.2         # épaisseur de la façade creusée : profondeur des pièces visibles derrière les vitres
 
 
@@ -915,19 +974,24 @@ func _window_interior(x: float, y: float, face_z: float, normal: float, lit: boo
 
 
 func _shell_row(cx: float, w: float, y0: float, y1: float, ys: float, ye: float, xs: Array, face_z: float, normal: float, mat: Material) -> void:
-	# Une rangée de la façade : piliers pleins, allèges et linteaux autour des ouvertures (xs = centres).
+	# Une rangée de la façade : piliers pleins, allèges et linteaux autour des ouvertures.
+	# xs = centres (largeur OPEN_W, hauteur ys-ye) ou [centre, largeur, bas, haut] pour une vitrine.
 	var zc := face_z - normal * SHELL_T * 0.5
 	var left := cx - w * 0.5
 	var right := cx + w * 0.5
-	for xo in xs:
-		var pw: float = (xo - OPEN_W * 0.5) - left
+	for e in xs:
+		var xo: float = e[0] if e is Array else e
+		var ow: float = e[1] if e is Array else OPEN_W
+		var oys: float = e[2] if e is Array else ys
+		var oye: float = e[3] if e is Array else ye
+		var pw: float = (xo - ow * 0.5) - left
 		if pw > 0.01:
 			box(self, Vector3(left + pw * 0.5, (y0 + y1) * 0.5, zc), Vector3(pw, y1 - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
-		if ys - y0 > 0.01:
-			box(self, Vector3(xo, (y0 + ys) * 0.5, zc), Vector3(OPEN_W, ys - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
-		if y1 - ye > 0.01:
-			box(self, Vector3(xo, (ye + y1) * 0.5, zc), Vector3(OPEN_W, y1 - ye, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
-		left = xo + OPEN_W * 0.5
+		if oys - y0 > 0.01:
+			box(self, Vector3(xo, (y0 + oys) * 0.5, zc), Vector3(ow, oys - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
+		if y1 - oye > 0.01:
+			box(self, Vector3(xo, (oye + y1) * 0.5, zc), Vector3(ow, y1 - oye, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
+		left = xo + ow * 0.5
 	if right - left > 0.01:
 		box(self, Vector3((left + right) * 0.5, (y0 + y1) * 0.5, zc), Vector3(right - left, y1 - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
 
@@ -967,18 +1031,39 @@ func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color
 	var wall := surf(kind, color, 0.9, 0.95, 0.4)
 	var bd := d - SHELL_T
 	box(self, Vector3(cx, h * 0.5, face_z - normal * (SHELL_T + bd * 0.5)), Vector3(w, h, bd), Color.WHITE, true, 0.0, 1.0, wall)
+	var st: Dictionary = STYLES.get(facade_style, STYLES["gares"])
 	var ground_xs: Array = []
 	var upper_xs: Array = []
+	var shops := {}                 # abscisse -> [type, nom]
 	var sx := cx - w * 0.5 + 1.6
 	var sk := 0
 	while sx < cx + w * 0.5 - 1.0:
 		if sk != door_slot:
-			ground_xs.append(sx)
+			var plan := _planned_shop(sx)
+			if not plan.is_empty():
+				shops[sx] = plan
+			elif rng.randf() < float(st["shop"]) and sx - SHOP_W * 0.5 > cx - w * 0.5 + 0.25 and sx + SHOP_W * 0.5 < cx + w * 0.5 - 0.25 					and not shops.has(sx - 3.0):
+				var t: String = SHOP_TYPES[rng.randi() % SHOP_TYPES.size()]
+				var nm: String = SHOP_NAMES[t][rng.randi() % SHOP_NAMES[t].size()]
+				if not _zone_shops.has(nm) and not (t == "pharmacie" and _zone_shops.has("pharmacie")):
+					shops[sx] = [t, nm]
+					_zone_shops.append(nm)
+					_zone_shops.append(t)
+			ground_xs.append([sx, SHOP_W, 0.0, 2.6] if shops.has(sx) else sx)
 		upper_xs.append(sx)
 		sx += 3.0
 		sk += 1
 	_shell_row(cx, w, 0.0, 3.4, 1.05, 2.55, ground_xs, face_z, normal, wall)
-	_shell_row(cx, w, 3.4, h, 4.15, 5.65, upper_xs, face_z, normal, wall)
+	# étages : une rangée de fenêtres tous les 3,1 m jusqu'au toit
+	var floors: Array = []
+	var fy := 3.4
+	while fy + 2.4 < h:
+		var top := fy + 3.1 if fy + 3.1 + 2.4 < h else h
+		_shell_row(cx, w, fy, top, fy + 0.75, fy + 2.25, upper_xs, face_z, normal, wall)
+		floors.append(fy + 1.5)
+		fy = top
+	if fy < h - 0.01:
+		box(self, Vector3(cx, (fy + h) * 0.5, face_z - normal * SHELL_T * 0.5), Vector3(w, h - fy, SHELL_T), Color.WHITE, true, 0.0, 1.0, wall)
 	# soubassement et corniche
 	box(self, Vector3(cx, 0.35, face_z + normal * 0.06), Vector3(w + 0.1, 0.7, 0.14), Color(0.3, 0.31, 0.34), false)
 	box(self, Vector3(cx, 3.35, face_z + normal * 0.1), Vector3(w + 0.1, 0.16, 0.24), Color(0.62, 0.62, 0.64), false)
@@ -995,17 +1080,97 @@ func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color
 	for i in range(2):
 		var chx := cx + rng.randf_range(-w * 0.35, w * 0.35)
 		box(self, Vector3(chx, h + 1.8, cz + rng.randf_range(-0.8, 0.8)), Vector3(0.7, 1.8, 0.7), Color.WHITE, false, 0.0, 1.0, surf(0, Color(0.45, 0.28, 0.24), 1.0, 0.95, 0.0))
-	# fenêtres et porte
+	# fenêtres, porte, commerces
 	var slot := 0
 	var x := cx - w * 0.5 + 1.6
+	var shut := float(st["shutters"])
 	while x < cx + w * 0.5 - 1.0:
 		if slot == door_slot:
 			_door(x, face_z, normal)
+		elif shops.has(x):
+			_shopfront(x, face_z, normal, shops[x][0], shops[x][1], st)
 		else:
-			_window(x, 1.8, face_z, normal, rng.randf() < 0.45, rng.randf() < 0.5)
-		_window(x, 4.9, face_z, normal, rng.randf() < 0.5, rng.randf() < 0.5)
+			_window(x, 1.8, face_z, normal, rng.randf() < 0.45, rng.randf() < shut)
+		for k in floors.size():
+			var wy: float = floors[k]
+			_window(x, wy, face_z, normal, rng.randf() < 0.5, rng.randf() < shut)
+			_window_rail(x, wy, face_z, normal, str(st["rail"]), k)
 		x += 3.0
 		slot += 1
+	# balcon filant au premier étage (République, Montpellier)
+	if str(st["rail"]) == "balcon" and floors.size() > 0:
+		var by: float = floors[0] - 0.75
+		box(self, Vector3(cx, by - 0.06, face_z + normal * 0.35), Vector3(w - 1.0, 0.12, 0.7), Color(0.62, 0.6, 0.56), false)
+		box(self, Vector3(cx, by + 0.95, face_z + normal * 0.68), Vector3(w - 1.0, 0.04, 0.04), Color(0.08, 0.08, 0.09), false)
+		var bx := cx - (w - 1.0) * 0.5
+		while bx <= cx + (w - 1.0) * 0.5:
+			box(self, Vector3(bx, by + 0.47, face_z + normal * 0.68), Vector3(0.02, 0.95, 0.02), Color(0.08, 0.08, 0.09), false)
+			bx += 0.14
+	# descentes d'eau pluviale aux deux bouts, gouttière, et regard au pied
+	for ex in [cx - w * 0.5 + 0.22, cx + w * 0.5 - 0.22]:
+		var dz := face_z + normal * 0.09
+		var pipe := cyl(self, Vector3(ex, (h - 0.2) * 0.5, dz), 0.045, h - 0.2, Color(0.5, 0.52, 0.55), 0.0, Vector3.ZERO, 1.0, 0.4)
+		pipe.name = "Descente"
+		cyl(self, Vector3(ex, 0.15, dz + normal * 0.05), 0.05, 0.25, Color(0.42, 0.44, 0.47), 0.0, Vector3(normal * 0.6, 0, 0), 1.0, 0.4)
+		box(self, Vector3(ex, 0.026, dz + normal * 0.35), Vector3(0.3, 0.012, 0.3), Color(0.08, 0.08, 0.09), false)
+	box(self, Vector3(cx, h - 0.05, face_z + normal * 0.2), Vector3(w + 0.1, 0.12, 0.14), Color(0.5, 0.52, 0.55), false)
+
+
+func _planned_shop(x: float) -> Array:
+	for p in shops_plan:
+		if absf(float(p["x"]) - x) < 1.55:
+			return [p["type"], p["name"]]
+	return []
+
+
+func _window_rail(x: float, y: float, face_z: float, normal: float, kind: String, floor_i: int) -> void:
+	# garde-corps des fenêtres d'étage : barre d'appui (Gares), verre (Charles-de-Gaulle)
+	var z := face_z + normal * 0.07
+	if kind == "barre":
+		box(self, Vector3(x, y - 0.25, z), Vector3(1.3, 0.035, 0.035), Color(0.15, 0.16, 0.18), false)
+		box(self, Vector3(x, y - 0.55, z), Vector3(1.3, 0.025, 0.025), Color(0.15, 0.16, 0.18), false)
+	elif kind == "verre" and floor_i % 2 == 0:
+		var g := box(self, Vector3(x, y - 0.4, z + normal * 0.03), Vector3(1.3, 0.75, 0.02), Color.WHITE, false, 0.0, 1.0, glass_material(0.22))
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		box(self, Vector3(x, y - 0.02, z + normal * 0.03), Vector3(1.32, 0.04, 0.05), Color(0.6, 0.62, 0.64), false)
+
+
+func _shopfront(x: float, face_z: float, normal: float, type: String, sname: String, st: Dictionary) -> void:
+	# Devanture : intérieur modélisé (premiers mètres), menuiserie, vitrage, enseigne lisible, store pour les métiers de bouche.
+	var yaw := 0.0 if normal > 0.0 else PI
+	var kit := model(self, "res://assets/props/boutique_%s.glb" % type, Vector3(x, 0.0, face_z - normal * 0.1), yaw, 32.0)
+	if kit != null:
+		for c in kit.find_children("*", "MeshInstance3D", true, false):
+			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil
+	var fr: Color = st["frame"]
+	var z := face_z - normal * 0.05
+	for k in [-1.0, 1.0]:
+		box(self, Vector3(x + k * (SHOP_W * 0.5 - 0.04), 1.3, z), Vector3(0.08, 2.6, 0.14), fr, false)
+	box(self, Vector3(x, 2.56, z), Vector3(SHOP_W, 0.08, 0.14), fr, false)
+	box(self, Vector3(x, 0.17, z), Vector3(SHOP_W, 0.34, 0.16), fr, false)                   # soubassement
+	box(self, Vector3(x + 0.45, 1.45, z), Vector3(0.05, 2.2, 0.1), fr, false)              # montant de la porte
+	box(self, Vector3(x + 0.85, 1.05, z + normal * 0.06), Vector3(0.03, 0.4, 0.03), Color(0.75, 0.75, 0.78), false)   # poignée
+	var pane := box(self, Vector3(x, 1.45, z), Vector3(SHOP_W - 0.12, 2.2, 0.03), Color.WHITE, true, 0.0, 1.0, glass_material(0.08))
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# enseigne en bandeau sur le linteau, texte à sa taille
+	var sz := face_z + normal * 0.06
+	box(self, Vector3(x, 2.98, sz), Vector3(SHOP_W + 0.3, 0.46, 0.08), st["sign"], false)
+	var px := minf(0.0058, (SHOP_W + 0.1) / (float(sname.length()) * 36.0))
+	var lb := text3d(self, sname.to_upper(), Vector3(x, 2.98, sz + normal * 0.045), px, Color(0.97, 0.93, 0.82), normal < 0.0, 0)
+	lb.name = "Enseigne"
+	if type in ["cafe", "boulangerie", "epicerie"]:
+		var aw := box(self, Vector3(x, 2.5, face_z + normal * 0.55), Vector3(SHOP_W + 0.2, 0.04, 1.05), st["awning"], false)
+		aw.rotation.x = -0.32 * normal
+		box(self, Vector3(x, 2.33, face_z + normal * 1.04), Vector3(SHOP_W + 0.2, 0.18, 0.02), (st["awning"] as Color).darkened(0.15), false)
+	if type == "pharmacie":
+		var cz := face_z + normal * 0.45
+		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, face_z + normal * 0.2), Vector3(0.05, 0.05, 0.4), Color(0.2, 0.2, 0.2), false)
+		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.08, 0.5, 0.16), Color(0.1, 0.85, 0.35), false, 1.5)
+		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.08, 0.16, 0.5), Color(0.1, 0.85, 0.35), false, 1.5)
+	# lumière de la vitrine sur le trottoir (de nuit)
+	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	front_glows.append(glow)
 
 
 func _door(x: float, face_z: float, normal: float) -> void:
@@ -1021,6 +1186,7 @@ func _door(x: float, face_z: float, normal: float) -> void:
 
 
 func _buildings() -> void:
+	facade_style = "gares"
 	_block(-12.6, -5.0, 18.8, 8.0, 7.5, 0, GRANITE, -1.0, 1.0, 1)
 	_block(12.6, -5.0, 18.8, 8.0, 7.5, 1, Color(0.78, 0.7, 0.55), -1.0, 1.0, 3)
 	_block(-8.25, 13.0, 27.5, 8.0, 7.5, 0, Color(0.46, 0.49, 0.55), 9.0, -1.0, 4)

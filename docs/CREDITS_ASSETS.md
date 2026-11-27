@@ -40,3 +40,15 @@ WoodFloor051 (parquet), PaintedPlaster017 (murs peints, porte), Wood049 et Wood0
 
 - Sources brutes conservées hors du dépôt : `Documents/PleinSud_sources/polyhaven/`, `ambientcg/` (liste et URL dans `_downloads.txt`).
 - Polices Windows (Arial, Bahnschrift, Impact, Consolas) utilisées uniquement pour dessiner les images 2D ; aucune police n'est distribuée.
+
+### Textures de sol Poly Haven — licence CC0 1.0 (https://polyhaven.com/license)
+Téléchargées en 1k (couleur, normale GL, rugosité) via `https://api.polyhaven.com/files/<nom>`, réduites (1024 / 512 / 256 px) dans `assets/textures/sols/`. Projetées à plat par `shaders/sol.gdshader`.
+| Fichier du jeu | Texture | Page | Utilisation |
+|---|---|---|---|
+| `asphalte_*` | asphalt_02 | https://polyhaven.com/a/asphalt_02 | chaussées |
+| `esplanade_*` | large_grey_tiles | https://polyhaven.com/a/large_grey_tiles | trottoirs et parvis de Gares |
+| `calcaire_*` | rectangular_paving | https://polyhaven.com/a/rectangular_paving | esplanade Charles-de-Gaulle, Montpellier |
+| `granit_dalles_*` | granite_tile | https://polyhaven.com/a/granite_tile | quais de République, bordures |
+| `pave_*` | cobblestone_floor_08 | https://polyhaven.com/a/cobblestone_floor_08 | place Sainte-Anne |
+
+Commerces vus de la rue, vélos, arceaux, descentes d'eau : `tools/blender/props/build_boutiques.py` (modélisés pour le projet, textures ambientCG listées plus haut). Noms d'enseignes fictifs.
