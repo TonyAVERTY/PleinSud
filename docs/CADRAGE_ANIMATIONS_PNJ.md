@@ -1,4 +1,4 @@
-Statut : brouillon
+Statut : validé (2026-11-27)
 
 # Cadrage — Déplacements et animations des PNJ
 
@@ -58,4 +58,4 @@ Pouvoir couper les dialogues et comprendre ce qu'un PNJ fait rien qu'en le regar
 Total : 7–11,5 jours.
 
 ## 8. À faire valider
-Voir les questions du lot 1 dans la conversation. Statut « validé » seulement après accord explicite de Tony.
+Validé par Tony le 2026-11-27 (« Oui, validé »). Décision : gestes complétés par un pack d'animations CC0 (téléchargement autorisé : Quaternius ou équivalent), adaptés à notre squelette.
