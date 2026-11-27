@@ -5,6 +5,7 @@ const Inventory := preload("res://scripts/inventory.gd")
 
 const SPEED := 4.2
 const SPRINT_SPEED := 6.8
+const STEP_HEIGHT := 0.36      # marche, bordure ou petit obstacle qu'on enjambe sans sauter
 const STAMINA_DRAIN := 0.25     # par seconde de sprint : 4 s d'effort
 const STAMINA_REGEN := 0.2      # par seconde au repos : 5 s pour tout récupérer
 const STAMINA_DELAY := 0.8      # pause avant la récupération
@@ -49,6 +50,7 @@ func _ready() -> void:
 	shape.shape = cap
 	shape.position.y = 0.875
 	add_child(shape)
+	floor_snap_length = 0.4           # redescend une bordure sans tomber
 	head = Node3D.new()
 	head.position.y = 1.62
 	add_child(head)
@@ -275,9 +277,36 @@ func _physics_process(delta: float) -> void:
 			velocity.y = JUMP_SPEED
 	else:
 		velocity.y -= GRAVITY * delta
+	_try_step_up(delta)
 	move_and_slide()
 	_animate(delta)
 	_place_camera()
+
+
+func _try_step_up(delta: float) -> void:
+	# CharacterBody3D ne monte pas les marches : si un obstacle bas (<= STEP_HEIGHT) barre la route, on se hisse dessus.
+	# Rien ne se passe contre un mur, une vitre ou un obstacle plus haut (le test en hauteur est aussi bloqué).
+	if not is_on_floor() or velocity.y > 0.1:
+		return
+	var h := Vector2(velocity.x, velocity.z)
+	if h.length() < 0.1:
+		return
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * maxf(delta, 0.008)
+	motion += motion.normalized() * 0.06          # un peu d'avance pour sentir le rebord
+	var from := global_transform
+	if not test_move(from, motion):
+		return
+	var up := Vector3.UP * STEP_HEIGHT
+	if test_move(from, up):
+		return                                     # plafond trop bas
+	var raised := from.translated(up)
+	if test_move(raised, motion):
+		return                                     # toujours bloqué en haut : c'est un mur
+	var down := KinematicCollision3D.new()
+	if test_move(raised.translated(motion), Vector3.DOWN * (STEP_HEIGHT + 0.05), down):
+		var gain := STEP_HEIGHT + down.get_travel().y
+		if gain > 0.02 and gain <= STEP_HEIGHT and down.get_normal().y > 0.7:
+			global_position.y += gain + 0.01
 
 
 func _animate(delta: float) -> void:

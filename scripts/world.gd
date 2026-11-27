@@ -449,7 +449,7 @@ func set_door(open: bool) -> void:
 		return
 	door_pivot.rotation.y = PI / 2.0 if open else 0.0
 	if door_body != null:
-		door_body.collision_layer = 0 if open else 1
+		door_body.collision_layer = 1      # le battant garde sa collision, ouvert (replié contre le jambage) comme fermé
 
 
 func zone_id_at(pos: Vector3) -> String:
@@ -828,8 +828,20 @@ func _studio() -> void:
 	box(self, Vector3(3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(0, 1.6, -7.0), Vector3(6.4, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 	# Mur de façade percé de vraies ouvertures (fenêtres à x = ±1,9, de 1,05 m à 2,45 m) : jambages, allèges et linteaux.
-	for jx in [-2.86, -0.94, 0.94, 2.86]:
+	for jx in [-2.86, 2.86]:
 		box(self, Vector3(jx, 1.6, -1.1), Vector3(0.68, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
+	# Jambages de la porte : le visuel reste à 0,6 m de l'axe, mais la collision s'arrête à 0,72 m
+	# (1,44 m de passage pour un joueur de 0,70 m : plus de coincement dans l'encadrement).
+	for sg in [-1.0, 1.0]:
+		box(self, Vector3(sg * 0.94, 1.6, -1.1), Vector3(0.68, h, 0.2), Color.WHITE, false, 0.0, 1.0, plaster)
+		var jb := StaticBody3D.new()
+		var jcs := CollisionShape3D.new()
+		var jsh := BoxShape3D.new()
+		jsh.size = Vector3(0.56, h, 0.2)
+		jcs.shape = jsh
+		jb.position = Vector3(sg * 1.0, 1.6, -1.1)
+		jb.add_child(jcs)
+		add_child(jb)
 	for wx in [-1.9, 1.9]:
 		box(self, Vector3(wx, 0.525, -1.1), Vector3(1.24, 1.05, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
 		box(self, Vector3(wx, 2.825, -1.1), Vector3(1.24, 0.75, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)

@@ -413,6 +413,54 @@ func _apply_save(d: Dictionary) -> void:
 			player.position = v
 			player.rotation.y = float(p.get("yaw", 0.0))
 			player.set_pitch(float(p.get("pitch", 0.0)))
+			_validate_player_position.call_deferred()
+
+
+# ---------- position valide du joueur (chargement, arrivée) ----------
+
+func _spot_ok(p: Vector3) -> bool:
+	# La capsule du joueur posée en p ne touche rien et un sol existe juste dessous (même niveau).
+	var space := player.get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.75
+	q.shape = cap
+	q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0, 0.92, 0))
+	q.collision_mask = 1
+	q.exclude = [player.get_rid()]
+	if not space.intersect_shape(q, 1).is_empty():
+		return false
+	var rq := PhysicsRayQueryParameters3D.create(p + Vector3(0, 0.5, 0), p + Vector3(0, -1.0, 0), 1, [player.get_rid()])
+	var hit := space.intersect_ray(rq)
+	return not hit.is_empty() and absf(float(hit["position"].y) - p.y) < 0.4
+
+
+func find_free_position(v: Vector3) -> Vector3:
+	# Position libre la plus proche de v dans le même quartier et au même niveau ; à défaut, le point d'arrivée du quartier.
+	if _spot_ok(v):
+		return v
+	var zid := Transit.zone_at(v)
+	for r in [0.4, 0.8, 1.2, 1.6, 2.0, 2.6, 3.2, 4.0, 5.0, 6.0]:
+		for i in range(16):
+			var a := TAU * float(i) / 16.0
+			var c := v + Vector3(cos(a) * r, 0.0, sin(a) * r)
+			if Transit.zone_at(c) == zid and _spot_ok(c):
+				return c
+	if zid != "" and Transit.ZONES.has(zid):
+		return (Transit.ZONES[zid]["origin"] as Vector3) + (Transit.ZONES[zid]["arrive"] as Vector3)
+	return world.spawn
+
+
+func _validate_player_position() -> void:
+	# Après un chargement : si la position sauvegardée est maintenant dans un obstacle, on cherche un point libre proche.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var v := player.global_position
+	var f := find_free_position(v)
+	if f.distance_to(v) > 0.01:
+		player.global_position = f
+		player.velocity = Vector3.ZERO
 
 
 func save_game() -> String:
@@ -838,12 +886,31 @@ func change_view() -> void:
 
 # ---------- ce que le joueur regarde ----------
 
+const LOS_TOLERANCE := 0.5      # le rayon s'arrête 50 cm avant la cible (sa propre surface ne la cache pas)
+const HYSTERESIS_DOT := 0.03    # un élément déjà visé le reste un peu plus longtemps (pas de clignotement au bord)
+var _prev_target := ""
+var _prev_thing := ""
+
+
+func line_of_sight(point: Vector3, origin := Vector3.INF) -> bool:
+	# Vrai s'il n'y a aucun obstacle plein (mur, porte fermée, vitre, personne) entre l'œil du joueur et le point visé.
+	# Les mains, le téléphone et les objets tenus n'ont pas de collision : ils ne gênent jamais.
+	if origin == Vector3.INF:
+		origin = player.look_origin()
+	var to := point - origin
+	var d := to.length()
+	if d <= LOS_TOLERANCE + 0.05:
+		return true
+	var end := origin + to.normalized() * (d - LOS_TOLERANCE)
+	var q := PhysicsRayQueryParameters3D.create(origin, end, 1, [player.get_rid()])
+	return player.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 func _look_target(max_dist := INTERACT_DIST, customers_only := false) -> String:
-	# Personnage à portée et dans l'axe du regard (calculé depuis la tête, quelle que soit la vue).
+	# Personnage à portée, dans l'axe du regard et réellement visible (calculé depuis la tête, quelle que soit la vue).
 	var origin: Vector3 = player.look_origin()
 	var fwd: Vector3 = player.look_dir()
-	var best := ""
-	var best_dot := 0.9
+	var found: Array = []
 	for key in world.actor_keys():
 		if customers_only and not offers.has(key):
 			continue
@@ -855,14 +922,20 @@ func _look_target(max_dist := INTERACT_DIST, customers_only := false) -> String:
 		if Vector2(to.x, to.z).length() > max_dist:
 			continue
 		var dot: float = fwd.dot(to.normalized())
-		if dot > best_dot:
-			best = key
-			best_dot = dot
-	return best
+		var sticky: bool = (key == _prev_target)
+		if dot > 0.9 - (HYSTERESIS_DOT if sticky else 0.0):
+			found.append([dot + (HYSTERESIS_DOT if sticky else 0.0), key, p])
+	found.sort_custom(func(x, y): return x[0] > y[0])
+	for f in found:
+		if line_of_sight(f[2], origin):
+			_prev_target = f[1]
+			return f[1]
+	_prev_target = ""
+	return ""
 
 
 func _look_thing(max_dist := INTERACT_DIST) -> Dictionary:
-	# Ce que le joueur vise : {"type": "npc" | "pickup" | "bed", "id": ...} ou {} si rien.
+	# Ce que le joueur vise : {"type": "npc" | "pickup" | "bed", "id": ...} ou {} si rien. Obstacle plein entre les deux : rien.
 	var origin: Vector3 = player.look_origin()
 	var fwd: Vector3 = player.look_dir()
 	var cands: Array = []
@@ -878,17 +951,23 @@ func _look_thing(max_dist := INTERACT_DIST) -> Dictionary:
 		cands.append(["extra", eid, world.rennes.extras[eid].global_position + Vector3(0, 1.2, 0), 0.9])
 	for sid in world.spots:
 		cands.append(["spot", sid, world.spots[sid]["point"], float(world.spots[sid]["dot"])])
-	var best := {}
-	var best_dot := 0.0
+	var found: Array = []
 	for c in cands:
 		var to: Vector3 = c[2] - origin
 		if Vector2(to.x, to.z).length() > max_dist:
 			continue
 		var dot: float = fwd.dot(to.normalized())
-		if dot > float(c[3]) and dot > best_dot:
-			best_dot = dot
-			best = {"type": c[0], "id": c[1]}
-	return best
+		var sticky: bool = (str(c[0]) + ":" + str(c[1]) == _prev_thing)
+		if dot > float(c[3]) - (HYSTERESIS_DOT if sticky else 0.0):
+			found.append([dot + (HYSTERESIS_DOT if sticky else 0.0), c])
+	found.sort_custom(func(x, y): return x[0] > y[0])
+	for f in found:
+		var c: Array = f[1]
+		if line_of_sight(c[2], origin):
+			_prev_thing = str(c[0]) + ":" + str(c[1])
+			return {"type": c[0], "id": c[1]}
+	_prev_thing = ""
+	return {}
 
 
 func _is_night() -> bool:
@@ -1766,6 +1845,12 @@ func _door_use() -> String:
 	return "door"
 
 
+func _door_swing_blocked() -> bool:
+	# Le battant fermé occupe x de -0,6 à 0,6 sur z = -1,1 : refuser de le fermer sur le joueur.
+	var p := player.global_position
+	return absf(p.x) < 0.6 + 0.4 and absf(p.z + 1.1) < 0.35 + 0.1
+
+
 func _door_do(what: String) -> void:
 	var d: Dictionary = camp.door
 	match what:
@@ -1773,6 +1858,10 @@ func _door_do(what: String) -> void:
 			d["open"] = true
 			ui.toast("Tu ouvres la porte du studio.", 2.5)
 		"close":
+			if _door_swing_blocked():
+				ui.toast("Tu es dans le passage : la porte ne se ferme pas.", 2.5)
+				GameSettings.play_sfx("nope")
+				return
 			d["open"] = false
 			ui.toast("Tu fermes la porte du studio.", 2.5)
 		"lock":
@@ -2799,6 +2888,11 @@ func _process(delta: float) -> void:
 		_events_timer = 0.5
 		_check_events()
 	world.follow(player.global_position)
+	for pt in world.rennes.patrol:
+		# la patrouille s'arrête devant le joueur planté sur son chemin (corps statique déplacé = joueur poussé)
+		var pn: Node3D = pt["node"]
+		var tp: Vector3 = player.global_position - pn.global_position
+		pt["hold"] = Vector2(tp.x, tp.z).length() < 1.7 and signf(tp.x) == signf(float(pt["dir"]))
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
 	_update_chase_music()

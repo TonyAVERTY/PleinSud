@@ -156,6 +156,10 @@ func run(game: Node, mode: String) -> void:
 			await _shots_stamina(game)
 		"cercles":
 			await _test_rings(game)
+		"collisions":
+			var aud = preload("res://scripts/collision_audit.gd").new()
+			add_child(aud)
+			failures += await aud.run(game)
 	_finish(mode)
 
 

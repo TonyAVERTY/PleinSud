@@ -210,3 +210,16 @@
 ## 2026-11-27 — Cercle de vision des policiers
 - Un cercle au sol suit chaque patrouilleur (rayon 9 m = `ARREST_SIGHT`, la distance à laquelle il repère de la weed en main). Ambre en temps normal, rouge quand tu tiens de la weed ; caché quand l'agent te poursuit déjà. Test `cercles`.
 - Ce cercle ne montre pas le guet par les fenêtres du studio (règle séparée : façade, volets et rideaux).
+
+## 2026-11-27 — Collisions, hitboxes et interactions
+- Outil : `--autotest=collisions` (`scripts/collision_audit.gd`, headless) : scénarios joués avec le vrai joueur (Input simulé, physique réelle), variable `AUDIT_ONLY=door,steps,...` pour n'en lancer que certains. 97 contrôles.
+- Défauts confirmés puis corrigés :
+  - Interaction sans rayon : `_look_target`/`_look_thing` ne comparaient que distance et cône de visée → on pouvait cibler/parler à un PNJ à travers la porte fermée, un mur ou une vitre. Maintenant un rayon (`line_of_sight`) depuis l'œil vers la cible, arrêté par tout solide (verre compris) ; mains/objets tenus sans collision. Hystérésis de 0,03 sur le cône pour éviter le clignotement au bord.
+  - Porte : passage utile de 0,5 m seulement pour un joueur de 0,7 m (butée dans l'encadrement) → collision des jambages élargie à 0,72 m de l'axe (visuel inchangé) ; le battant ouvert n'avait plus aucune collision alors qu'il est visible → il garde sa collision à sa place ; fermer la porte sur soi est refusé.
+  - Marches : CharacterBody3D ne monte pas → tout rebord est un mur. Ajout d'un enjambement (≤ 36 cm : marche, bordure, plateforme de 20 cm de Montpellier) sans effet contre un mur ou plus haut ; `floor_snap_length` 0,4 pour redescendre sans « tomber ».
+  - République : on pouvait sauter par-dessus le parapet (0,9 m, saut 0,96 m) et marcher hors du pont (aucun garde-corps), donc se retrouver sur l'eau (y = −0,85) piégé dans la rivière → collision des parapets à 1,4 m + garde-corps du pont (visuel et collision).
+  - Passants et Malo de Montpellier sans corps de collision (44) → cylindre ajouté.
+  - Un patrouilleur qui marchait dans le joueur immobile le poussait de 3,7 m → il s'arrête quand le joueur est sur son chemin.
+  - Position sauvegardée devenue invalide : `find_free_position` / `_validate_player_position` (point libre le plus proche, même quartier, même niveau) après chargement.
+- Vérifié sans défaut : longer un mur en diagonale (aucune oscillation), sprint contre façades et fenêtres à 20/30/60/144 Hz de physique (aucune traversée), apparitions (nouvelle partie, réveil, 5 quartiers), pas de trou de sol.
+- Non couvert ou à contrôler à l'œil : affichage des formes de collision (Godot ne le propose que pour les formes créées après son activation), trajet de métro joué en entier (seules les arrivées sont testées), tremblement de caméra à l'écran.

@@ -189,6 +189,15 @@ func _montpellier() -> void:
 	if mm.get_node_or_null("Modele") == null:
 		w.cyl(mm, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))
 		w.box(mm, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)
+	var mbody := StaticBody3D.new()
+	var mcs := CollisionShape3D.new()
+	var mshp := CylinderShape3D.new()
+	mshp.radius = 0.3
+	mshp.height = 1.8
+	mcs.shape = mshp
+	mcs.position.y = 0.9
+	mbody.add_child(mcs)
+	mm.add_child(mbody)
 	mm.visible = false
 	extras["mtp_malo"] = mm
 	w.omni(Vector3(ox + 6.0, 6.0, 0.0), Color(1.0, 0.95, 0.8), 0.9, 30.0)
@@ -198,6 +207,15 @@ func _montpellier() -> void:
 func _crowd(parent: Node, pos: Vector3, color: Color, face := 0.0) -> Node3D:
 	# Passant : décor vivant, mais on peut le frapper comme tout le monde.
 	var n := _person(parent, pos, color, face, "crowd_%d" % (extras.size() % 8))
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shp := CylinderShape3D.new()
+	shp.radius = 0.28
+	shp.height = 1.75
+	cs.shape = shp
+	cs.position.y = 0.875
+	body.add_child(cs)
+	n.add_child(body)
 	extras["foule_%d" % extras.size()] = n
 	return n
 
@@ -324,8 +342,8 @@ func update(delta: float, minutes: float) -> void:
 		pair[0].visible = on
 		pair[1].visible = not on
 	for p in patrol:
-		if hostile.has(p["key"]):
-			continue
+		if hostile.has(p["key"]) or bool(p.get("hold", false)):
+			continue            # en colère, ou le joueur est sur son chemin : l'agent s'arrête au lieu de le pousser
 		var n: Node3D = p["node"]
 		var x: float = n.position.x + float(p["dir"]) * float(p["speed"]) * delta
 		if x > float(p["b"]):
@@ -478,10 +496,29 @@ func _republique() -> void:
 		w.box(w, Vector3(ox, -0.6, sz), Vector3(64, 1.2, 0.3), Color(0.45, 0.45, 0.48), false)
 		for sx in [-16.25, 16.25]:
 			w.box(w, Vector3(ox + sx, 0.45, sz), Vector3(27.5, 0.9, 0.2), Color(0.35, 0.36, 0.4), true)      # parapet
+			# le saut franchit 0,95 m : la collision monte à 1,4 m pour qu'on ne puisse pas sauter dans la rivière
+			var pb := StaticBody3D.new()
+			var pcs := CollisionShape3D.new()
+			var psh := BoxShape3D.new()
+			psh.size = Vector3(27.5, 1.4, 0.2)
+			pcs.shape = psh
+			pb.position = Vector3(ox + sx, 0.7, sz)
+			pb.add_child(pcs)
+			w.add_child(pb)
 	w.box(w, Vector3(ox, -0.1, 0), Vector3(5.0, 0.2, 6.4), Color(0.55, 0.55, 0.58), true)                  # pont
 	for sx in [-2.5, 2.5]:
 		for sz in [-3.1, 3.1]:
 			w.box(w, Vector3(ox + sx, 0.5, sz), Vector3(0.12, 0.9, 0.12), Color(0.15, 0.15, 0.18), false)
+		# garde-corps du pont : sans lui on tombait dans le lit de la rivière, d'où l'on ne ressortait plus
+		w.box(w, Vector3(ox + sx, 0.92, 0), Vector3(0.07, 0.07, 6.2), Color(0.15, 0.15, 0.18), false)
+		var rail := StaticBody3D.new()
+		var rcs := CollisionShape3D.new()
+		var rsh := BoxShape3D.new()
+		rsh.size = Vector3(0.12, 1.4, 6.4)
+		rcs.shape = rsh
+		rail.position = Vector3(ox + sx, 0.7, 0)
+		rail.add_child(rcs)
+		w.add_child(rail)
 	_facade(ox, -12.0, 26.0, -16.0, 1.0, 0, Color(0.55, 0.52, 0.5), 11.0, 3)
 	_facade(ox, 12.0, 22.0, -16.0, 1.0, 1, Color(0.72, 0.64, 0.5), 10.0, 4)
 	_facade(ox, -8.0, 30.0, 16.0, -1.0, 1, Color(0.62, 0.7, 0.66), 9.0, 7)
