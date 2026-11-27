@@ -73,11 +73,13 @@ func _closing(ox: float, color: Color) -> void:
 	w.box(w, Vector3(ox + 28, 4, 0), Vector3(4, 8, 40), Color.WHITE, true, 0.0, 1.0, end)
 
 
-func _person(parent: Node, pos: Vector3, color: Color, face := 0.0) -> Node3D:
+func _person(parent: Node, pos: Vector3, color: Color, face := 0.0, kind := "", key := "") -> Node3D:
 	var n := Node3D.new()
 	n.position = pos
 	n.rotation.y = face
 	parent.add_child(n)
+	if kind != "" and w.attach_person_model(n, kind, key):
+		return n
 	w.cyl(n, Vector3(0, 0.4, 0), 0.13, 0.8, Color(0.14, 0.15, 0.22))
 	w.capsule(n, Vector3(0, 1.1, 0), 0.26, 0.9, color)
 	w.ball(n, Vector3(0, 1.7, 0), 0.15, Color(0.82, 0.66, 0.55))
@@ -108,7 +110,7 @@ func _metro_entrance(zone: String, ox: float, lx: float, lz: float, yaw: float) 
 
 
 func _friend(id: String, label: String, pos: Vector3, color: Color, face: float) -> void:
-	var pn := _person(w, pos, color, face)
+	var pn := _person(w, pos, color, face, id, id)
 	var tag = w.text3d(pn, label, Vector3(0, 2.3, 0), 0.0028, Color(0.9, 1.0, 0.85), false, 8)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	var body := StaticBody3D.new()
@@ -183,9 +185,10 @@ func _montpellier() -> void:
 	w.cyl(w, Vector3(ox - 20.0, 0.35, -13.0), 0.3, 0.05, Color(0.85, 0.85, 0.82))
 	w.spots["mtp_chaise"] = {"point": Vector3(ox - 21.0, 0.8, -12.0), "dot": 0.85}
 	# Malo (fin 1 et 2), caché jusqu'au moment venu
-	var mm := _person(w, Vector3(ox + 10.5, 0, 6.0), Color(0.32, 0.34, 0.3), PI)
-	w.cyl(mm, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))
-	w.box(mm, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)
+	var mm := _person(w, Vector3(ox + 10.5, 0, 6.0), Color(0.32, 0.34, 0.3), PI, "malo")
+	if mm.get_node_or_null("Modele") == null:
+		w.cyl(mm, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))
+		w.box(mm, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)
 	mm.visible = false
 	extras["mtp_malo"] = mm
 	w.omni(Vector3(ox + 6.0, 6.0, 0.0), Color(1.0, 0.95, 0.8), 0.9, 30.0)
@@ -194,7 +197,7 @@ func _montpellier() -> void:
 
 func _crowd(parent: Node, pos: Vector3, color: Color, face := 0.0) -> Node3D:
 	# Passant : décor vivant, mais on peut le frapper comme tout le monde.
-	var n := _person(parent, pos, color, face)
+	var n := _person(parent, pos, color, face, "crowd_%d" % (extras.size() % 8))
 	extras["foule_%d" % extras.size()] = n
 	return n
 
@@ -248,8 +251,9 @@ func _gares_additions() -> void:
 	# patrouille : deux agents qui font les cent pas sur le trottoir nord
 	var kit := [Color(0.12, 0.17, 0.35), Color(0.12, 0.17, 0.35)]
 	for i in range(2):
-		var pn := _person(w, Vector3(-6.0 + i * 1.2, 0, 1.3), kit[i])
-		w.box(pn, Vector3(0, 1.98, 0), Vector3(0.34, 0.1, 0.34), Color(0.05, 0.08, 0.2), false)     # képi
+		var pn := _person(w, Vector3(-6.0 + i * 1.2, 0, 1.3), kit[i], 0.0, "police_m" if i == 0 else "police_f")
+		if pn.get_node_or_null("Modele") == null:
+			w.box(pn, Vector3(0, 1.98, 0), Vector3(0.34, 0.1, 0.34), Color(0.05, 0.08, 0.2), false)     # képi
 		var tag = w.text3d(pn, "Patrouille", Vector3(0, 2.3, 0), 0.0028, Color(0.75, 0.85, 1.0), false, 8)
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		var body := StaticBody3D.new()

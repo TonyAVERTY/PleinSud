@@ -31,6 +31,17 @@ def build(spec):
     if spec.get("eyebrows"): parts.append(add("eyebrows", spec["eyebrows"], "Eyebrows"))
     if spec.get("eyelashes"): parts.append(add("eyelashes", spec["eyelashes"], "Eyelashes"))
     parts.append(add("eyes", "low-poly", "Eyes"))
+    # vêtements sans logo (voir prep_textures.py)
+    cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_cache")
+    for c in spec.get("clothes", []):
+        f = os.path.join(cache, c + "_diffuse.png")
+        if os.path.isfile(f):
+            for o in parts:
+                if o.name.endswith(c):
+                    for slot in o.material_slots:
+                        for nd in slot.material.node_tree.nodes:
+                            if nd.type == 'TEX_IMAGE' and "diffuse" in nd.image.name.lower():
+                                nd.image = bpy.data.images.load(f)
     return base, rig, parts
 
 def render(path, loc, target, lens=50, res=(640, 900)):

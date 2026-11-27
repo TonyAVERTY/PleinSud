@@ -929,14 +929,14 @@ func _bus_stop() -> void:
 		text3d(self, "STAR", Vector3(-10.3, 2.45, 1.9 + side * 0.05), 0.004, Color(0.05, 0.05, 0.05), back, 0)
 
 
-var anim_players := {}
+var anim_players := {}          # clé -> AnimationPlayer (personnages nommés)
 var talking := {}
-var _anim_last := {}
-var _anim_state := {}
+var _anims: Array = []          # {"node", "ap", "key", "last", "state"}
 
 
-func _add_model(n: Node3D, path: String, key: String) -> bool:
+func attach_person_model(n: Node3D, kind: String, key := "") -> bool:
 	# Modèle humain squelette (glb) à la place du corps en formes simples. Le modèle regarde -Z comme les autres PNJ.
+	var path := "res://assets/characters/%s.glb" % kind
 	if not ResourceLoader.exists(path):
 		return false
 	var ps := load(path) as PackedScene
@@ -946,33 +946,46 @@ func _add_model(n: Node3D, path: String, key: String) -> bool:
 	m.name = "Modele"
 	m.rotation.y = PI
 	n.add_child(m)
+	var far := 55.0 if kind.begins_with("crowd_") else 0.0
+	if far > 0.0:
+		for c in m.find_children("*", "MeshInstance3D", true, false):
+			(c as MeshInstance3D).visibility_range_end = far
 	var ap := m.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if ap != null:
 		for an in ap.get_animation_list():
 			ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
-		anim_players[key] = ap
 		if ap.has_animation("Idle"):
 			ap.play("Idle")
+			ap.seek(randf() * 3.0, true)       # les passants ne respirent pas tous ensemble
+		_anims.append({"node": n, "ap": ap, "key": key, "last": n.position, "state": "Idle"})
+		if key != "":
+			anim_players[key] = ap
 	return true
+
+
+func _add_model(n: Node3D, path: String, key: String) -> bool:
+	return attach_person_model(n, path.get_file().get_basename(), key)
 
 
 func update_npc_anims(delta: float) -> void:
 	# Attente, marche (si le personnage se déplace) ou conversation (talking[key]).
-	for key in anim_players:
-		var n := actor(key)
-		var ap: AnimationPlayer = anim_players[key]
-		if n == null or delta <= 0.0:
+	if delta <= 0.0:
+		return
+	for e in _anims:
+		var n: Node3D = e["node"]
+		if not is_instance_valid(n) or not n.is_visible_in_tree():
 			continue
-		var last: Vector3 = _anim_last.get(key, n.position)
+		var ap: AnimationPlayer = e["ap"]
+		var last: Vector3 = e["last"]
 		var speed := Vector2(n.position.x - last.x, n.position.z - last.z).length() / delta
-		_anim_last[key] = n.position
+		e["last"] = n.position
 		var want := "Idle"
 		if speed > 0.4:
 			want = "Walk"
-		elif bool(talking.get(key, false)):
+		elif e["key"] != "" and bool(talking.get(e["key"], false)):
 			want = "Talk"
-		if want != _anim_state.get(key, "") and ap.has_animation(want):
-			_anim_state[key] = want
+		if want != e["state"] and ap.has_animation(want):
+			e["state"] = want
 			ap.play(want, 0.25)
 			ap.speed_scale = clampf(speed / 1.4, 0.8, 2.2) if want == "Walk" else 1.0
 
@@ -983,7 +996,13 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 	add_child(n)
 	var skin := Color(0.86, 0.68, 0.56)
 	var tag := ""
-	if key == "laverie":
+	var kind: String = {"laverie": "loic", "arret": "inconnu"}.get(key, key)
+	var has_model := attach_person_model(n, kind, key)
+	if has_model:
+		tag = {"laverie": "Loïc", "arret": "Inconnu", "malo": "Malo"}.get(key, str(NPC_NAMES.get(key, key)))
+	if has_model:
+		pass
+	elif key == "laverie":
 		tag = "Loïc"
 		var coat := Color(0.95, 0.78, 0.12)
 		var navy := Color(0.08, 0.12, 0.3)
@@ -1016,7 +1035,7 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 		ball(n, Vector3(0, 1.72, -0.12), 0.13, Color(0.7, 0.55, 0.45))
 		box(n, Vector3(0, 1.74, -0.24), Vector3(0.24, 0.05, 0.03), Color(0.02, 0.02, 0.03), false)
 		box(n, Vector3(0, 1.4, -0.28), Vector3(0.3, 0.06, 0.04), Color(0.4, 0.45, 0.5), false)
-	if not ["laverie", "arret", "malo"].has(key):
+	if not has_model and not ["laverie", "arret", "malo"].has(key):
 		tag = str(NPC_NAMES.get(key, key))
 		var tint: Color = NPC_TINTS.get(key, Color(0.5, 0.5, 0.6))
 		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.16, 0.17, 0.24))
@@ -1026,22 +1045,21 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 		capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, tint)
 		ball(n, Vector3(0, 1.75, 0), 0.17, skin)
 		box(n, Vector3(0, 1.9, 0), Vector3(0.34, 0.08, 0.32), tint.darkened(0.4), false)
-	if key == "malo":
+	if key == "malo" and not has_model:
 		tag = "Malo"
-		if not _add_model(n, "res://assets/characters/malo.glb", key):
-			var jacket := Color(0.32, 0.34, 0.3)
-			cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
-			cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
-			box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
-			box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
-			capsule(n, Vector3(0, 1.15, 0), 0.28, 1.0, jacket)
-			capsule(n, Vector3(-0.36, 1.1, 0), 0.08, 0.75, jacket)
-			capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, jacket)
-			ball(n, Vector3(0, 1.75, 0), 0.17, skin)
-			cyl(n, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))                 # écharpe verte reconnaissable
-			box(n, Vector3(0.12, 1.28, -0.28), Vector3(0.1, 0.4, 0.05), Color(0.2, 0.62, 0.3), false)
-			box(n, Vector3(0, 1.88, 0), Vector3(0.36, 0.06, 0.34), Color(0.12, 0.12, 0.14), false)
-			box(n, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)   # carnet
+		var jacket := Color(0.32, 0.34, 0.3)
+		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
+		cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
+		box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
+		box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
+		capsule(n, Vector3(0, 1.15, 0), 0.28, 1.0, jacket)
+		capsule(n, Vector3(-0.36, 1.1, 0), 0.08, 0.75, jacket)
+		capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, jacket)
+		ball(n, Vector3(0, 1.75, 0), 0.17, skin)
+		cyl(n, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))                 # écharpe verte reconnaissable
+		box(n, Vector3(0.12, 1.28, -0.28), Vector3(0.1, 0.4, 0.05), Color(0.2, 0.62, 0.3), false)
+		box(n, Vector3(0, 1.88, 0), Vector3(0.36, 0.06, 0.34), Color(0.12, 0.12, 0.14), false)
+		box(n, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)   # carnet
 	var l := text3d(n, tag, Vector3(0, 2.3, 0), 0.0028, Color(1, 1, 1), false, 8)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	npc_tag[key] = l

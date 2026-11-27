@@ -159,3 +159,10 @@
 - Tests : mode `personnages` (modèle, animations, pieds au sol, hauteur de tête, orientation).
 - Mode `zones` : test de captures, ne fonctionne pas sans fenêtre (ce n'est pas une régression).
 - À faire : Inès, Nino, Yanis, policiers et passants avec le même pipeline ; matériaux de la rue ; mesure FPS sur GTX 1050 ; export Windows à actualiser.
+
+## 2026-11-27 — Refonte graphique : tous les personnages en modèles humains 3D
+- 18 modèles (`assets/characters/`) fabriqués par `tools/blender/build_all.py` : Malo, Yanis, Nino, Inès, Loïc (laverie), l'Inconnu (arrêt de bus), Nora, Théo, deux policiers (homme et femme, képi, tenue bleu marine) et 8 passants variés (maillage allégé, textures 512, invisibles au-delà de 55 m). Chaque personnage a Idle, Walk, Talk.
+- Branchement : `World.attach_person_model` ; `Rennes._person` prend le type de modèle (amis, passants, patrouille, Malo de Montpellier) ; `_make_npc` pour les clients. Les anciens corps restent en repli si un fichier manque. Les 54 personnages du monde ont un modèle (test `personnages`).
+- Marche déclenchée par le déplacement réel (patrouille, poursuite, passants frappés), départ d'animation décalé pour que les passants ne bougent pas en bloc.
+- Logos du pack effacés des textures. Les fichiers .glb gardent leurs textures intégrées (pas d'extraction en .png : 96 Mo au total pour les personnages).
+- Limites connues : quelques défauts de maillage sur le chemisier de la policière (le tissu laisse voir des taches) ; visages non retouchés ; pas de LOD de maillage, seulement la distance d'affichage.

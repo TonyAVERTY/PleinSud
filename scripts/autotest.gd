@@ -2376,6 +2376,17 @@ func _test_characters(game: Node) -> void:
 	var foot := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("foot_l"))
 	_check(absf(foot.origin.y - mn.global_position.y) < 0.15, "pieds au sol (cheville à %.2f m)" % (foot.origin.y - mn.global_position.y))
 	_check(head.origin.y - mn.global_position.y > 1.5 and head.origin.y - mn.global_position.y < 1.85, "tête à hauteur humaine (%.2f m)" % (head.origin.y - mn.global_position.y))
+	# tous les personnages du monde ont un vrai modèle (plus de formes simples)
+	var sans: Array = []
+	for k in w.actor_keys():
+		var a: Node3D = w.actor(k)
+		if a != null and a.get_node_or_null("Modele") == null:
+			sans.append(k)
+	_check(sans.is_empty(), "tous les personnages ont un modèle humain (sans modèle : %s)" % str(sans))
+	_check(w.actor_keys().size() > 40, "%d personnages dans le monde" % w.actor_keys().size())
+	for k in ["laverie", "arret", "malo", "yanis", "ines", "nino", "nora", "theo", "police_1", "police_2"]:
+		var a: Node3D = w.actor(k)
+		_check(a != null and a.get_node_or_null("Modele") != null, "%s : modèle propre" % k)
 	# conversation
 	game.open_dialog("Malo", "Test.", [{"label": "Ok", "do": ""}], true)
 	await _frames(8)
@@ -2453,6 +2464,20 @@ func _shots_refonte(game: Node) -> void:
 	await _frames(40)
 	await _shot(pre + "_4_malo_dialogue")
 	game.choose_dialog(0)
+	# 5. la patrouille dans la rue des Gares, vue depuis le trottoir d'en face
+	var pol: Node3D = game.world.actor("police_1")
+	game.player.global_position = Vector3(pol.global_position.x + 1.5, 0.05, 5.5)
+	var tp: Vector3 = pol.global_position + Vector3(0, 1.3, 0)
+	var tq: Vector3 = tp - game.player.look_origin()
+	game.player.rotation.y = atan2(-tq.x, -tq.z)
+	game.player.set_pitch(atan2(tq.y, Vector2(tq.x, tq.z).length()))
+	await _frames(20)
+	await _shot(pre + "_5_patrouille")
+	# 6. un ami : Yanis (quartier République)
+	var ya: Node3D = game.world.actor("yanis")
+	_look_at_point(game, ya.global_position + Vector3(0, 1.5, 0), 2.2)
+	await _frames(30)
+	await _shot(pre + "_6_yanis")
 
 
 func _size_from_args() -> void:

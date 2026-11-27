@@ -1,5 +1,5 @@
 import json, struct, sys
-def patch(path):
+def patch(path, tints=None):
     b = open(path, 'rb').read()
     jl = struct.unpack('<I', b[12:16])[0]
     j = json.loads(b[20:20 + jl])
@@ -13,6 +13,9 @@ def patch(path):
         else:
             m["alphaMode"] = "OPAQUE"; m["doubleSided"] = False
             m.pop("alphaCutoff", None)
+        for key, col in (tints or {}).items():
+            if key in n:
+                m["pbrMetallicRoughness"]["baseColorFactor"] = [col[0], col[1], col[2], 1.0]
         m["pbrMetallicRoughness"]["roughnessFactor"] = 0.8 if "body" not in n else 0.75
     j.pop("extensionsUsed", None); j.pop("extensionsRequired", None)
     nj = json.dumps(j, separators=(',', ':')).encode()
