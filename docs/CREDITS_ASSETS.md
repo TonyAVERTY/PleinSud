@@ -11,3 +11,7 @@
 - Écharpe de Malo, bonnets et képis, capuche, et animations (attente, marche, conversation) : créées pour le projet, scripts dans `tools/blender/`.
 - Les sources téléchargées sont conservées hors du dépôt, dans `Documents/PleinSud_sources/`.
 - Un crédit visible « MakeHuman community (CC0) » n'est pas obligatoire, mais recommandé dans les crédits du jeu.
+
+## Animations (assets/characters/anims.glb)
+- Bibliothèque « Universal Animation Library » (version Standard) par Quaternius, licence CC0 1.0 : https://opengameart.org/content/universal-animation-library (archive `universal_animation_librarystandard.zip`, SHA-256 `18ff1a7215f4852b320203e8aaf02a1578b5c8eef9027fbaedfcedc7b85a3ac2`). Clips utilisés : Idle, Idle_Talking, Walk, Walk_Formal, Jog, Sprint, Interact, PickUp_Table, Hit_Chest, Hit_Head, Pistol_Aim/Shoot, Punch_Jab, Death, Sitting. Recibles sur notre squelette par `tools/blender/retarget.py`.
+- Gestes créés pour le projet (`tools/blender/gestures.py`) : main tendue, saisie, « viens », salut, haussement d'épaules, carnet, comptage de billets, téléphone, bras croisés.

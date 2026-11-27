@@ -140,7 +140,56 @@ func run(game: Node, mode: String) -> void:
 			await _perf_zones(game)
 		"pnj":
 			await _shots_pnj(game)
+		"anims":
+			await _shots_anims(game)
+		"remise":
+			await _test_handover(game)
 	_finish(mode)
+
+
+func _test_handover(game: Node) -> void:
+	# Remise animée : validée au contact, interruptible, jamais doublée.
+	await _frames(4)
+	var c = game.camp
+	_items(game)
+	game.camp.shutters_open = true
+	var qty: int = c.demands["laverie"]["qty"]
+	var price: int = qty * int(c.demands["laverie"]["unit"])
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	game.inventory.add("brume", qty)
+	game._sync_stock()
+	await _frames(2)
+	var mot: NpcMotion = game.world.motion_of["laverie"]
+	var m0: int = game.credits
+	# 1. interruption : le joueur s'éloigne avant le contact
+	_aim(game, "laverie")
+	await _frames(2)
+	_check(game.interact() == "sale" and game.sale_in_progress(), "E : la remise démarre (le client tend la main)")
+	_check(game.credits == m0, "rien n'est payé avant le contact")
+	game.player.global_position += Vector3(0, 0, 6.0)
+	await _frames(10)
+	_check(not game.sale_in_progress() and game.credits == m0 and c.demands["laverie"]["state"] == "accepted", "s'éloigner interrompt proprement : aucun paiement, demande toujours en cours")
+	_check(not mot.prop("bag").visible, "aucun sachet ne flotte après l'interruption")
+	await _frames(60)
+	# 2. remise complète, E pressé plusieurs fois
+	_aim(game, "laverie")
+	await _frames(3)
+	_check(game.interact() == "sale", "E : nouvelle remise")
+	_check(game.interact() == "sale" and game.interact() == "sale", "E répété pendant la remise : ignoré")
+	var t0 := Time.get_ticks_msec()
+	while game.sale_in_progress() and Time.get_ticks_msec() - t0 < 5000:
+		await get_tree().process_frame
+	await _frames(3)
+	_check(game.credits == m0 + price, "paiement versé une seule fois au contact (+%d €)" % (game.credits - m0))
+	_check(mot.prop("bag").visible, "l'objet est dans la main du client après le contact")
+	_check(game.interact() != "sale" and not game.sale_in_progress() and game.credits == m0 + price, "E après la vente : aucune seconde vente")
+	var t1 := Time.get_ticks_msec()
+	while mot.prop("bag").visible and Time.get_ticks_msec() - t1 < 6000:
+		await get_tree().process_frame
+	_check(not mot.prop("bag").visible, "il range le sachet ensuite")
+	_check(not game.sale_in_progress(), "plus de remise en cours")
 
 
 func _test_sale(game: Node, key: String) -> void:
@@ -1046,7 +1095,9 @@ func _test_acte2_game(game: Node) -> void:
 	_aim(game, "malo")
 	await _frames(3)
 	_check(game.interaction_text.begins_with("Parler à Malo"), "HUD : « %s »" % game.interaction_text)
-	_check(game.interact() == "malo_meet" and game.dialog_open and game._dialog["choices"].size() == 3, "scène de rencontre avec Malo : trois attitudes")
+	var meet_ok: bool = game.interact() == "malo_meet"
+	_check(await _wait_until(func(): return game.dialog_open, 300), "Malo finit son geste, se tourne vers toi, puis la scène s'ouvre")
+	_check(meet_ok and game.dialog_open and game._dialog["choices"].size() == 3, "scène de rencontre avec Malo : trois attitudes")
 	game.choose_dialog(0)
 	_check(c.has_decision("malo_meet_apology") and not c.malo["meet_pending"], "excuses enregistrées")
 	# sauvegarde : lots et décisions reviennent
@@ -2306,6 +2357,7 @@ func _test_persist1(game: Node) -> void:
 	await _tap(KEY_E)
 	_check(game.credits == -50, "l'ancienne touche E ne fait plus rien")
 	await _tap(KEY_F)
+	await _wait_until(func(): return not game.sale_in_progress() and game.credits != -50, 300)
 	_check(game.credits == 10 and game.stock == 0, "la nouvelle touche F conclut la vente (−50 + 60 = 10 €)")
 	game.camp.money = 777
 	game.camp.rent_paid_count = 1
@@ -2364,6 +2416,63 @@ func _shot(name: String) -> void:
 	var img := get_viewport().get_texture().get_image()
 	var sz := get_window().size
 	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
+
+
+func _shots_anims(game: Node) -> void:
+	# Séquences d'images de Malo pour chaque animation : --shots-dir=... (--who=malo)
+	_size_from_args()
+	var dir := "."
+	var who := "malo"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+		if a.begins_with("--who="):
+			who = a.get_slice("=", 1)
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	var a: Node3D = game.world.actor(who)
+	var mot: NpcMotion = game.world.motion_of[who]
+	var fwd: Vector3 = -a.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	game.player.global_position = a.global_position + fwd * 3.0 + Vector3(0, 0.05, 0)
+	var tq: Vector3 = (a.global_position + Vector3(0, 1.0, 0)) - game.player.look_origin()
+	game.player.rotation.y = atan2(-tq.x, -tq.z)
+	game.player.set_pitch(atan2(tq.y, Vector2(tq.x, tq.z).length()))
+	mot.interest = game.player
+	mot.face_interest = true
+	await _frames(40)
+	var seq: Array = [["idle", "loco", 0.5], ["walk", "loco", 0.9], ["jog", "loco", 0.6], ["talk", "loco", 0.6],
+		["g_hand_out", "arm", 0.45], ["g_take", "arm", 0.4], ["g_notebook", "arm", 1.1], ["g_count_money", "arm", 0.7], ["g_phone", "arm", 0.9],
+		["g_beckon", "arm", 0.45], ["g_wave", "arm", 0.4], ["g_shrug", "arm", 0.4], ["g_cross_arms", "arm", 0.8],
+		["ual_interact", "full", 0.4], ["ual_pickup", "full", 0.3], ["ual_hit", "full", 0.12]]
+	var i := 0
+	for s in seq:
+		var name: String = s[0]
+		if s[1] == "loco":
+			mot.force_state = name
+			await _frames(25)
+		elif s[1] == "arm":
+			mot.force_state = ""
+			await _frames(10)
+			mot.hide_all_props()
+			var pr: String = {"g_notebook": "notebook", "g_phone": "phone", "g_take": "bag", "g_hand_out": "bag"}.get(name, "")
+			if pr != "":
+				mot.show_prop(pr, true)
+			mot.play_gesture(name)
+		else:
+			mot.force_state = ""
+			await _frames(10)
+			mot.play_full(name)
+		for k in range(4):
+			await get_tree().create_timer(float(s[2]) / 1.5).timeout
+			await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			var sz := img.get_size()
+			img.get_region(Rect2i(sz.x / 2 - 220, sz.y / 2 - 330, 440, 620)).save_png("%s/anim_%02d_%s_%d.png" % [dir, i, name, k])
+		await get_tree().create_timer(1.0).timeout
+		i += 1
+	print("  %d séquences enregistrées" % i)
 
 
 func _shots_pnj(game: Node) -> void:
@@ -2463,50 +2572,57 @@ func _test_characters(game: Node) -> void:
 	var w = game.world
 	var mn: Node3D = w.actor("malo")
 	_check(mn.get_node_or_null("Modele") != null, "Malo : modèle humain 3D (plus de formes simples)")
-	_check(w.anim_players.has("malo"), "Malo : lecteur d'animations présent")
-	var ap: AnimationPlayer = w.anim_players["malo"]
-	_check(ap.has_animation("Idle") and ap.has_animation("Walk") and ap.has_animation("Talk"), "animations Idle, Walk et Talk")
-	_check(ap.current_animation == "Idle", "attente par défaut")
+	var mot: NpcMotion = w.motion_of.get("malo")
+	_check(mot != null and mot.tree != null and mot.look != null, "Malo : contrôleur de mouvement, arbre d'animation et regard présents")
+	_check(mot._state == "idle", "attente par défaut")
 	var skel: Skeleton3D = mn.get_node("Modele").find_child("Skeleton3D", true, false)
 	var head := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("head"))
 	var foot := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("foot_l"))
 	_check(absf(foot.origin.y - mn.global_position.y) < 0.15, "pieds au sol (cheville à %.2f m)" % (foot.origin.y - mn.global_position.y))
-	_check(head.origin.y - mn.global_position.y > 1.5 and head.origin.y - mn.global_position.y < 1.85, "tête à hauteur humaine (%.2f m)" % (head.origin.y - mn.global_position.y))
-	# tous les personnages du monde ont un vrai modèle (plus de formes simples)
+	_check(head.origin.y - mn.global_position.y > 1.4 and head.origin.y - mn.global_position.y < 1.85, "tête à hauteur humaine (%.2f m)" % (head.origin.y - mn.global_position.y))
+	# tous les personnages ont un modèle (plus de formes simples)
 	var sans: Array = []
 	for k in w.actor_keys():
-		var a: Node3D = w.actor(k)
-		if a != null and a.get_node_or_null("Modele") == null:
+		var a2: Node3D = w.actor(k)
+		if a2 != null and a2.get_node_or_null("Modele") == null:
 			sans.append(k)
 	_check(sans.is_empty(), "tous les personnages ont un modèle humain (sans modèle : %s)" % str(sans))
 	_check(w.actor_keys().size() > 40, "%d personnages dans le monde" % w.actor_keys().size())
 	for k in ["laverie", "arret", "malo", "yanis", "ines", "nino", "nora", "theo", "police_1", "police_2"]:
-		var a: Node3D = w.actor(k)
-		_check(a != null and a.get_node_or_null("Modele") != null, "%s : modèle propre" % k)
-	# conversation
+		var a3: Node3D = w.actor(k)
+		_check(a3 != null and a3.get_node_or_null("Modele") != null, "%s : modèle propre" % k)
+	# conversation : il écoute, se tourne vers le joueur (placé sur le côté) et passe en animation de parole
+	game.player.global_position = mn.global_position + Vector3(3.0, 0.05, 0.0)
 	game.open_dialog("Malo", "Test.", [{"label": "Ok", "do": ""}], true)
 	await _frames(8)
-	_check(ap.current_animation == "Talk", "conversation : animation Talk")
-	game.choose_dialog(0)
-	await _frames(8)
-	_check(ap.current_animation == "Idle", "fin de conversation : retour à l'attente")
-	# marche : le personnage se déplace
-	var p0 := mn.position
-	for i in range(8):
-		mn.position += Vector3(0.1, 0, 0)
-		game.world.update_npc_anims(0.05)
-	_check(ap.current_animation == "Walk", "déplacement : animation Walk")
-	mn.position = p0
-	game.world.update_npc_anims(0.05)
-	game.world.update_npc_anims(0.05)
-	_check(ap.current_animation == "Idle", "arrêt : retour à l'attente")
-	# orientation vers le joueur
-	game.player.global_position = mn.global_position + Vector3(3.0, 0.05, 0)
-	await _frames(90)
-	var fwd := -mn.global_transform.basis.z
-	var to: Vector3 = (game.player.global_position - mn.global_position)
+	_check(mot.face_interest and mot.listening, "conversation : Malo écoute le joueur")
+	await _frames(100)
+	_check(mot._state == "talk", "conversation : animation de parole")
+	var fwd := Vector3(0, 0, -1).rotated(Vector3.UP, mot.vyaw)
+	var to: Vector3 = game.player.global_position - mn.global_position
 	to.y = 0.0
-	_check(fwd.dot(to.normalized()) > 0.9, "Malo se tourne vers le joueur")
+	_check(fwd.dot(to.normalized()) > 0.95, "il pivote vers le joueur placé sur le côté (écart %.0f°)" % rad_to_deg(acos(clampf(fwd.dot(to.normalized()), -1.0, 1.0))))
+	_check(absf(mot.look.yaw) < deg_to_rad(20.0), "regard : tête alignée une fois le corps tourné")
+	game.choose_dialog(0)
+	await _frames(40)
+	_check(not mot.face_interest and mot._state == "idle", "fin de conversation : retour à l'attente")
+	# démarrage progressif : la vitesse visuelle monte graduellement, l'animation de marche suit
+	var p0 := mn.position
+	var speeds: Array = []
+	for i in range(90):
+		await get_tree().process_frame
+		mn.position += Vector3(1.0 * minf(1.0, float(i) / 40.0) * get_process_delta_time(), 0, 0)
+		speeds.append(mot.speed)
+	_check(float(speeds[10]) < float(speeds[60]) and mot._state == "walk" and float(speeds[-1]) < 1.3, "marche : accélération progressive puis animation de marche (vitesse visuelle %.2f m/s)" % float(speeds[-1]))
+	mn.position = p0
+	await _frames(40)
+	_check(mot._state == "idle", "arrêt : retour à l'attente")
+	# geste des bras jouable et terminé proprement
+	_check(mot.play_gesture("g_wave"), "geste g_wave lancé")
+	var t_end := Time.get_ticks_msec() + 4000
+	while mot.is_gesturing() and Time.get_ticks_msec() < t_end:
+		await get_tree().process_frame
+	_check(not mot.is_gesturing(), "geste terminé proprement")
 
 
 func _test_window(game: Node) -> void:

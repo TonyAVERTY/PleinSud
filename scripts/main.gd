@@ -1371,7 +1371,7 @@ func interact() -> String:
 		_malo_meeting_scene()
 		return "malo_meet"
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
-		return "sale" if try_sell() else "nosale"
+		return start_sale(k)
 	if npc_ai.has(k):
 		ui.toast("Il est furieux : il ne veut rien entendre.", 3.0)
 		return "talk"
@@ -1854,6 +1854,50 @@ func open_dialog(speaker: String, text: String, choices: Array, cancel := true) 
 	ui.show_dialog(speaker, _gull(text), labels)
 
 
+var _malo_idle_t := 6.0
+
+
+func _update_malo_activity(delta: float) -> void:
+	# Quand il attend sur le quai, Malo consulte son téléphone de temps en temps (activité visible de loin).
+	var mot: NpcMotion = world.motion_of.get("malo")
+	var n: Node3D = world.actor("malo")
+	if mot == null or n == null or not n.is_visible_in_tree() or mot.tree == null:
+		return
+	if mot.is_gesturing() or mot.face_interest or dialog_open or npc_ai.has("malo") or mot.speed > 0.3:
+		return
+	if player.global_position.distance_to(n.global_position) > 30.0:
+		return
+	_malo_idle_t -= delta
+	if _malo_idle_t <= 0.0:
+		_malo_idle_t = randf_range(14.0, 28.0)
+		_malo_gesture("g_phone", "phone")
+
+
+func _update_speaker_focus() -> void:
+	# Le personnage qui parle écoute le joueur : il se tourne vers lui, le regarde et acquiesce.
+	var who := ""
+	if dialog_open:
+		for k in world.npc_tag:
+			if is_instance_valid(world.npc_tag[k]) and str(world.npc_tag[k].text) == ui.dialog_speaker:
+				who = k
+				break
+		if who == "":
+			for k in world.motion_of:
+				var a: Node3D = world.actor(k)
+				if a != null:
+					for c in a.get_children():
+						if c is Label3D and str(c.text) == ui.dialog_speaker:
+							who = k
+	for k in world.motion_of:
+		var m: NpcMotion = world.motion_of[k]
+		var on: bool = (k == who)
+		world.talking[k] = on
+		m.talking = on
+		m.face_interest = on
+		m.listening = on
+		m.interest = player if on else null
+
+
 func _face_speaker(speaker: String) -> void:
 	# Le regard du joueur se pose sur le visage de celui qui parle (si c'est un personnage proche).
 	for key in world.npc_tag:
@@ -1988,14 +2032,33 @@ func _do(action: String) -> void:
 		"malo_m":
 			var r2 := camp.malo_meeting(arg, day)
 			ui.toast(str(r2["text"]), 7.0)
+			var mm: NpcMotion = world.motion_of.get("malo")
+			if mm != null:
+				match arg:
+					"apology":
+						mm.nod()
+						_malo_gesture("g_notebook", "notebook")
+					"explain":
+						mm.nod()
+					"mock":
+						mm.shake_head()
+						mm.look_away(1.4)
 		"malo_ret":
 			var r4 := camp.malo_return_choice(arg, day)
 			if not r4["ok"]:
 				ui.toast(str(r4["text"]), 3.5)
 				GameSettings.play_sfx("nope")
 			else:
-				var txts := {"pay": "Malo compte les billets, coche une case, ferme son carnet. « Affaire classée. »", "sorry": "Malo te regarde longtemps. « Je note. Je ne promets rien. »",
-					"defy": "Malo sourit à peine. « Très bien. Je note aussi ça. »", "walk": "Malo ne te suit pas. Il note quelque chose, calmement."}
+				var txts := {"pay": "« Affaire classée. »", "sorry": "« Je note. Je ne promets rien. »",
+					"defy": "« Très bien. Je note aussi ça. »", "walk": ""}
+				if world.motion_of.has("malo"):
+					match arg:
+						"pay":
+							_malo_gesture("g_count_money", "")
+						"sorry":
+							world.motion_of["malo"].look_away(1.2)
+						"defy":
+							_malo_gesture("g_notebook", "notebook")
 				ui.toast(str(txts.get(arg, "")), 8.0)
 		"police_witness":
 			camp.customers["laverie"]["trust"] = clampf(float(camp.customers["laverie"]["trust"]) + (6.0 if arg == "thanks" else -10.0), 0.0, 100.0)
@@ -2174,8 +2237,35 @@ func _nourrice_menu(site: String) -> void:
 		{"label": "Partir", "do": "close"}])
 
 
+func _malo_gesture(gesture: String, prop_name: String) -> void:
+	# Joue un geste de Malo avec un accessoire dans la main, le range à la fin.
+	var mot: NpcMotion = world.motion_of.get("malo")
+	if mot == null:
+		return
+	mot.hide_all_props()
+	if prop_name != "":
+		mot.show_prop(prop_name, true)
+	if not mot.play_gesture(gesture):
+		return
+	await mot.gesture_finished
+	if prop_name != "":
+		mot.show_prop(prop_name, false)
+
+
 func _malo_meeting_scene() -> void:
-	open_dialog("Malo", "Malo ouvre son carnet. « Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres. »",
+	# Malo finit son geste (téléphone), se tourne vers le joueur, puis la rencontre commence.
+	var mot: NpcMotion = world.motion_of.get("malo")
+	if mot != null and mot.tree != null:
+		mot.face_interest = true
+		mot.interest = player
+		if mot.is_gesturing():
+			mot.abort_gesture()
+			mot.hide_all_props()
+		busy = true
+		await get_tree().create_timer(0.7).timeout
+		busy = false
+		_malo_gesture("g_notebook", "notebook")
+	open_dialog("Malo", "« Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres. »",
 		[{"label": "Je suis désolé. Je te le dis en face.", "do": "malo_m:apology"},
 			{"label": "J'étais débordé, j'ai mal géré.", "do": "malo_m:explain"},
 			{"label": "(Te moquer de son carnet devant les passants)", "do": "malo_m:mock"}], false)
@@ -2324,8 +2414,103 @@ func _use_spot(id: String) -> String:
 	return ""
 
 
+# ---------- remise d'un objet : séquence animée, validée seulement au contact ----------
+
+const SALE_CONTACT_S := 0.66
+const SALE_BAG_HOLD_S := 2.2
+var _sale_k := ""
+var _sale_t := 0.0
+var _sale_done_t := -1.0
+var _force_sell_target := ""
+
+
+func sale_in_progress() -> bool:
+	return _sale_k != ""
+
+
+func start_sale(k: String) -> String:
+	# Premier E : le client regarde, tend la main ; l'échange (argent, stock) n'a lieu qu'au contact.
+	if _sale_k != "":
+		return "sale"                         # deuxième E pendant la remise : ignoré (jamais de double vente)
+	var mot: NpcMotion = world.motion_of.get(k)
+	if mot == null or mot.tree == null:
+		return "sale" if try_sell() else "nosale"
+	if not _sale_ready(k):
+		return "nosale"
+	_sale_k = k
+	_sale_t = 0.0
+	mot.face_interest = true
+	mot.interest = player
+	mot.listening = true
+	mot.hide_all_props()
+	mot.play_gesture("g_take")
+	GameSettings.play_sfx("click")
+	return "sale"
+
+
+func _sale_ready(k: String) -> bool:
+	# Mêmes refus que try_sell, sans effet de bord ni paiement.
+	if not _can_act() or not camp.demands.has(k) or camp.demands[k]["state"] != "accepted" or npc_ai.has(k):
+		return false
+	camp.reconcile(inventory.count("brume"), day)
+	return camp.total_qty() >= int(camp.demands[k]["qty"])
+
+
+func _abort_sale(why: String) -> void:
+	var mot: NpcMotion = world.motion_of.get(_sale_k)
+	if mot != null:
+		mot.abort_gesture()
+		mot.show_prop("bag", false)
+	_sale_k = ""
+	_sale_done_t = -1.0
+	if why != "":
+		ui.toast(why, 3.0)
+
+
+func _update_sale(delta: float) -> void:
+	if _sale_k == "":
+		# le sachet reste un instant dans la main de l'acheteur, puis il le range
+		if _sale_done_t >= 0.0:
+			_sale_done_t += delta
+			if _sale_done_t > SALE_BAG_HOLD_S:
+				_sale_done_t = -1.0
+				for kk in world.motion_of:
+					world.motion_of[kk].show_prop("bag", false)
+		return
+	var k := _sale_k
+	var mot: NpcMotion = world.motion_of.get(k)
+	var a: Node3D = world.actor(k)
+	if mot == null or a == null or finished or dying or phone_open or pause_open or dialog_open or metro_open or card_open or busy:
+		_abort_sale("")
+		return
+	var dist := Vector2(player.global_position.x - a.global_position.x, player.global_position.z - a.global_position.z).length()
+	if npc_ai.has(k) or dist > INTERACT_DIST + 1.0 or not camp.demands.has(k) or camp.demands[k]["state"] != "accepted":
+		_abort_sale("Tu t'éloignes : l'échange est annulé, personne n'a rien payé.")
+		return
+	_sale_t += delta
+	if _sale_t < SALE_CONTACT_S:
+		return
+	# contact : l'objet change de main (le stock du joueur baisse, le sachet apparaît dans la main de l'acheteur)
+	_sale_k = ""
+	_sale_done_t = 0.0
+	mot.show_prop("bag", true)
+	if not try_sell_for(k):
+		mot.show_prop("bag", false)
+		_sale_done_t = -1.0
+
+
+func try_sell_for(k: String) -> bool:
+	# Conclut la vente avec le client k (mêmes règles que try_sell, sans viser).
+	if not _can_act() or not camp.demands.has(k) or camp.demands[k]["state"] != "accepted":
+		return false
+	_force_sell_target = k
+	var ok := try_sell()
+	_force_sell_target = ""
+	return ok
+
+
 func try_sell() -> bool:
-	var k := _look_target(INTERACT_DIST, true)
+	var k := _force_sell_target if _force_sell_target != "" else _look_target(INTERACT_DIST, true)
 	if not _can_act() or k == "" or not camp.demands.has(k) or camp.demands[k]["state"] != "accepted":
 		return false
 	if npc_ai.has(k):
@@ -2368,13 +2553,9 @@ func _deliver_effects(k: String, res: Dictionary, announce: bool) -> void:
 	var stars := "★".repeat(int(res["stars"])) + "☆".repeat(5 - int(res["stars"]))
 	camp.add_notif("rep_%s_%d_%d" % [k, day, int(minutes)], o["name"], o["name"], "%s  %s" % [stars, res["review"]])
 	var t := "Vente conclue : +%s. %s : « %s »" % [Campaign.fmt(int(res["gain"])), o["name"], res["review"]]
-	match str(res.get("malo", "")):
-		"disappointed":
-			t += "  Malo note quelque chose dans son carnet. Il ne dit rien."
-		"ok":
-			t += "  Malo coche une case."
-		"repaired":
-			t += "  Réparation acceptée. Malo ferme son carnet."
+	# Les gestes de Malo (carnet, coche) sont joués à l'écran : plus de texte qui les décrit.
+	if str(res.get("malo", "")) != "":
+		_malo_gesture("g_notebook", "notebook")
 	if announce:
 		ui.toast(_gull(t), 8.0)
 		GameSettings.play_sfx("sale")
@@ -2489,10 +2670,14 @@ func _process(delta: float) -> void:
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
 	_update_chase_music()
-	world.talking["malo"] = dialog_open and ui.dialog_speaker == "Malo"
-	world.update_npc_anims(delta)
+	_update_speaker_focus()
+	_update_sale(delta)
+	_update_malo_activity(delta)
+	world.update_npc_anims(delta, player.global_position)
 	for key in world.npcs:
 		var n: Node3D = world.npcs[key]
+		if world.motion_of.has(key):
+			continue       # orientation gérée par NpcMotion (pivot lissé, tête puis corps)
 		var d: Vector3 = player.global_position - n.global_position
 		if Vector2(d.x, d.z).length() < 9.0:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(-d.x, -d.z), 4.0 * delta)

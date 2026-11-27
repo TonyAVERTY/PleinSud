@@ -190,11 +190,11 @@ def make_all_animations(rig):
     make_action(rig, "Walk", 30, anim_walk)
     make_action(rig, "Talk", 90, anim_talk)
 
-def export_glb(path, objs):
+def export_glb(path, objs, mode='NLA_TRACKS'):
     for o in bpy.data.objects:
         o.select_set(o in objs)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=False,
-                              export_animations=True, export_animation_mode='NLA_TRACKS', export_yup=True,
+                              export_animations=True, export_animation_mode=mode, export_yup=True,
                               export_image_format='AUTO', export_materials='EXPORT', export_skins=True,
                               export_cameras=False, export_lights=False, export_force_sampling=True)
 

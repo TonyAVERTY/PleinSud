@@ -1070,7 +1070,9 @@ func _bus_stop() -> void:
 
 var anim_players := {}          # clé -> AnimationPlayer (personnages nommés)
 var talking := {}
-var _anims: Array = []          # {"node", "ap", "key", "last", "state"}
+var motions: Array = []         # NpcMotion de tous les personnages animés
+var motion_of := {}             # clé -> NpcMotion (personnages nommés)
+var _anims: Array = []          # repli sans bibliothèque d'animations : {"node", "ap", "key", "last", "state"}
 
 
 func attach_person_model(n: Node3D, kind: String, key := "") -> bool:
@@ -1085,18 +1087,26 @@ func attach_person_model(n: Node3D, kind: String, key := "") -> bool:
 	m.name = "Modele"
 	m.rotation.y = PI
 	n.add_child(m)
-	var far := 55.0 if kind.begins_with("crowd_") else 0.0
-	if far > 0.0:
+	var light := kind.begins_with("crowd_")
+	if light:
 		for c in m.find_children("*", "MeshInstance3D", true, false):
-			(c as MeshInstance3D).visibility_range_end = far
+			(c as MeshInstance3D).visibility_range_end = 55.0
 	var ap := m.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if ap != null:
 		for an in ap.get_animation_list():
 			ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
-		if ap.has_animation("Idle"):
+		if NpcMotion.library() != null:
+			var mot := NpcMotion.new()
+			mot.name = "Motion"
+			n.add_child(mot)
+			mot.setup(n, m, ap, key, light, ["police_m", "police_f", "malo", "loic"].has(kind))
+			motions.append(mot)
+			if key != "":
+				motion_of[key] = mot
+		elif ap.has_animation("Idle"):
 			ap.play("Idle")
-			ap.seek(randf() * 3.0, true)       # les passants ne respirent pas tous ensemble
-		_anims.append({"node": n, "ap": ap, "key": key, "last": n.position, "state": "Idle"})
+			ap.seek(randf() * 3.0, true)
+			_anims.append({"node": n, "ap": ap, "key": key, "last": n.position, "state": "Idle"})
 		if key != "":
 			anim_players[key] = ap
 	return true
@@ -1106,18 +1116,32 @@ func _add_model(n: Node3D, path: String, key: String) -> bool:
 	return attach_person_model(n, path.get_file().get_basename(), key)
 
 
-func update_npc_anims(delta: float) -> void:
-	# Attente, marche (si le personnage se déplace) ou conversation (talking[key]).
+func update_npc_anims(delta: float, player_pos := Vector3.ZERO) -> void:
+	# Mouvement et animations de tous les personnages (voir NpcMotion). Les personnages loin ou cachés sont mis en pause.
 	if delta <= 0.0:
 		return
+	for m in motions:
+		if not is_instance_valid(m) or not is_instance_valid(m.actor):
+			continue
+		var n: Node3D = m.actor
+		var far: float = n.global_position.distance_to(player_pos)
+		var on: bool = n.is_visible_in_tree() and far < (38.0 if m.light else 60.0)
+		if on != m.is_processing_enabled_tick:
+			m.set_tick_enabled(on)
+		if not on:
+			continue
+		if m.key != "":
+			m.talking = bool(talking.get(m.key, false))
+		m.tick(delta, player_pos)
+	# repli (bibliothèque absente) : attente, marche si déplacement, conversation
 	for e in _anims:
-		var n: Node3D = e["node"]
-		if not is_instance_valid(n) or not n.is_visible_in_tree():
+		var n2: Node3D = e["node"]
+		if not is_instance_valid(n2) or not n2.is_visible_in_tree():
 			continue
 		var ap: AnimationPlayer = e["ap"]
 		var last: Vector3 = e["last"]
-		var speed := Vector2(n.position.x - last.x, n.position.z - last.z).length() / delta
-		e["last"] = n.position
+		var speed := Vector2(n2.position.x - last.x, n2.position.z - last.z).length() / delta
+		e["last"] = n2.position
 		var want := "Idle"
 		if speed > 0.4:
 			want = "Walk"
@@ -1126,7 +1150,6 @@ func update_npc_anims(delta: float) -> void:
 		if want != e["state"] and ap.has_animation(want):
 			e["state"] = want
 			ap.play(want, 0.25)
-			ap.speed_scale = clampf(speed / 1.4, 0.8, 2.2) if want == "Walk" else 1.0
 
 
 func _make_npc(key: String, pos: Vector3) -> Node3D:
