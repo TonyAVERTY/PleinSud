@@ -164,21 +164,21 @@ func _anchor(c: Control, ax: float, ay: float, ox: float, oy: float, gh: int, gv
 	c.grow_vertical = gv
 
 
-func _hud_panel(accent_left := false) -> PanelContainer:
-	var p := Style.panel(Style.BG, Color(0.3, 0.31, 0.34, 0.6), 10, Vector2(_s(16), _s(10)))
-	if accent_left:
-		var st: StyleBoxFlat = p.get_theme_stylebox("panel")
-		st.border_width_left = 4
-		st.border_color = Style.ACCENT
+func _hud_panel(_accent_left := false) -> PanelContainer:
+	# niveaux 1 et 2 : panneau à 92 %, bordure 1 px, ombre
+	return Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(_s(Style.SP_24), _s(Style.SP_12)))
+
+
+func _bare_panel() -> PanelContainer:
+	# niveau 3 : sans panneau, texte détouré
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	return p
 
 
 func _keycap(text: String) -> PanelContainer:
-	var k := Style.panel(Style.ACCENT, Color(0, 0, 0, 0), 6, Vector2(_s(10), _s(3)))
-	var l := Style.label(text, _s(20), Style.ON_ACCENT)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.custom_minimum_size = Vector2(_s(16), 0)
-	k.add_child(l)
+	var k := Style.keycap(text, _s(Style.FS_SMALL))
+	(k.get_child(0) as Label).custom_minimum_size = Vector2(_s(14), 0)
 	return k
 
 
@@ -199,11 +199,13 @@ func _build_hud() -> void:
 	# objectif (haut gauche)
 	var obj := _hud_panel(true)
 	var ov := VBoxContainer.new()
-	ov.add_theme_constant_override("separation", 2)
-	ov.add_child(Style.label("OBJECTIF", _s(12), Style.ACCENT))
-	_obj_label = Style.wrap_label("", _s(19), Style.TEXT, _s(360))
+	ov.add_theme_constant_override("separation", _s(Style.SP_4))
+	ov.add_child(Style.mono("OBJECTIF", _s(Style.FS_CAPTION), Style.TEXT_3))
+	_obj_label = Style.wrap_label("", _s(Style.FS_BODY), Style.TEXT, _s(360))
+	_obj_label.add_theme_font_override("font", Style.body_font(true))
 	ov.add_child(_obj_label)
-	_goal_label = Style.wrap_label("", _s(15), Style.ACCENT, _s(360))
+	_goal_label = Style.wrap_label("", _s(Style.FS_SMALL), Style.TEXT_2, _s(360))
+	_goal_label.add_theme_font_override("font", Style.mono_font())
 	ov.add_child(_goal_label)
 	obj.add_child(ov)
 	hud_root.add_child(obj)
@@ -215,11 +217,14 @@ func _build_hud() -> void:
 	mh.add_theme_constant_override("separation", _s(12))
 	var mv := VBoxContainer.new()
 	mv.add_theme_constant_override("separation", 0)
-	mv.add_child(Style.label("SOLDE", _s(12), Style.DIM))
-	_money_label = Style.label("", _s(30), Style.TEXT)
+	var cap := Style.mono("SOLDE", _s(Style.FS_CAPTION), Style.TEXT_3)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	mv.add_child(cap)
+	_money_label = Style.mono("", _s(36), Style.ACCENT)
+	_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mv.add_child(_money_label)
 	mh.add_child(mv)
-	_gain_label = Style.label("", _s(22), Style.ACCENT)
+	_gain_label = Style.mono("", _s(Style.FS_LEAD), Style.ACCENT)
 	_gain_label.custom_minimum_size = Vector2(_s(80), 0)
 	_gain_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_gain_label.modulate.a = 0.0
@@ -232,11 +237,16 @@ func _build_hud() -> void:
 	_notice_panel = _hud_panel(true)
 	var nh := HBoxContainer.new()
 	nh.add_theme_constant_override("separation", _s(10))
-	nh.add_child(Style.label("Nouveau message", _s(18), Style.ACCENT))
+	var dot := Panel.new()
+	dot.add_theme_stylebox_override("panel", Style.box(Style.ACCENT, Color(0, 0, 0, 0), Style.R_PILL, 0, Vector2.ZERO))
+	dot.custom_minimum_size = Vector2(_s(10), _s(10))
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nh.add_child(dot)
+	nh.add_child(Style.bold("Nouveau message", _s(Style.FS_BODY), Style.TEXT))
 	var nk := _keycap("")
 	_notice_key = nk.get_child(0)
 	nh.add_child(nk)
-	nh.add_child(Style.label("pour ouvrir le téléphone", _s(18), Style.TEXT))
+	nh.add_child(Style.label("pour ouvrir le téléphone", _s(Style.FS_SMALL), Style.TEXT_2))
 	_notice_panel.add_child(nh)
 	hud_root.add_child(_notice_panel)
 	_anchor(_notice_panel, 1, 0, -m, m + _s(88), begin, end)
@@ -262,15 +272,15 @@ func _build_hud() -> void:
 	var pk := _keycap("")
 	_prompt_key = pk.get_child(0)
 	ph.add_child(pk)
-	_prompt_text = Style.label("", _s(20), Style.TEXT)
+	_prompt_text = Style.label("", _s(Style.FS_LEAD), Style.TEXT)
 	ph.add_child(_prompt_text)
 	_prompt_panel.add_child(ph)
 	hud_root.add_child(_prompt_panel)
 	_anchor(_prompt_panel, 0.5, 0.5, 0, _s(34), both, end)
 
 	# horloge (haut centre)
-	_clock_panel = _hud_panel()
-	_clock_label = Style.label("", _s(17), Style.TEXT)
+	_clock_panel = _bare_panel()
+	_clock_label = Style.outline(Style.mono("", _s(Style.FS_BODY), Style.TEXT))
 	_clock_panel.add_child(_clock_label)
 	hud_root.add_child(_clock_panel)
 	_anchor(_clock_panel, 0.5, 0, 0, m, both, end)
@@ -289,18 +299,18 @@ func _build_hud() -> void:
 	_stam_root.custom_minimum_size = Vector2(_s(230), _s(8))
 	_stam_root.modulate.a = 0.0
 	var st_track := ColorRect.new()
-	st_track.color = Color(0.03, 0.04, 0.06, 0.9)
+	st_track.color = Style.BG_SUNKEN
 	st_track.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stam_root.add_child(st_track)
 	_stam_fill = ColorRect.new()
-	_stam_fill.color = Color(0.35, 0.82, 0.95)
+	_stam_fill.color = Style.STAMINA
 	_stam_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stam_fill.anchor_right = 1.0
 	_stam_root.add_child(_stam_fill)
 	var st_wrap := CenterContainer.new()
 	st_wrap.add_child(_stam_root)
 	bv.add_child(st_wrap)
-	_item_label = Style.label("", _s(16), Style.TEXT)
+	_item_label = Style.label("", _s(Style.FS_SMALL), Style.TEXT_2)
 	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bv.add_child(_item_label)
 	var bh := HBoxContainer.new()
@@ -316,16 +326,16 @@ func _build_hud() -> void:
 	_anchor(bar, 0.5, 1, 0, -m, both, begin)
 
 	# bandeau de texte (au-dessus de l'inventaire)
-	_toast_panel = _hud_panel()
-	_toast_label = Style.wrap_label("", _s(19), Style.TEXT, _s(520))
+	_toast_panel = _bare_panel()
+	_toast_label = Style.outline(Style.wrap_label("", _s(Style.FS_BODY), Style.TEXT, _s(560)))
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_panel.add_child(_toast_label)
 	hud_root.add_child(_toast_panel)
 	_anchor(_toast_panel, 0.5, 1, 0, -(m + _s(150)), both, begin)
 
 	# statistiques de rendu (bas gauche)
-	_fps_panel = _hud_panel()
-	_fps_label = Style.label("", _s(15), Style.DIM)
+	_fps_panel = _bare_panel()
+	_fps_label = Style.outline(Style.mono("", _s(Style.FS_CAPTION), Style.TEXT))
 	_fps_panel.add_child(_fps_label)
 	hud_root.add_child(_fps_panel)
 	_anchor(_fps_panel, 0, 1, m, -m, end, begin)
@@ -338,7 +348,7 @@ func _make_slot(i: int) -> Control:
 	var p := Panel.new()
 	p.custom_minimum_size = Vector2(sz, sz)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var num := Style.label(str(i + 1), _s(12), Style.FAINT)
+	var num := Style.mono(str(i + 1), _s(Style.FS_CAPTION), Style.TEXT_3)
 	num.position = Vector2(_s(5), _s(1))
 	p.add_child(num)
 	var icon := Style.label("", _s(26), Style.TEXT)
@@ -347,7 +357,7 @@ func _make_slot(i: int) -> Control:
 	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon.size = Vector2(sz, sz)
 	p.add_child(icon)
-	var qty := Style.label("", _s(15), Style.ACCENT)
+	var qty := Style.outline(Style.mono("", _s(Style.FS_CAPTION), Style.TEXT), 3)
 	qty.name = "Qty"
 	qty.position = Vector2(sz - _s(26), sz - _s(24))
 	qty.size = Vector2(_s(22), _s(20))
@@ -364,7 +374,7 @@ func _update_hotbar() -> void:
 		var p: Panel = hotbar_slots[i]
 		var sel: bool = i == _selected
 		var e: Dictionary = _slots[i] if i < _slots.size() else {}
-		p.add_theme_stylebox_override("panel", Style.box(Color(0.2, 0.21, 0.24, 0.95) if sel else Color(0.12, 0.125, 0.14, 0.8), Style.ACCENT if sel else Style.BORDER, 8, 3 if sel else 1, Vector2(0, 0)))
+		p.add_theme_stylebox_override("panel", Style.box(Style.ACCENT_TINT if sel else Style.BG_RAISED, Style.ACCENT if sel else Style.BORDER, Style.R_MD, 2 if sel else 1, Vector2(0, 0)))
 		var icon: Label = p.get_node("Icon")
 		var qty: Label = p.get_node("Qty")
 		if e.is_empty():
@@ -423,6 +433,7 @@ func _refresh_hud_values() -> void:
 	_obj_label.text = _objective
 	_goal_label.text = _goal_text
 	_money_label.text = Campaign.fmt(_money)
+	_money_label.add_theme_color_override("font_color", Style.ALERT if _money < 0 else Style.ACCENT)
 	_update_hotbar()
 	_notice_key.text = GameSettings.key_text("toggle_phone")
 	_toast_label.text = _toast_text
@@ -486,7 +497,7 @@ func _update_stamina(delta: float) -> void:
 	_stam_root.modulate.a = _stam_fade
 	_stam_fill.anchor_right = clampf(v, 0.0, 1.0)
 	_stam_fill.offset_right = 0.0
-	_stam_fill.color = Color(0.95, 0.55, 0.2) if _player.exhausted else Color(0.35, 0.82, 0.95)
+	_stam_fill.color = Style.STAMINA_OUT if _player.exhausted else Style.STAMINA
 
 
 func _process(delta: float) -> void:
@@ -531,9 +542,11 @@ func set_interaction(action_id: String, text: String) -> void:
 func _on_money_changed(total: int, delta: int) -> void:
 	_money = total
 	_money_label.text = Campaign.fmt(total)
+	_money_label.add_theme_color_override("font_color", Style.ALERT if total < 0 else Style.ACCENT)
 	if delta == 0:
 		return
 	_gain_label.text = ("+%d €" % delta) if delta > 0 else ("−%d €" % -delta)
+	_gain_label.add_theme_color_override("font_color", Style.ACCENT if delta > 0 else Style.ALERT)
 	_gain_label.modulate.a = 1.0
 	if _gain_tween != null:
 		_gain_tween.kill()
@@ -555,19 +568,19 @@ func set_overlay(phone_open: bool, pause_open: bool) -> void:
 # ---------- Téléphone ----------
 
 func _build_phone() -> void:
-	phone = Style.panel(Color(0.075, 0.08, 0.095, 0.97), Color(0.34, 0.35, 0.39), 28, Vector2(0, 0))
+	phone = Style.panel(Style.BG_SOLID, Style.BORDER_STRONG, 28, Vector2(0, 0))
 	phone.theme = Style.theme()
 	add_child(phone)
 	phone.anchor_left = 1
 	phone.anchor_right = 1
 	phone.anchor_top = 0.5
 	phone.anchor_bottom = 0.5
-	phone.offset_left = -390
-	phone.offset_right = -30
-	phone.offset_top = -330
-	phone.offset_bottom = 330
+	phone.offset_left = -440
+	phone.offset_right = -Style.MARGIN
+	phone.offset_top = -340
+	phone.offset_bottom = 340
 	phone_body = VBoxContainer.new()
-	phone_body.add_theme_constant_override("separation", 10)
+	phone_body.add_theme_constant_override("separation", Style.SP_12)
 	var mc := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		mc.add_theme_constant_override("margin_" + side, 18)
@@ -604,7 +617,7 @@ func set_zone(zone_name: String) -> void:
 
 
 func _build_metro() -> void:
-	metro_panel = Style.panel(Color(0.075, 0.08, 0.095, 0.97), Color(0.34, 0.35, 0.39), 20, Vector2(0, 0))
+	metro_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
 	metro_panel.theme = Style.theme()
 	add_child(metro_panel)
 	metro_panel.visible = false
@@ -613,7 +626,7 @@ func _build_metro() -> void:
 	metro_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var mc := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		mc.add_theme_constant_override("margin_" + side, 22)
+		mc.add_theme_constant_override("margin_" + side, Style.SP_24)
 	metro_panel.add_child(mc)
 	metro_box = VBoxContainer.new()
 	metro_box.add_theme_constant_override("separation", 8)
@@ -622,7 +635,7 @@ func _build_metro() -> void:
 
 
 func _build_dialog() -> void:
-	dialog_panel = Style.panel(Color(0.075, 0.08, 0.095, 0.97), Color(0.34, 0.35, 0.39), 20, Vector2(0, 0))
+	dialog_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
 	dialog_panel.theme = Style.theme()
 	add_child(dialog_panel)
 	dialog_panel.visible = false
@@ -632,17 +645,17 @@ func _build_dialog() -> void:
 	dialog_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var mc := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		mc.add_theme_constant_override("margin_" + side, 22)
+		mc.add_theme_constant_override("margin_" + side, Style.SP_24)
 	dialog_panel.add_child(mc)
 	dialog_box = VBoxContainer.new()
-	dialog_box.add_theme_constant_override("separation", 10)
-	dialog_box.custom_minimum_size = Vector2(520, 0)
+	dialog_box.add_theme_constant_override("separation", Style.SP_8)
+	dialog_box.custom_minimum_size = Vector2(640, 0)
 	mc.add_child(dialog_box)
 
 
 func _build_card() -> void:
 	card_root = ColorRect.new()
-	card_root.color = Color(0, 0, 0, 1)
+	card_root.color = Style.BG_SOLID
 	card_root.theme = Style.theme()
 	add_child(card_root)
 	card_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -652,8 +665,8 @@ func _build_card() -> void:
 	card_root.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	card_box = VBoxContainer.new()
-	card_box.add_theme_constant_override("separation", 16)
-	card_box.custom_minimum_size = Vector2(600, 0)
+	card_box.add_theme_constant_override("separation", Style.SP_24)
+	card_box.custom_minimum_size = Vector2(640, 0)
 	center.add_child(card_box)
 
 
@@ -667,7 +680,7 @@ func show_card(title: String, text: String, photo := "", buttons: Array = ["Cont
 	card_text = text
 	card_photo = photo
 	if title != "":
-		var tl := Style.label(title, 34, Style.ACCENT)
+		var tl := Style.title(title, Style.FS_DISPLAY + 12, Style.TEXT)
 		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card_box.add_child(tl)
 	if photo != "":
@@ -677,7 +690,7 @@ func show_card(title: String, text: String, photo := "", buttons: Array = ["Cont
 		ph.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		card_box.add_child(ph)
 	if text != "":
-		var tx := Style.wrap_label(text, 19, Style.TEXT, 600)
+		var tx := Style.wrap_label(text, Style.FS_LEAD, Style.TEXT, 640)
 		tx.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card_box.add_child(tx)
 	var row := HBoxContainer.new()
@@ -686,8 +699,10 @@ func show_card(title: String, text: String, photo := "", buttons: Array = ["Cont
 	for i in range(buttons.size()):
 		var b := Button.new()
 		b.text = str(buttons[i])
-		b.custom_minimum_size = Vector2(220, 46)
+		b.custom_minimum_size = Vector2(240, Style.TARGET_H)
 		b.focus_mode = Control.FOCUS_NONE
+		if i == 0:
+			b.theme_type_variation = "AccentButton"
 		var idx := i
 		b.pressed.connect(func(): card_choice.emit(idx))
 		row.add_child(b)
@@ -710,14 +725,15 @@ func show_dialog(speaker: String, text: String, labels: Array) -> void:
 	dialog_buttons.clear()
 	dialog_text = text
 	dialog_speaker = speaker
-	dialog_box.add_child(Style.label(speaker, 24, Style.ACCENT))
-	dialog_box.add_child(Style.wrap_label(text, 17, Style.TEXT, 520))
+	dialog_box.add_child(Style.title(speaker, Style.FS_TITLE, Style.TEXT))
+	dialog_box.add_child(Style.wrap_label(text, Style.FS_BODY, Style.TEXT, 640))
 	for i in range(labels.size()):
 		var b := Button.new()
 		b.text = str(labels[i])
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.custom_minimum_size = Vector2(0, Style.TARGET_H)
 		var idx := i
 		b.pressed.connect(func(): dialog_choice.emit(idx))
 		dialog_box.add_child(b)
@@ -738,12 +754,12 @@ func show_metro(station: String, options: Array, title := "") -> void:
 		metro_box.remove_child(c)
 		c.queue_free()
 	metro_buttons.clear()
-	metro_box.add_child(Style.label(title if title != "" else "Métro — %s" % Transit.station_name(station), 26, Style.ACCENT))
+	metro_box.add_child(Style.title(title if title != "" else "Métro · %s" % Transit.station_name(station), Style.FS_TITLE, Style.TEXT))
 	if title == "":
-		metro_box.add_child(Style.wrap_label("Ligne a : Gares · Charles-de-Gaulle · République · Sainte-Anne", 14, Style.DIM, 460))
-		metro_box.add_child(Style.wrap_label("Ligne b : Gares · Saint-Germain · Sainte-Anne", 14, Style.DIM, 460))
-		metro_box.add_child(Style.wrap_label("Correspondances à Gares et à Sainte-Anne.", 13, Style.FAINT, 460))
-	metro_box.add_child(Style.label("Où vas-tu ?", 18, Style.TEXT))
+		metro_box.add_child(Style.wrap_label("Ligne a : Gares · Charles-de-Gaulle · République · Sainte-Anne", Style.FS_CAPTION, Style.TEXT_2, 460))
+		metro_box.add_child(Style.wrap_label("Ligne b : Gares · Saint-Germain · Sainte-Anne", Style.FS_CAPTION, Style.TEXT_2, 460))
+		metro_box.add_child(Style.wrap_label("Correspondances à Gares et à Sainte-Anne.", Style.FS_CAPTION, Style.TEXT_3, 460))
+	metro_box.add_child(Style.bold("Où vas-tu ?", Style.FS_BODY, Style.TEXT))
 	for i in range(options.size()):
 		var o: Dictionary = options[i]
 		var b := Button.new()
@@ -802,7 +818,10 @@ func _tab_button(label: String, id: String, badge := 0) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.toggle_mode = true
 	b.button_pressed = _tab == id
-	b.add_theme_font_size_override("font_size", 13)
+	b.add_theme_font_size_override("font_size", Style.FS_CAPTION)
+	b.custom_minimum_size = Vector2(0, 36)
+	if _tab == id:
+		b.theme_type_variation = "AccentButton"
 	b.pressed.connect(func(): show_tab(id))
 	return b
 
@@ -812,10 +831,10 @@ func _build_phone_content(st: Dictionary) -> void:
 		phone_body.remove_child(c)
 		c.queue_free()
 	var top := HBoxContainer.new()
-	_phone_clock = Style.label(_clock_text, 16, Style.DIM)
+	_phone_clock = Style.mono(_clock_text, Style.FS_CAPTION, Style.TEXT)
 	_phone_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_phone_clock)
-	top.add_child(Style.label("Rennes 4G", 14, Style.DIM))
+	top.add_child(Style.mono("Rennes 4G", Style.FS_CAPTION, Style.TEXT_3))
 	phone_body.add_child(top)
 	if st.get("crypto", false) and _tab == "demandes":
 		_tab = "dash"
@@ -847,14 +866,14 @@ func _build_phone_content(st: Dictionary) -> void:
 			_stock_view(st)
 		_:
 			_offers_view(st)
-	phone_body.add_child(Style.label("Solde : %s   ·   Weed : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], 15, Style.DIM))
-	phone_body.add_child(Style.label("[%s] pour fermer" % GameSettings.key_text("toggle_phone"), 13, Style.FAINT))
+	phone_body.add_child(Style.mono("Solde : %s  ·  Weed : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], Style.FS_CAPTION, Style.TEXT_2))
+	phone_body.add_child(Style.hint(GameSettings.key_text("toggle_phone"), "fermer", Style.TEXT_3))
 
 
 func _gauge(label: String, value: float, color: Color) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
-	var l := Style.label(label, 12, Style.DIM)
+	var l := Style.label(label, Style.FS_CAPTION, Style.TEXT_2)
 	l.custom_minimum_size = Vector2(88, 0)
 	h.add_child(l)
 	var bar := ProgressBar.new()
@@ -869,11 +888,11 @@ func _gauge(label: String, value: float, color: Color) -> Control:
 	sb.set_corner_radius_all(4)
 	bar.add_theme_stylebox_override("fill", sb)
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.16, 0.17, 0.2)
+	bg.bg_color = Style.BG_SUNKEN
 	bg.set_corner_radius_all(4)
 	bar.add_theme_stylebox_override("background", bg)
 	h.add_child(bar)
-	h.add_child(Style.label("%d" % int(value), 12, Style.TEXT))
+	h.add_child(Style.label("%d" % int(value), Style.FS_CAPTION, Style.TEXT))
 	return h
 
 
@@ -883,18 +902,18 @@ func _daily_view(st: Dictionary) -> void:
 	for t in tasks:
 		if t["done"]:
 			done += 1
-	phone_body.add_child(Style.label("Objectifs du jour : %d/%d" % [done, tasks.size()], 24, Style.TEXT))
+	phone_body.add_child(Style.label("Objectifs du jour : %d/%d" % [done, tasks.size()], Style.FS_LEAD, Style.TEXT))
 	for t in tasks:
-		var row := Style.wrap_label(("✓  " if t["done"] else "○  ") + str(t["text"]), 15, Style.DIM if t["done"] else Style.TEXT, 300)
+		var row := Style.wrap_label(("✓  " if t["done"] else "○  ") + str(t["text"]), Style.FS_CAPTION, Style.TEXT_2 if t["done"] else Style.TEXT, 300)
 		phone_body.add_child(row)
 	if st["daily_done"]:
-		phone_body.add_child(Style.wrap_label("Plus rien à faire aujourd'hui : va te coucher dans ton studio (le lit est disponible).", 15, Style.ACCENT, 300))
+		phone_body.add_child(Style.wrap_label("Plus rien à faire aujourd'hui : va te coucher dans ton studio (le lit est disponible).", Style.FS_CAPTION, Style.ACCENT, 300))
 
 
 func _dash_view(st: Dictionary) -> void:
 	# Téléphone chiffré : commandes, conversations et alertes regroupées.
-	phone_body.add_child(Style.label("Tableau chiffré", 24, Style.TEXT))
-	phone_body.add_child(Style.label("Commandes", 16, Style.ACCENT))
+	phone_body.add_child(Style.label("Tableau chiffré", Style.FS_LEAD, Style.TEXT))
+	phone_body.add_child(Style.caption("Commandes"))
 	var any := false
 	for id in st["demands"]:
 		var dm: Dictionary = st["demands"][id]
@@ -904,11 +923,11 @@ func _dash_view(st: Dictionary) -> void:
 		if float(dm["deadline"]) > 0.0:
 			var m := int(float(dm["deadline"])) % 1440
 			dl = " · avant %02d:%02d" % [m / 60, m % 60]
-		phone_body.add_child(Style.wrap_label("%s · %d unités · %s%s" % [o["name"], int(dm["qty"]), state, dl], 13, Style.TEXT, 300))
+		phone_body.add_child(Style.wrap_label("%s · %d unités · %s%s" % [o["name"], int(dm["qty"]), state, dl], Style.FS_CAPTION, Style.TEXT, 300))
 		any = true
 	if not any:
-		phone_body.add_child(Style.label("Aucune commande.", 13, Style.DIM))
-	phone_body.add_child(Style.label("Conversations", 16, Style.ACCENT))
+		phone_body.add_child(Style.label("Aucune commande.", Style.FS_CAPTION, Style.TEXT_2))
+	phone_body.add_child(Style.caption("Conversations"))
 	var groups := {}
 	for n in st["notifs"]:
 		var g: Dictionary = groups.get(n["from"], {"n": 0, "u": 0})
@@ -917,8 +936,8 @@ func _dash_view(st: Dictionary) -> void:
 			g["u"] = int(g["u"]) + 1
 		groups[n["from"]] = g
 	for who in groups:
-		phone_body.add_child(Style.label("%s : %d message(s), %d non lu(s)" % [who, int(groups[who]["n"]), int(groups[who]["u"])], 13, Style.TEXT))
-	phone_body.add_child(Style.label("Alertes", 16, Style.ACCENT))
+		phone_body.add_child(Style.label("%s : %d message(s), %d non lu(s)" % [who, int(groups[who]["n"]), int(groups[who]["u"])], Style.FS_CAPTION, Style.TEXT))
+	phone_body.add_child(Style.caption("Alertes"))
 	var alerts: Array = []
 	alerts.append("Loyer : %s fin du jour %d" % [Campaign.fmt(int(st["rent_total"])), int(st["rent_due_day"])])
 	if int(st["pending"]) > 0:
@@ -934,18 +953,18 @@ func _dash_view(st: Dictionary) -> void:
 	if int(mm["conflict"]) > 0 and not mm["resolved"]:
 		alerts.append("Malo : conflit %s (réparation avant le jour %d)" % ["grave" if int(mm["conflict"]) >= Campaign.B.MALO_CONFLICT_GRAVE else "ouvert", int(mm["repair_due"])])
 	for a in alerts:
-		phone_body.add_child(Style.wrap_label("• " + a, 13, Style.TEXT, 300))
+		phone_body.add_child(Style.wrap_label("• " + a, Style.FS_CAPTION, Style.TEXT, 300))
 
 
 func _clients_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Clients", 24, Style.TEXT))
+	phone_body.add_child(Style.label("Clients", Style.FS_LEAD, Style.TEXT))
 	for id in st["customers"]:
 		var c: Dictionary = st["customers"][id]
 		var cfg: Dictionary = Campaign.B.CUSTOMERS[id]
 		var card := Style.panel(Style.BG_RAISED, Style.BORDER, 12, Vector2(10, 8))
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 3)
-		v.add_child(Style.label(cfg["name"], 17, Style.TEXT))
+		v.add_child(Style.label(cfg["name"], Style.FS_SMALL, Style.TEXT))
 		v.add_child(_gauge("Satisfaction", float(c["sat"]), Color(0.35, 0.75, 0.45)))
 		v.add_child(_gauge("Confiance", float(c["trust"]), Color(0.35, 0.6, 0.9)))
 		v.add_child(_gauge("Dépendance", float(c["dep"]), Color(0.9, 0.55, 0.25)))
@@ -958,37 +977,37 @@ func _clients_view(st: Dictionary) -> void:
 		var pref := "Aime : %s" % (", ".join(likes) if not likes.is_empty() else "—")
 		pref += "  ·  Évite : %s" % (", ".join(dis) if not dis.is_empty() else "—")
 		pref += "  ·  Qualité ≥ %d" % int(cfg["quality_min"])
-		v.add_child(Style.wrap_label(pref, 12, Style.DIM, 290))
+		v.add_child(Style.wrap_label(pref, Style.FS_CAPTION, Style.TEXT_2, 290))
 		if not c["reviews"].is_empty():
 			var r: Dictionary = c["reviews"][c["reviews"].size() - 1]
-			v.add_child(Style.wrap_label("%s  %s" % ["★".repeat(int(r["stars"])) + "☆".repeat(5 - int(r["stars"])), r["text"]], 13, Style.TEXT, 290))
+			v.add_child(Style.wrap_label("%s  %s" % ["★".repeat(int(r["stars"])) + "☆".repeat(5 - int(r["stars"])), r["text"]], Style.FS_CAPTION, Style.TEXT, 290))
 		match str(c["left"]):
 			"respected":
-				v.add_child(Style.label("A demandé qu'on le laisse tranquille : respecté.", 12, Style.ACCENT))
+				v.add_child(Style.label("A demandé qu'on le laisse tranquille : respecté.", Style.FS_CAPTION, Style.ACCENT))
 			"asked":
-				v.add_child(Style.label("Demande qu'on le laisse tranquille.", 12, Style.ACCENT))
+				v.add_child(Style.label("Demande qu'on le laisse tranquille.", Style.FS_CAPTION, Style.ACCENT))
 			"ignored":
-				v.add_child(Style.label("Demande ignorée : il s'en souvient.", 12, Style.FAINT))
+				v.add_child(Style.label("Demande ignorée : il s'en souvient.", Style.FS_CAPTION, Style.TEXT_3))
 		if id == "malo":
 			var m: Dictionary = st["malo"]
 			var state := "Aucun conflit"
 			if int(m["conflict"]) > 0:
 				state = "Conflit réglé" if m["resolved"] else ("Conflit GRAVE" if int(m["conflict"]) >= Campaign.B.MALO_CONFLICT_GRAVE else "Conflit ouvert")
-			v.add_child(Style.label(state, 13, Style.ACCENT))
+			v.add_child(Style.label(state, Style.FS_CAPTION, Style.ACCENT))
 		card.add_child(v)
 		phone_body.add_child(card)
 
 
 func _stock_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Stock", 24, Style.TEXT))
+	phone_body.add_child(Style.label("Stock", Style.FS_LEAD, Style.TEXT))
 	if st["lots"].is_empty():
-		phone_body.add_child(Style.label("Aucun lot en poche.", 14, Style.DIM))
+		phone_body.add_child(Style.label("Aucun lot en poche.", Style.FS_CAPTION, Style.TEXT_2))
 	for l in st["lots"]:
 		var card := Style.panel(Style.BG_RAISED, Style.ACCENT if int(st["selected_lot"]) == int(l["id"]) else Style.BORDER, 12, Vector2(10, 8))
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 3)
-		v.add_child(Style.label("%s ×%d" % [Variants.name_of(l["ings"]), int(l["qty"])], 16, Style.TEXT))
-		v.add_child(Style.wrap_label("Qualité %d/100 · récolté jour %d. %s" % [int(l["quality"]), int(l["day"]), Variants.describe(l["ings"])], 12, Style.DIM, 290))
+		v.add_child(Style.label("%s ×%d" % [Variants.name_of(l["ings"]), int(l["qty"])], Style.FS_SMALL, Style.TEXT))
+		v.add_child(Style.wrap_label("Qualité %d/100 · récolté jour %d. %s" % [int(l["quality"]), int(l["day"]), Variants.describe(l["ings"])], Style.FS_CAPTION, Style.TEXT_2, 290))
 		var b := Button.new()
 		b.text = "Livrer en priorité" if int(st["selected_lot"]) != int(l["id"]) else "Lot prioritaire ✓"
 		b.focus_mode = Control.FOCUS_NONE
@@ -997,13 +1016,13 @@ func _stock_view(st: Dictionary) -> void:
 		v.add_child(b)
 		card.add_child(v)
 		phone_body.add_child(card)
-	phone_body.add_child(Style.label("Graines (variétés)", 16, Style.TEXT))
+	phone_body.add_child(Style.label("Graines (variétés)", Style.FS_SMALL, Style.TEXT))
 	for i in Variants.INGREDIENTS:
 		var ing: Dictionary = Variants.INGREDIENTS[i]
 		var row := VBoxContainer.new()
 		row.add_theme_constant_override("separation", 2)
-		row.add_child(Style.label("%s (×%d)" % [ing["name"], int(st["ingredients"].get(i, 0))], 14, Style.TEXT))
-		row.add_child(Style.wrap_label(ing["effect"], 12, Style.DIM, 290))
+		row.add_child(Style.label("%s (×%d)" % [ing["name"], int(st["ingredients"].get(i, 0))], Style.FS_CAPTION, Style.TEXT))
+		row.add_child(Style.wrap_label(ing["effect"], Style.FS_CAPTION, Style.TEXT_2, 290))
 		var bb := Button.new()
 		bb.text = "Commander (−%s)" % Campaign.fmt(int(ing["cost"]))
 		bb.focus_mode = Control.FOCUS_NONE
@@ -1020,13 +1039,13 @@ func _stock_view(st: Dictionary) -> void:
 			var lots_n := 0
 			for l in n["stock"]:
 				lots_n += int(l["qty"])
-			phone_body.add_child(Style.wrap_label("%s (%s) : %d/%d unités · confiance %d %%%s" % [cfg["name"], cfg["keeper"], lots_n, int(cfg["capacity"]), int(n["trust"]), " · suspendu" if n["suspended"] else ""], 13, Style.ACCENT, 300))
+			phone_body.add_child(Style.wrap_label("%s (%s) : %d/%d unités · confiance %d %%%s" % [cfg["name"], cfg["keeper"], lots_n, int(cfg["capacity"]), int(n["trust"]), " · suspendu" if n["suspended"] else ""], Style.FS_CAPTION, Style.ACCENT, 300))
 	if not any and int(st["act"]) >= 2:
-		phone_body.add_child(Style.wrap_label("Nourrices possibles : Café des Quais (République) et Le Fumoir (Sainte-Anne).", 12, Style.DIM, 300))
+		phone_body.add_child(Style.wrap_label("Nourrices possibles : Café des Quais (République) et Le Fumoir (Sainte-Anne).", Style.FS_CAPTION, Style.TEXT_2, 300))
 
 
 func _offers_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Demandes du jour", 24, Style.TEXT))
+	phone_body.add_child(Style.label("Demandes du jour", Style.FS_LEAD, Style.TEXT))
 	for id in st["demands"]:
 		phone_body.add_child(_offer_card(id, st))
 
@@ -1037,7 +1056,7 @@ func _offer_card(id: String, st: Dictionary) -> Control:
 	var chosen: bool = dm["state"] == "accepted"
 	var done: bool = dm["state"] == "done"
 	var other: bool = st["accepted"] != "" and not chosen
-	var card := Style.panel(Style.BG_RAISED if not (done or other) else Color(0.1, 0.105, 0.12), Style.ACCENT if chosen else Style.BORDER, 12, Vector2(10, 10))
+	var card := Style.panel(Style.BG_RAISED if not (done or other) else Style.BG_SUNKEN, Style.ACCENT if chosen else Style.BORDER, Style.R_MD, Vector2(Style.SP_12, Style.SP_12))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	var pt := _portrait(id, 64)
@@ -1045,22 +1064,22 @@ func _offer_card(id: String, st: Dictionary) -> Control:
 	h.add_child(pt)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
-	v.add_child(Style.label(o["name"], 18, Style.TEXT))
-	v.add_child(Style.wrap_label(o["ask"], 14, Style.DIM, 190))
-	v.add_child(Style.label("%d unités · %s" % [dm["qty"], Campaign.fmt(int(dm["qty"]) * int(dm["unit"]))], 17, Style.ACCENT))
+	v.add_child(Style.label(o["name"], Style.FS_BODY, Style.TEXT))
+	v.add_child(Style.wrap_label(o["ask"], Style.FS_CAPTION, Style.TEXT_2, 190))
+	v.add_child(Style.label("%d unités · %s" % [dm["qty"], Campaign.fmt(int(dm["qty"]) * int(dm["unit"]))], Style.FS_SMALL, Style.ACCENT))
 	if chosen:
-		v.add_child(Style.label("Acceptée : rejoins-le", 15, Style.ACCENT))
+		v.add_child(Style.label("Acceptée : rejoins-le", Style.FS_CAPTION, Style.ACCENT))
 		var bc := Button.new()
 		bc.text = "Annuler la demande"
 		bc.focus_mode = Control.FOCUS_NONE
 		bc.pressed.connect(func(): offer_cancelled.emit(id))
 		v.add_child(bc)
 	elif dm["state"] == "interrupted":
-		v.add_child(Style.label("Interrompue par la police", 15, Style.ACCENT))
+		v.add_child(Style.label("Interrompue par la police", Style.FS_CAPTION, Style.ALERT))
 	elif done:
-		v.add_child(Style.label("Réglée aujourd'hui", 15, Style.FAINT))
+		v.add_child(Style.label("Réglée aujourd'hui", Style.FS_CAPTION, Style.TEXT_3))
 	elif other:
-		v.add_child(Style.label("Une seule à la fois", 15, Style.FAINT))
+		v.add_child(Style.label("Une seule à la fois", Style.FS_CAPTION, Style.TEXT_3))
 	else:
 		var b := Button.new()
 		b.text = "Accepter"
@@ -1074,7 +1093,7 @@ func _offer_card(id: String, st: Dictionary) -> Control:
 
 
 func _messages_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Messages", 24, Style.TEXT))
+	phone_body.add_child(Style.label("Messages", Style.FS_LEAD, Style.TEXT))
 	var notifs: Array = st["notifs"]
 	var shown := 0
 	for i in range(notifs.size() - 1, -1, -1):
@@ -1087,9 +1106,9 @@ func _messages_view(st: Dictionary) -> void:
 		var card := Style.panel(Style.BG_RAISED, Style.BORDER if (n["read"] and not waiting) else Style.ACCENT, 12, Vector2(10, 8))
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 3)
-		v.add_child(Style.label(("● " if not n["read"] else "") + str(n["from"]), 16, Style.ACCENT if not n["read"] else Style.TEXT))
+		v.add_child(Style.label(("● " if not n["read"] else "") + str(n["from"]), Style.FS_SMALL, Style.ACCENT if not n["read"] else Style.TEXT))
 		if is_open:
-			v.add_child(Style.wrap_label(str(n["text"]), 14, Style.TEXT, 290))
+			v.add_child(Style.wrap_label(str(n["text"]), Style.FS_CAPTION, Style.TEXT, 290))
 			shown_message = str(n["text"])
 			if waiting:
 				var nid0: String = n["id"]
@@ -1101,7 +1120,7 @@ func _messages_view(st: Dictionary) -> void:
 					cb.pressed.connect(func(): notif_choice.emit(nid0, idx))
 					v.add_child(cb)
 		else:
-			v.add_child(Style.label("Nouveau message", 13, Style.DIM))
+			v.add_child(Style.label("Nouveau message", Style.FS_CAPTION, Style.TEXT_2))
 			var b := Button.new()
 			b.text = "Ouvrir"
 			b.focus_mode = Control.FOCUS_NONE
@@ -1121,25 +1140,25 @@ func _messages_view(st: Dictionary) -> void:
 
 
 func _bank_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Banque", 24, Style.TEXT))
+	phone_body.add_child(Style.label("Banque", Style.FS_LEAD, Style.TEXT))
 	var card := Style.panel(Style.BG_RAISED, Style.BORDER, 12, Vector2(12, 10))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
-	v.add_child(Style.label("Solde disponible", 13, Style.DIM))
-	v.add_child(Style.label(Campaign.fmt(int(st["money"])), 30, Style.TEXT))
-	v.add_child(Style.label("Loyer à prélever : %s" % Campaign.fmt(int(st["rent_total"])), 15, Style.TEXT))
-	v.add_child(Style.label("Fin du jour %d (dans %d j)" % [st["rent_due_day"], int(st["days_left"]) + 1], 15, Style.DIM))
+	v.add_child(Style.label("Solde disponible", Style.FS_CAPTION, Style.TEXT_2))
+	v.add_child(Style.label(Campaign.fmt(int(st["money"])), Style.FS_TITLE, Style.TEXT))
+	v.add_child(Style.label("Loyer à prélever : %s" % Campaign.fmt(int(st["rent_total"])), Style.FS_CAPTION, Style.TEXT))
+	v.add_child(Style.label("Fin du jour %d (dans %d j)" % [st["rent_due_day"], int(st["days_left"]) + 1], Style.FS_CAPTION, Style.TEXT_2))
 	var goal := int(st["goal"])
-	v.add_child(Style.label("Il manque : %s" % Campaign.fmt(goal) if goal > 0 else "Loyer couvert", 17, Style.ACCENT))
+	v.add_child(Style.mono("Il manque : %s" % Campaign.fmt(goal) if goal > 0 else "Loyer couvert", Style.FS_SMALL, Style.ALERT if goal > 0 else Style.ACCENT))
 	if str(st["rent_status"]) == "late":
-		v.add_child(Style.label("En retard : frais de 40 € inclus", 14, Style.ACCENT))
+		v.add_child(Style.label("En retard : frais de 40 € inclus", Style.FS_CAPTION, Style.ALERT))
 	if int(st["yanis_debt"]) > 0:
-		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), 14, Style.DIM))
+		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), Style.FS_CAPTION, Style.TEXT_2))
 	card.add_child(v)
 	phone_body.add_child(card)
-	phone_body.add_child(Style.wrap_label("Objectif de fond : %s pour partir plein Sud." % Campaign.fmt(Campaign.B.GOAL_MONEY), 14, Style.DIM, 300))
+	phone_body.add_child(Style.wrap_label("Objectif de fond : %s pour partir plein Sud." % Campaign.fmt(Campaign.B.GOAL_MONEY), Style.FS_CAPTION, Style.TEXT_2, 300))
 	if int(st["act"]) >= 3:
-		phone_body.add_child(Style.label("Achats", 16, Style.ACCENT))
+		phone_body.add_child(Style.caption("Achats"))
 		var bc := Button.new()
 		bc.text = "Voiture achetée ✓" if st["car"] else "Acheter une voiture (%s)" % Campaign.fmt(int(st["car_price"]))
 		bc.disabled = not st["can_buy_car"]
@@ -1158,7 +1177,7 @@ func _bank_view(st: Dictionary) -> void:
 
 func _build_bilan() -> void:
 	bilan = ColorRect.new()
-	bilan.color = Color(0.03, 0.035, 0.05, 0.93)
+	bilan.color = Color(Style.BG_SOLID, 0.96)
 	bilan.theme = Style.theme()
 	add_child(bilan)
 	bilan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1171,16 +1190,16 @@ func _build_bilan() -> void:
 	box.add_theme_constant_override("separation", 16)
 	box.custom_minimum_size = Vector2(620, 0)
 	center.add_child(box)
-	var head := Style.label("Bilan de la soirée", 36, Style.ACCENT)
+	var head := Style.title("Bilan de la soirée", Style.FS_DISPLAY, Style.TEXT)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(head)
-	bilan_title = Style.label("", 26, Style.TEXT)
+	bilan_title = Style.title("", Style.FS_TITLE, Style.TEXT)
 	bilan_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(bilan_title)
-	bilan_text = Style.wrap_label("", 18, Style.DIM, 620)
+	bilan_text = Style.wrap_label("", Style.FS_BODY, Style.TEXT_2, 620)
 	bilan_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(bilan_text)
-	bilan_lines = Style.wrap_label("", 18, Style.TEXT, 620)
+	bilan_lines = Style.wrap_label("", Style.FS_BODY, Style.TEXT, 620)
 	bilan_lines.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(bilan_lines)
 	var btns := HBoxContainer.new()
