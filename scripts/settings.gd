@@ -267,7 +267,13 @@ func apply_video() -> void:
 				scale3d = clampf(float(resolution.y) / float(screen.y), 0.25, 1.0)
 		else:
 			w.mode = Window.MODE_WINDOWED
-			w.size = resolution
+			# Une fenêtre aussi grande que l'écran ressemble au plein écran (titre hors écran) : on la réduit pour qu'elle tienne.
+			var sz := resolution
+			var usable := DisplayServer.screen_get_usable_rect().size
+			if usable.x > 0 and (sz.x > usable.x - 60 or sz.y > usable.y - 110):
+				var k := minf(float(usable.x - 60) / float(sz.x), float(usable.y - 110) / float(sz.y))
+				sz = Vector2i(int(sz.x * k) / 2 * 2, int(sz.y * k) / 2 * 2)
+			w.size = sz
 			w.move_to_center()
 		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		get_viewport().scaling_3d_scale = scale3d

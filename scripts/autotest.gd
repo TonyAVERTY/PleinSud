@@ -148,7 +148,49 @@ func run(game: Node, mode: String) -> void:
 			await _test_npc_actions(game)
 		"arme":
 			await _shots_arme(game)
+		"affichage":
+			await _test_display(game)
 	_finish(mode)
+
+
+func _test_display(game: Node) -> void:
+	# À lancer en fenêtre réelle : le changement de mode d'affichage s'applique tout de suite.
+	var w := get_window()
+	GameSettings.set_display_mode(0)
+	await _frames(20)
+	print("  départ : mode=%d taille=%s" % [w.mode, w.size])
+	GameSettings.set_display_mode(1)
+	await _frames(30)
+	print("  plein écran demandé : mode=%d taille=%s" % [w.mode, w.size])
+	_check(w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN, "plein écran appliqué")
+	GameSettings.set_display_mode(0)
+	await _frames(30)
+	print("  fenêtré demandé : mode=%d taille=%s" % [w.mode, w.size])
+	_check(w.mode == Window.MODE_WINDOWED, "retour en fenêtré appliqué")
+	# résolution aussi grande que l'écran : la fenêtre doit rester plus petite que l'écran (bordures visibles)
+	var scr := DisplayServer.screen_get_usable_rect().size
+	GameSettings.set_resolution(Vector2i(1920, 1080))
+	GameSettings.set_display_mode(1)
+	await _frames(20)
+	GameSettings.set_display_mode(0)
+	await _frames(30)
+	print("  fenêtré avec 1920x1080 : taille=%s écran utilisable=%s" % [w.size, scr])
+	_check(w.mode == Window.MODE_WINDOWED and w.size.x <= scr.x - 40 and w.size.y <= scr.y - 80, "fenêtré à la taille de l'écran : réduit pour rester visible")
+	GameSettings.set_resolution(Vector2i(1280, 720))
+	await _frames(10)
+	# même chose par le menu Paramètres (sélection dans la liste)
+	var panel := SettingsPanel.new()
+	game.add_child(panel)
+	await _frames(3)
+	GameSettings.set_display_mode(1)
+	await _frames(20)
+	panel._sync_video()
+	panel.ctl["mode"].select(0)
+	panel.ctl["mode"].item_selected.emit(0)
+	await _frames(30)
+	print("  via le menu : mode=%d taille=%s confirmation=%s" % [w.mode, w.size, panel.confirm_box.visible])
+	_check(w.mode == Window.MODE_WINDOWED, "menu Paramètres : plein écran -> fenêtré appliqué tout de suite")
+	panel.queue_free()
 
 
 func _shots_arme(game: Node) -> void:
