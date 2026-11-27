@@ -16,17 +16,14 @@ const GAME_SCENE := "res://scenes/main.tscn"
 const WORLD_SCRIPT := "res://scripts/world.gd"
 const PRELOAD_DIRS := ["res://assets", "res://shaders"]
 const PRELOAD_EXT := ["glb", "gltf", "tscn", "scn", "tres", "res", "gdshader", "wav", "ogg"]   # images : lues par World.load_tex
-const BG := Color(0.02, 0.025, 0.045)
-const SODIUM := Color(1.0, 0.66, 0.26)
-const LINE_A := Color(0.86, 0.16, 0.2)
 const STATIONS := ["Gares", "Charles-de-Gaulle", "République", "Sainte-Anne"]
-const PHRASES := [
-	"Il pleut sur Rennes. Comme d'habitude.",
-	"Les lampadaires des quais s'allument un par un.",
-	"Quelque part dans ta poche, le téléphone vibre.",
-	"Cinq jours pour payer le loyer.",
-	"Au bout de la ligne, il y a le Sud.",
-	"Le dernier métro ne t'attendra pas.",
+const TIPS := [
+	["CONSEIL", "Ne garde jamais la weed en main devant une patrouille."],
+	["CONSEIL", "Ferme les volets ou les rideaux du studio : depuis la rue, la police voit les plants par la fenêtre."],
+	["CONSEIL", "Le sprint s'épuise en quatre secondes. À pied, on ne distance la police que de justesse."],
+	["CONSEIL", "480 € avant la fin du cinquième jour, sinon le loyer passe en retard."],
+	["RENNES", "Il pleut sur Rennes. Comme d'habitude."],
+	["RENNES", "Au bout de la ligne, il y a le Sud."],
 ]
 # part de la barre : modèles, construction du décor, préchauffage
 const W_LOAD := 0.4
@@ -204,21 +201,24 @@ func _hand_over() -> void:
 
 
 # =====================================================================
-# Habillage : nuit, pluie, lampadaire au sodium, ligne a du métro comme barre de progression.
+# Habillage (maquettes 4g et 4h) : fond plein, pluie, toits en silhouette, titre en signalétique,
+# la ligne a comme barre de progression (une station s'allume à chaque palier), un conseil.
 
 class Overlay extends CanvasLayer:
 	var target := 0.0
 	var shown := 0.0
 	var status := ""
-	var splash := false             # true : image fixe pour l'écran de démarrage (sans pluie ni texte)
+	var splash := false             # true : image fixe de démarrage (sans pluie, conseil ni pourcentage)
 	var root: Control
 	var rain: Rain
 	var line: MetroLine
 	var status_label: Label
-	var phrase_label: Label
-	var halo: TextureRect
+	var pct_label: Label
+	var tip_kind: Label
+	var tip_label: Label
+	var tip_box: VBoxContainer
 	var _t := 0.0
-	var _phrase := -1
+	var _tip := -1
 
 	func _ready() -> void:
 		layer = 120
@@ -229,95 +229,88 @@ class Overlay extends CanvasLayer:
 		add_child(root)
 		root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var bg := ColorRect.new()
-		bg.color = BG
+		bg.color = Style.BG_SOLID
 		root.add_child(bg)
 		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var sky := TextureRect.new()
-		sky.texture = _vertical(Color(0.06, 0.055, 0.075), BG, 0.0, 0.7)
-		sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		sky.stretch_mode = TextureRect.STRETCH_SCALE
+		var sky := Skyline.new()
 		root.add_child(sky)
 		sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		# halo du lampadaire et flaque de lumière au sol
-		halo = _radial(Color(SODIUM, 0.34))
-		root.add_child(halo)
-		_place(halo, Vector2(0.74, 0.0), Vector2(0.98, 0.52))
-		var pool := _radial(Color(SODIUM, 0.16))
-		root.add_child(pool)
-		_place(pool, Vector2(0.66, 0.80), Vector2(1.06, 1.02))
-		root.add_child(Skyline.new())
-		root.get_child(-1).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		root.add_child(Lamp.new())
-		root.get_child(-1).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		rain = Rain.new()
 		rain.visible = not splash
 		root.add_child(rain)
 		rain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		# titre
-		var title := VBoxContainer.new()
-		title.add_theme_constant_override("separation", 6)
+		var m := Style.SP_64
+		# titre : écran de démarrage en grand, chargement en petit au-dessus du conseil
+		var title := Style.title("Plein Sud", 150 if splash else Style.FS_DISPLAY, Style.TEXT)
 		root.add_child(title)
-		title.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		title.position = Vector2(64, 150)
-		title.add_child(Style.label("PLEIN SUD", 88, Style.ACCENT))
-		var rule := ColorRect.new()
-		rule.color = Style.ACCENT
-		rule.custom_minimum_size = Vector2(120, 4)
-		rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		title.add_child(rule)
-		title.add_child(Style.label("Rennes, la nuit", 22, Style.DIM))
-		# ligne de métro = barre de progression
+		title.position = Vector2(m, 120 if splash else m)
+		# conseil (4g)
+		tip_box = VBoxContainer.new()
+		tip_box.add_theme_constant_override("separation", Style.SP_8)
+		root.add_child(tip_box)
+		tip_box.position = Vector2(m + 48, 210)
+		tip_box.custom_minimum_size = Vector2(820, 0)
+		tip_kind = Style.mono("", Style.FS_SMALL, Style.ACCENT)
+		tip_box.add_child(tip_kind)
+		tip_label = Style.wrap_label("", Style.FS_TITLE, Style.TEXT, 820)
+		tip_box.add_child(tip_label)
+		tip_box.visible = not splash
+		# ligne a
 		line = MetroLine.new()
 		root.add_child(line)
-		line.anchor_left = 0.0
 		line.anchor_right = 1.0
 		line.anchor_top = 1.0
 		line.anchor_bottom = 1.0
-		line.offset_left = 64
-		line.offset_right = -64
-		line.offset_top = -170
-		line.offset_bottom = -90
-		status_label = Style.label("", 17, Style.DIM)
+		line.offset_left = m + 40
+		line.offset_right = -m - 24
+		line.offset_top = -330
+		line.offset_bottom = -210
+		# bas : état du chargement et pourcentage
+		status_label = Style.mono("", Style.FS_BODY, Style.TEXT_2)
 		root.add_child(status_label)
 		status_label.anchor_top = 1.0
 		status_label.anchor_bottom = 1.0
-		status_label.offset_left = 64
-		status_label.offset_top = -214
-		status_label.offset_bottom = -190
-		phrase_label = Style.label("", 18, Style.FAINT)
-		root.add_child(phrase_label)
-		phrase_label.anchor_top = 1.0
-		phrase_label.anchor_bottom = 1.0
-		phrase_label.anchor_right = 1.0
-		phrase_label.offset_left = 64
-		phrase_label.offset_right = -64
-		phrase_label.offset_top = -66
-		phrase_label.offset_bottom = -40
-		phrase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		phrase_label.modulate.a = 0.0
+		status_label.offset_left = m + 48
+		status_label.offset_top = -150
+		status_label.offset_bottom = -120
+		pct_label = Style.mono("", Style.FS_LEAD, Style.TEXT)
+		root.add_child(pct_label)
+		pct_label.anchor_left = 1.0
+		pct_label.anchor_right = 1.0
+		pct_label.anchor_top = 1.0
+		pct_label.anchor_bottom = 1.0
+		pct_label.offset_left = -m - 220
+		pct_label.offset_right = -m - 24
+		pct_label.offset_top = -152
+		pct_label.offset_bottom = -120
+		pct_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		status_label.visible = not splash
+		pct_label.visible = not splash
 		if not splash:
-			_next_phrase()
+			_next_tip()
 
 	func _process(delta: float) -> void:
 		_t += delta
 		shown = move_toward(shown, target, delta * 1.6)
 		line.value = shown
 		line.queue_redraw()
-		halo.modulate.a = 0.93 + 0.07 * sin(_t * 2.3) * sin(_t * 0.7)
 		if splash:
 			return
-		status_label.text = "%s… %d %%" % [status, int(round(shown * 100.0))] if status != "" else ""
-		var pt := fmod(_t, 4.5)
-		phrase_label.modulate.a = clampf(minf(pt / 0.6, (4.5 - pt) / 0.6), 0.0, 1.0)
+		status_label.text = "Chargement · %s" % status if status != "" else "Chargement"
+		pct_label.text = "%d %%" % int(round(shown * 100.0))
+		# un conseil toutes les 6 s, fondu de 320 ms
+		var pt := fmod(_t, 6.0)
+		tip_box.modulate.a = clampf(minf(pt / Style.T_SLOW, (6.0 - pt) / Style.T_SLOW), 0.0, 1.0)
 		if pt < delta:
-			_next_phrase()
+			_next_tip()
 
-	func _next_phrase() -> void:
-		var i := randi() % PHRASES.size()
-		if i == _phrase:
-			i = (i + 1) % PHRASES.size()
-		_phrase = i
-		phrase_label.text = PHRASES[i]
+	func _next_tip() -> void:
+		var i := randi() % TIPS.size()
+		if i == _tip:
+			i = (i + 1) % TIPS.size()
+		_tip = i
+		tip_kind.text = str(TIPS[i][0])
+		tip_label.text = str(TIPS[i][1])
 
 	func reach_end() -> void:
 		# laisse la barre affichée rattraper la vraie progression (au plus 0,6 s)
@@ -327,53 +320,13 @@ class Overlay extends CanvasLayer:
 		shown = 1.0
 
 	func leave() -> void:
-		# quelques images de la scène suivante rendues derrière l'écran, puis fondu
+		# quelques images de la scène suivante rendues derrière l'écran, puis fondu (courbe cubique)
 		for i in 4:
 			await get_tree().process_frame
 		root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tw := create_tween()
-		tw.tween_property(root, "modulate:a", 0.0, 0.45)
+		var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(root, "modulate:a", 0.0, Style.T_SLOW)
 		tw.tween_callback(queue_free)
-
-	static func _place(c: Control, a: Vector2, b: Vector2) -> void:
-		c.anchor_left = a.x
-		c.anchor_top = a.y
-		c.anchor_right = b.x
-		c.anchor_bottom = b.y
-		c.offset_left = 0
-		c.offset_top = 0
-		c.offset_right = 0
-		c.offset_bottom = 0
-
-	static func _radial(col: Color) -> TextureRect:
-		var g := Gradient.new()
-		g.colors = PackedColorArray([col, Color(col, col.a * 0.35), Color(col, 0.0)])
-		g.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
-		var t := GradientTexture2D.new()
-		t.gradient = g
-		t.fill = GradientTexture2D.FILL_RADIAL
-		t.fill_from = Vector2(0.5, 0.5)
-		t.fill_to = Vector2(1.0, 0.5)
-		t.width = 256
-		t.height = 256
-		var r := TextureRect.new()
-		r.texture = t
-		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		r.stretch_mode = TextureRect.STRETCH_SCALE
-		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		return r
-
-	static func _vertical(top: Color, bottom: Color, a: float, b: float) -> GradientTexture2D:
-		var g := Gradient.new()
-		g.colors = PackedColorArray([top, bottom])
-		g.offsets = PackedFloat32Array([a, b])
-		var t := GradientTexture2D.new()
-		t.gradient = g
-		t.fill_from = Vector2(0, 0)
-		t.fill_to = Vector2(0, 1)
-		t.width = 8
-		t.height = 128
-		return t
 
 
 class Rain extends Control:
@@ -383,8 +336,8 @@ class Rain extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 7
-		for i in 170:
-			drops.append(Vector4(rng.randf(), rng.randf(), rng.randf_range(14.0, 34.0), rng.randf_range(0.9, 1.5)))
+		for i in 150:
+			drops.append(Vector4(rng.randf(), rng.randf(), rng.randf_range(16.0, 40.0), rng.randf_range(0.9, 1.5)))
 
 	func _process(delta: float) -> void:
 		for i in drops.size():
@@ -399,12 +352,12 @@ class Rain extends Control:
 		var s := size
 		for d: Vector4 in drops:
 			var p := Vector2(d.x * s.x, d.y * s.y)
-			var a := 0.10 + 0.14 * (d.w - 0.9) / 0.6
-			draw_line(p, p + Vector2(-d.z * 0.18, d.z), Color(0.72, 0.76, 0.86, a), 1.2)
+			var a := 0.06 + 0.08 * (d.w - 0.9) / 0.6
+			draw_line(p, p + Vector2(-d.z * 0.22, d.z), Color(Style.TEXT, a), 1.0)
 
 
 class Skyline extends Control:
-	# toits de la rue en silhouette, quelques fenêtres encore allumées
+	# toits de la rue en silhouette, à plat, quelques fenêtres encore allumées
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
@@ -414,83 +367,70 @@ class Skyline extends Control:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 35
 		var x := 0.0
-		var base := s.y * 0.80
+		var base := s.y
+		var roof := Color(Style.BG_RAISED, 0.55)
 		while x < s.x:
 			var w := rng.randf_range(90.0, 190.0)
-			var h := rng.randf_range(s.y * 0.16, s.y * 0.34)
-			draw_rect(Rect2(x, base - h, w + 1.0, h), Color(0.062, 0.066, 0.092))
-			if rng.randf() < 0.5:
-				draw_rect(Rect2(x + w * 0.3, base - h - 14.0, 8.0, 14.0), Color(0.062, 0.066, 0.092))
+			var h := rng.randf_range(s.y * 0.22, s.y * 0.42)
+			draw_rect(Rect2(x, base - h, w + 1.0, h), roof)
 			var cols := int(w / 34.0)
 			var rows := int(h / 46.0)
 			for r in rows:
 				for c in cols:
-					if rng.randf() < 0.14:
-						var warm := Color(1.0, 0.74, 0.38, rng.randf_range(0.22, 0.45))
-						draw_rect(Rect2(x + 12.0 + c * 34.0, base - h + 16.0 + r * 46.0, 12.0, 18.0), warm)
+					if rng.randf() < 0.07:
+						draw_rect(Rect2(x + 12.0 + c * 34.0, base - h + 16.0 + r * 46.0, 12.0, 18.0), Color(Style.ACCENT, rng.randf_range(0.10, 0.22)))
 			x += w
-		draw_rect(Rect2(0, base, s.x, s.y - base), Color(0.045, 0.047, 0.065))
-		# reflets mouillés sous les fenêtres et le lampadaire
-		for i in 26:
-			var rx := rng.randf() * s.x
-			draw_rect(Rect2(rx, base + 6.0 + rng.randf() * 40.0, rng.randf_range(10.0, 40.0), 2.0), Color(1.0, 0.72, 0.35, 0.06))
-
-
-class Lamp extends Control:
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		resized.connect(queue_redraw)
-
-	func _draw() -> void:
-		var s := size
-		var head := Vector2(s.x * 0.86, s.y * 0.26)
-		var foot := s.y * 0.84
-		var pole := Color(0.05, 0.055, 0.07)
-		draw_rect(Rect2(head.x + 34.0, head.y - 6.0, 7.0, foot - head.y + 6.0), pole)
-		draw_rect(Rect2(head.x - 6.0, head.y - 8.0, 47.0, 6.0), pole)
-		draw_rect(Rect2(head.x - 18.0, head.y - 4.0, 36.0, 8.0), pole)
-		draw_rect(Rect2(head.x - 14.0, head.y + 4.0, 28.0, 3.0), Color(1.0, 0.8, 0.45))
+		# voile pour garder le texte lisible au-dessus des toits
+		draw_rect(Rect2(Vector2.ZERO, s), Color(Style.BG_SOLID, 0.35))
 
 
 class MetroLine extends Control:
+	# ligne a : stations en capitales au-dessus, cercles, pointillés vers Montpellier (terminus)
 	var value := 0.0
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var font := get_theme_default_font()
-		var y := 26.0
-		var x0 := 46.0
-		var x1 := size.x - 10.0
-		var last := x0 + (x1 - x0) * 0.8       # Sainte-Anne ; au-delà, le train vers le Sud
+		var sign_font := Style.signage_font()
+		var mono := Style.mono_font()
+		var y := 64.0
+		var x0 := 10.0
+		var x1 := size.x - 16.0
+		var last := x0 + (x1 - x0) * 0.62       # Sainte-Anne ; au-delà, sortie de Rennes vers le Sud
 		var head := x0 + (x1 - x0) * value
-		# pastille de ligne
-		draw_circle(Vector2(12.0, y), 12.0, LINE_A)
-		draw_string(font, Vector2(6.5, y + 6.0), "a", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color.WHITE)
-		# tracé : métro jusqu'à Sainte-Anne, puis pointillés jusqu'au Sud
 		draw_line(Vector2(x0, y), Vector2(last, y), Style.BORDER, 6.0)
-		draw_dashed_line(Vector2(last, y), Vector2(x1, y), Style.BORDER, 3.0, 10.0)
+		draw_dashed_line(Vector2(last, y), Vector2(x1, y), Style.BORDER, 6.0, 14.0)
 		if head > x0:
 			draw_line(Vector2(x0, y), Vector2(minf(head, last), y), Style.ACCENT, 6.0)
 			if head > last:
-				draw_dashed_line(Vector2(last, y), Vector2(head, y), Style.ACCENT, 3.0, 10.0)
+				draw_dashed_line(Vector2(last, y), Vector2(head, y), Style.ACCENT, 6.0, 14.0)
 		for i in STATIONS.size():
 			var sx := x0 + (last - x0) * float(i) / (STATIONS.size() - 1)
 			var lit := head >= sx - 0.5
-			draw_circle(Vector2(sx, y), 10.0, Style.ACCENT if lit else Style.BG_SOLID)
-			draw_arc(Vector2(sx, y), 10.0, 0.0, TAU, 24, Style.ACCENT if lit else Style.FAINT, 2.5)
-			var nm: String = STATIONS[i]
-			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-			var tx := clampf(sx - tw * 0.5, 0.0, size.x - tw)
-			draw_string(font, Vector2(tx, y + 38.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.TEXT if lit else Style.FAINT)
+			_stop(Vector2(sx, y), lit)
+			var nm: String = STATIONS[i].to_upper()
+			draw_string(sign_font, Vector2(sx - 14.0, y - 26.0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_LEAD, Style.TEXT if lit else Style.TEXT_2)
+			if i == 0:
+				draw_string(mono, Vector2(sx - 14.0, y + 44.0), "départ", HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_CAPTION, Style.TEXT_3)
+			elif i == STATIONS.size() - 1:
+				draw_string(mono, Vector2(sx - 14.0, y + 44.0), "sortie de Rennes", HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_CAPTION, Style.TEXT_3)
 		var end_lit := value >= 0.999
-		var sud := "Montpellier"
-		var sw := font.get_string_size(sud, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		draw_rect(Rect2(x1 - 7.0, y - 7.0, 14.0, 14.0), Style.ACCENT if end_lit else Style.BG_SOLID)
-		draw_rect(Rect2(x1 - 7.0, y - 7.0, 14.0, 14.0), Style.ACCENT if end_lit else Style.FAINT, false, 2.0)
-		draw_string(font, Vector2(x1 - sw, y + 38.0), sud, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.ACCENT if end_lit else Style.FAINT)
-		# la rame : un point lumineux en tête
+		_stop(Vector2(x1, y), end_lit)
+		var sud := "MONTPELLIER"
+		var sw := sign_font.get_string_size(sud, HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_TITLE).x
+		draw_string(sign_font, Vector2(x1 + 12.0 - sw, y - 26.0), sud, HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_TITLE, Style.TEXT if end_lit else Style.TEXT_2)
+		var tw := mono.get_string_size("terminus", HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_CAPTION).x
+		draw_string(mono, Vector2(x1 + 12.0 - tw, y + 44.0), "terminus", HORIZONTAL_ALIGNMENT_LEFT, -1, Style.FS_CAPTION, Style.TEXT_3)
+		# la rame : pastille sodium en tête de ligne
 		if value > 0.0 and value < 0.999:
-			draw_circle(Vector2(head, y), 9.0, Color(SODIUM, 0.25))
-			draw_circle(Vector2(head, y), 5.0, Color(1.0, 0.93, 0.8))
+			draw_circle(Vector2(head, y), 15.0, Style.ACCENT)
+			draw_rect(Rect2(head - 7.0, y - 5.0, 14.0, 8.0), Style.ON_ACCENT, false, 2.0)
+			draw_line(Vector2(head - 7.0, y + 6.0), Vector2(head + 7.0, y + 6.0), Style.ON_ACCENT, 2.0)
+
+	func _stop(c: Vector2, lit: bool) -> void:
+		if lit:
+			draw_circle(c, 11.0, Style.ACCENT)
+		else:
+			draw_circle(c, 11.0, Style.BG_SOLID)
+			draw_arc(c, 10.0, 0.0, TAU, 32, Style.TEXT, 3.0, true)
