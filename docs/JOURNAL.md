@@ -303,3 +303,12 @@
 - Palmiers modélisés (tronc annelé et courbé, palmes arquées dont une sèche), collision du tronc.
 - Eau animée (`shaders/eau.gdshader`) pour la mer et la Vilaine. Lumière du Sud à Montpellier : soleil plus chaud et plus fort, ciel plus profond, brume presque nulle.
 - Fichiers `.import` des polices modifiés par Godot à l'ouverture de la branche d'intégration : laissés tels quels (venus de l'autre chantier).
+
+## 2026-11-27 — Refonte graphique phase 2, jalon F (objets de près, finitions, export)
+- Mains à la première personne (`main_gauche.glb`, `main_droite.glb`) : manche de veste texturée, bord-côte, poignet, paume et doigts articulés ; la gauche tient l'objet, la droite en poing (coups). Remplacent les boîtes et les boules visibles sur toutes les vues.
+- Objets : sachet zip de weed avec têtes et étiquette cyan (objet « brume » en main et sachet remis au client), trousseau de deux clés avec porte-clés en cuir (en main et sur le bureau, à l'échelle réelle), téléphone et carnet de Malo (accessoires des PNJ, mêmes positions de main qu'avant). Tests `weed`, `remise`, `pnj_actions` verts.
+- Studio : tente de culture modélisée (doublure argentée, LED, pot textile, ventilateur, porte roulée) et vrai plant (tige, feuilles palmées à sept folioles, têtes et pistils) ; lumière de culture discrète. Ombres de contact sous le lit, le bureau, la chaise, l'armoire, le coin cuisine, la caisse et la tente, et sous les machines de la laverie.
+- Mesure finale (Intel Iris Xe, 1920 × 1080, Moyen, tour de chauffe) : pire vue 50,6 FPS (République), studio 56,5, Gares 59,8, Charles-de-Gaulle 53,2, Sainte-Anne 63,6. Pas de GTX 1050 disponible pour mesurer.
+- Export Windows reconstruit : `build/windows/PleinSud.exe` (324 Mo, 217 Mo avant la refonte). Depuis l'exécutable, le test du menu passe (écran de chargement, menu, sauvegardes) ; la partie elle-même n'a été jouée que depuis l'éditeur.
+- Tests : 36 suites vertes (dont `collisions`, `persist1/2` = chargement de sauvegardes existantes, `clicks` en fenêtre réelle).
+- Captures avant/après : `docs/captures/phase2/` (37 vues, jour et nuit).

@@ -135,6 +135,13 @@ func from_array(a: Array, sel := 0) -> void:
 static func model(id: String) -> Node3D:
 	# Petit modèle 3D de l'objet (≈ 10 cm), orienté vers l'avant (-Z).
 	var root := Node3D.new()
+	var glb := {"brume": "res://assets/props/sachet.glb", "cles": "res://assets/props/cles.glb"}
+	if glb.has(id) and ResourceLoader.exists(glb[id]):
+		# objet modélisé à l'échelle réelle (sachet zip de 7 × 9 cm, trousseau de deux clés)
+		var m := (load(glb[id]) as PackedScene).instantiate() as Node3D
+		m.scale = Vector3.ONE * (1.3 if id == "brume" else 1.6)
+		root.add_child(m)
+		return root
 	if id == "brume":
 		var vial := MeshInstance3D.new()
 		var cm := CylinderMesh.new()

@@ -144,8 +144,9 @@ func _build_viewmodel() -> void:
 	al.position = Vector3(-0.3, -0.3, -0.3)
 	al.rotation_degrees = Vector3(18, -8, 0)
 	viewmodel.add_child(al)
-	_mesh_box(al, Vector3(0, 0, 0.05), Vector3(0.1, 0.1, 0.5), jacket)
-	_mesh_ball(al, Vector3(0, 0, -0.22), 0.06, skin)
+	if not _arm_model(al, "res://assets/props/main_gauche.glb"):
+		_mesh_box(al, Vector3(0, 0, 0.05), Vector3(0.1, 0.1, 0.5), jacket)
+		_mesh_ball(al, Vector3(0, 0, -0.22), 0.06, skin)
 	_hand_fp = Node3D.new()
 	_hand_fp.position = Vector3(0, 0.03, -0.3)
 	al.add_child(_hand_fp)
@@ -154,8 +155,20 @@ func _build_viewmodel() -> void:
 	_fist_fp.position = Vector3(0.3, -0.3, -0.3)
 	_fist_fp.rotation_degrees = Vector3(18, 8, 0)
 	viewmodel.add_child(_fist_fp)
-	_mesh_box(_fist_fp, Vector3(0, 0, 0.05), Vector3(0.1, 0.1, 0.5), jacket)
-	_mesh_ball(_fist_fp, Vector3(0, 0, -0.22), 0.065, skin)
+	if not _arm_model(_fist_fp, "res://assets/props/main_droite.glb"):
+		_mesh_box(_fist_fp, Vector3(0, 0, 0.05), Vector3(0.1, 0.1, 0.5), jacket)
+		_mesh_ball(_fist_fp, Vector3(0, 0, -0.22), 0.065, skin)
+
+
+func _arm_model(parent: Node3D, path: String) -> bool:
+	# Avant-bras et main modélisés (manche, poignet, doigts) pour la vue à la première personne.
+	if not ResourceLoader.exists(path):
+		return false
+	var m := (load(path) as PackedScene).instantiate() as Node3D
+	parent.add_child(m)
+	for c in m.find_children("*", "MeshInstance3D", true, false):
+		(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return true
 
 
 func set_held(id: String) -> void:

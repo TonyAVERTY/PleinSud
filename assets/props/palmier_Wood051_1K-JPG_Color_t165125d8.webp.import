@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://2kj5762grslc"
-path="res://.godot/imported/palmier_Wood051_1K-JPG_Color_t165125d8.webp-0dd55504c66e59cc4ce01189d072f4af.ctex"
+path.s3tc="res://.godot/imported/palmier_Wood051_1K-JPG_Color_t165125d8.webp-0dd55504c66e59cc4ce01189d072f4af.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "33c2ac14f54715d55e8f93aaf7b300c8"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/palmier_Wood051_1K-JPG_Color_t165125d8.webp"
-dest_files=["res://.godot/imported/palmier_Wood051_1K-JPG_Color_t165125d8.webp-0dd55504c66e59cc4ce01189d072f4af.ctex"]
+dest_files=["res://.godot/imported/palmier_Wood051_1K-JPG_Color_t165125d8.webp-0dd55504c66e59cc4ce01189d072f4af.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

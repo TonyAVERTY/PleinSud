@@ -1315,6 +1315,11 @@ func _studio() -> void:
 	solid_box(Vector3(-1.6, 0.2, -6.6), Vector3(0.46, 0.4, 0.36))        # caisse de chevet
 	solid_box(Vector3(2.7, 0.45, -4.9), Vector3(0.6, 0.9, 1.9))          # coin cuisine
 	solid_box(Vector3(-2.6, 0.4, -3.1), Vector3(0.4, 0.8, 0.4))          # plante (pot)
+	# ombres de contact douces sous les meubles (les lampes d'intérieur n'ont pas d'ombres en qualité Moyen)
+	for sh in [[Vector3(-2.4, 0.04, -5.6), Vector2(1.3, 2.3)], [Vector3(0.8, 0.04, -6.4), Vector2(1.7, 1.0)], [Vector3(0.85, 0.04, -5.72), Vector2(0.7, 0.7)],
+			[Vector3(2.65, 0.04, -3.2), Vector2(0.9, 1.5)], [Vector3(2.7, 0.04, -4.9), Vector2(0.85, 2.1)], [Vector3(-1.6, 0.04, -6.6), Vector2(0.6, 0.5)],
+			[Vector3(2.35, 0.04, -6.4), Vector2(1.2, 1.2)]]:
+		contact_shadow(self, sh[1], sh[0], 0.45)
 	# volets de la fenêtre du fond (fermés au réveil)
 	shutters = Node3D.new()
 	add_child(shutters)
@@ -1329,27 +1334,23 @@ func _studio() -> void:
 	var pot_n := Node3D.new()
 	pot_n.position = Vector3(2.35, 0, -6.4)
 	add_child(pot_n)
-	cyl(pot_n, Vector3(0, 0.25, 0), 0.32, 0.5, Color(0.5, 0.3, 0.2))
-	cyl(pot_n, Vector3(0, 0.5, 0), 0.3, 0.04, Color(0.18, 0.12, 0.08), 0.0, Vector3.ZERO, 1.0, 0.95)
 	plant_node = Node3D.new()
 	pot_n.add_child(plant_node)
-	for i in range(5):
-		var ang := TAU * float(i) / 5.0
-		ball(plant_node, Vector3(cos(ang) * 0.12, 0.8 + (i % 2) * 0.12, sin(ang) * 0.12), 0.17, Color(0.2, 0.55, 0.3), 0.25)
-	ball(plant_node, Vector3(0, 1.05, 0), 0.2, Color(0.3, 0.75, 0.4), 0.5)
-	# tente de culture : le plant n'est plus visible que par le côté ouvert, tourné vers le fond de la pièce
-	var tent := Color(0.1, 0.11, 0.1)
-	box(pot_n, Vector3(0, 0.9, 0.5), Vector3(1.0, 1.8, 0.04), tent, false)
-	box(pot_n, Vector3(0, 0.9, -0.5), Vector3(1.0, 1.8, 0.04), tent, false)
-	box(pot_n, Vector3(0.5, 0.9, 0), Vector3(0.04, 1.8, 1.0), tent, false)
-	box(pot_n, Vector3(0, 1.82, 0), Vector3(1.04, 0.04, 1.04), tent, false)
-	box(pot_n, Vector3(-0.5, 0.9, 0.38), Vector3(0.04, 1.8, 0.24), tent, false)
-	box(pot_n, Vector3(0, 1.74, 0), Vector3(0.7, 0.05, 0.7), Color(0.85, 0.3, 0.75), false, 1.2)
+	if model(pot_n, "res://assets/props/tente.glb") != null:
+		# tente de culture modélisée (doublure argentée, LED, pot textile), ouverte vers la pièce ; le plant est un modèle
+		model(plant_node, "res://assets/props/plant.glb", Vector3(0, 0.43, 0), 0.4)
+		var grow := OmniLight3D.new()
+		grow.position = Vector3(0, 1.5, 0)
+		grow.light_color = Color(1.0, 0.45, 0.85)
+		grow.light_energy = 0.3
+		grow.omni_range = 1.1
+		pot_n.add_child(grow)
+	else:
+		_old_tent(pot_n)
 	spots["pot"] = {"point": Vector3(2.35, 0.8, -6.4), "dot": 0.9}
 	var keys := Inventory.model("cles")
 	keys.position = Vector3(0.3, 0.82, -6.2)
 	keys.rotation.x = PI / 2.0
-	keys.scale = Vector3(1.8, 1.8, 1.8)
 	add_child(keys)
 	pickups["cles_table"] = {"node": keys, "item": "cles", "qty": 1, "name": "Clés du studio", "offset": Vector3(0, 0.0, 0)}
 	# lampe d'architecte (modèle) : sa lumière
@@ -1358,6 +1359,22 @@ func _studio() -> void:
 	solid_box(Vector3(2.6, 1.0, -3.2), Vector3(0.6, 2.0, 1.2))
 	# suspension en papier (modèle) : sa lumière
 	omni(Vector3(0, 2.5, -4.0), Color(1.0, 0.85, 0.6), 1.0, 7.0)
+
+
+func _old_tent(pot_n: Node3D) -> void:
+	cyl(pot_n, Vector3(0, 0.25, 0), 0.32, 0.5, Color(0.5, 0.3, 0.2))
+	cyl(pot_n, Vector3(0, 0.5, 0), 0.3, 0.04, Color(0.18, 0.12, 0.08), 0.0, Vector3.ZERO, 1.0, 0.95)
+	for i in range(5):
+		var ang := TAU * float(i) / 5.0
+		ball(plant_node, Vector3(cos(ang) * 0.12, 0.8 + (i % 2) * 0.12, sin(ang) * 0.12), 0.17, Color(0.2, 0.55, 0.3), 0.25)
+	ball(plant_node, Vector3(0, 1.05, 0), 0.2, Color(0.3, 0.75, 0.4), 0.5)
+	var tent := Color(0.1, 0.11, 0.1)
+	box(pot_n, Vector3(0, 0.9, 0.5), Vector3(1.0, 1.8, 0.04), tent, false)
+	box(pot_n, Vector3(0, 0.9, -0.5), Vector3(1.0, 1.8, 0.04), tent, false)
+	box(pot_n, Vector3(0.5, 0.9, 0), Vector3(0.04, 1.8, 1.0), tent, false)
+	box(pot_n, Vector3(0, 1.82, 0), Vector3(1.04, 0.04, 1.04), tent, false)
+	box(pot_n, Vector3(-0.5, 0.9, 0.38), Vector3(0.04, 1.8, 0.24), tent, false)
+	box(pot_n, Vector3(0, 1.74, 0), Vector3(0.7, 0.05, 0.7), Color(0.85, 0.3, 0.75), false, 1.2)
 
 
 func _lamp(x: float, z: float) -> void:
@@ -1426,6 +1443,9 @@ func _laverie() -> void:
 		solid_box(Vector3(10.2, 1.575, 9.1), Vector3(7.0, 1.75, 0.06))        # vitrine
 		solid_box(Vector3(15.0, 1.15, 9.12), Vector3(1.3, 2.3, 0.08))         # porte vitrée (fermée)
 		omni(Vector3(9.0, 2.6, 12.5), Color(0.92, 0.97, 1.0), 1.3, 9.0).set_meta("day", true)
+		contact_shadow(self, Vector2(5.6, 1.1), Vector3(9.15, 0.02, 16.33), 0.5)      # rangée de lave-linge
+		contact_shadow(self, Vector2(1.1, 2.3), Vector3(16.3, 0.02, 13.9), 0.5)       # séchoirs
+		contact_shadow(self, Vector2(2.8, 1.2), Vector3(10.9, 0.02, 13.0), 0.35)      # table de pliage
 		omni(Vector3(14.0, 2.6, 13.5), Color(0.92, 0.97, 1.0), 1.0, 8.0).set_meta("day", true)
 	box(self, Vector3(11.25, 0.35, 8.94), Vector3(11.6, 0.7, 0.14), Color(0.16, 0.2, 0.24), false)
 	box(self, Vector3(11.25, 6.5, 8.9), Vector3(11.6, 0.2, 0.3), Color(0.85, 0.88, 0.88), false)

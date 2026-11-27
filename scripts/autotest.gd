@@ -3274,18 +3274,26 @@ func _shots_refonte2(game: Node) -> void:
 		["31_chaise_balcon", Vector3(782.3, 0.05, -10.0), Vector3(779.0, 0.6, -12.0)],
 		["32_terrasse_montpellier", Vector3(793.0, 0.05, 2.5), Vector3(791.0, 0.8, 7.5)],
 		["33_palmiers_mer", Vector3(803.0, 0.05, 3.0), Vector3(812.0, 2.5, 0.0)],
+		["34_sachet_en_main", Vector3(-0.5, 0.05, -4.2), Vector3(-1.5, 1.0, -6.8)],
+		["35_cles_bureau", Vector3(0.35, 0.05, -5.5), Vector3(0.3, 0.8, -6.2)],
+		["36_tente_culture", Vector3(1.0, 0.05, -5.6), Vector3(2.35, 0.9, -6.4)],
+		["37_malo_visage", Vector3.ZERO, Vector3.ZERO],
 	]
 	for v in views:
 		if not only.is_empty() and not only.has(str(v[0]).substr(0, 2)):
 			continue
-		var talk := str(v[0]) == "10_malo_conversation"
+		var talk := str(v[0]) == "10_malo_conversation" or str(v[0]) == "37_malo_visage"
+		var dist := 1.0 if str(v[0]) == "37_malo_visage" else 1.5
+		if str(v[0]).begins_with("34"):
+			game.inventory.select(0)
+			game._refresh()
 		if talk:
 			# vraie conversation : Malo se tourne vers le joueur, dialogue ouvert
 			var mn: Node3D = game.world.actor("malo")
-			_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.5)
+			_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), dist)
 			game.open_dialog("Malo", "« Alors. Commande de la dernière fois, je t'écoute. »", [{"label": "Tout est là.", "do": ""}], true)
 			await _frames(110)
-			_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.5)
+			_look_at_point(game, mn.global_position + Vector3(0, 1.6, 0), dist)
 		else:
 			_aim_from(game, v[1], v[2])
 		await _frames(45)
@@ -3293,6 +3301,9 @@ func _shots_refonte2(game: Node) -> void:
 		if talk:
 			game.choose_dialog(0)
 			await _frames(10)
+		if str(v[0]).begins_with("34"):
+			game.inventory.select(4)
+			game._refresh()
 
 
 func _photo_yanis(game: Node) -> void:

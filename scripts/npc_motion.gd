@@ -234,6 +234,26 @@ func prop(name: String) -> Node3D:
 	skeleton.add_child(att)
 	var holder := Node3D.new()
 	att.add_child(holder)
+	var glb := {"notebook": "res://assets/props/carnet.glb", "phone": "res://assets/props/telephone.glb", "bag": "res://assets/props/sachet.glb"}
+	if glb.has(name) and ResourceLoader.exists(glb[name]):
+		# accessoire modélisé ; mêmes positions dans la main que les anciennes boîtes
+		var m := (load(glb[name]) as PackedScene).instantiate() as Node3D
+		match name:
+			"notebook":
+				holder.position = Vector3(0.0, 0.1, 0.03)
+				holder.rotation_degrees = Vector3(0, 0, 20)
+				m.rotation_degrees = Vector3(0, 90, 0)
+				m.scale = Vector3.ONE * 1.3
+			"phone":
+				holder.position = Vector3(0.015, 0.08, 0.02)
+				m.rotation_degrees = Vector3(0, -90, 0)
+			_:
+				holder.position = Vector3(0.0, 0.1, 0.0)
+				m.scale = Vector3.ONE * 1.5
+		holder.add_child(m)
+		holder.visible = false
+		_props[name] = holder
+		return holder
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	var mat := StandardMaterial3D.new()
