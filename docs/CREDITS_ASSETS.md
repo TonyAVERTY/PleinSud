@@ -39,7 +39,7 @@ Téléchargées en 1K-JPG (https://ambientcg.com/get?file=<nom>_1K-JPG.zip) ; te
 WoodFloor051 (parquet), PaintedPlaster017 (murs peints, porte), Wood049 et Wood051 (bois), Fabric030, Fabric036, Fabric061 (couette, matelas, plaid, sellerie, linge), Carpet016 (tapis, moquette auto), Tiles107 (faïence, carrelage), Metal032 (inox, tambours), Concrete034 (pneus). Pages : https://ambientcg.com/view?id=<nom>.
 
 - Sources brutes conservées hors du dépôt : `Documents/PleinSud_sources/polyhaven/`, `ambientcg/` (liste et URL dans `_downloads.txt`).
-- Polices Windows (Arial, Bahnschrift, Impact, Consolas) utilisées uniquement pour dessiner les images 2D ; aucune police n'est distribuée.
+- Polices Windows (Arial, Bahnschrift, Impact, Consolas) utilisées uniquement pour dessiner les images 2D ; elles ne sont pas distribuées (les seules polices livrées sont celles de `assets/fonts/`, ci-dessous).
 
 ### Textures de sol Poly Haven — licence CC0 1.0 (https://polyhaven.com/license)
 Téléchargées en 1k (couleur, normale GL, rugosité) via `https://api.polyhaven.com/files/<nom>`, réduites (1024 / 512 / 256 px) dans `assets/textures/sols/`. Projetées à plat par `shaders/sol.gdshader`.
@@ -52,3 +52,13 @@ Téléchargées en 1k (couleur, normale GL, rugosité) via `https://api.polyhave
 | `pave_*` | cobblestone_floor_08 | https://polyhaven.com/a/cobblestone_floor_08 | place Sainte-Anne |
 
 Commerces vus de la rue, vélos, arceaux, descentes d'eau : `tools/blender/props/build_boutiques.py` (modélisés pour le projet, textures ambientCG listées plus haut). Noms d'enseignes fictifs.
+
+## Polices (assets/fonts/)
+| Fichier | Famille | Licence |
+|---|---|---|
+| `BarlowCondensed-SemiBold.ttf`, `BarlowCondensed-Bold.ttf` | Barlow Condensed (The Barlow Project Authors) | SIL Open Font License 1.1 (`OFL_barlowcondensed.txt`) |
+| `AtkinsonHyperlegible-Regular.ttf`, `AtkinsonHyperlegible-Bold.ttf` | Atkinson Hyperlegible (Braille Institute of America) | SIL Open Font License 1.1 (`OFL_atkinsonhyperlegible.txt`) |
+| `IBMPlexMono-Medium.ttf` | IBM Plex Mono (IBM Corp.) | SIL Open Font License 1.1 (`OFL_ibmplexmono.txt`) |
+
+- Source : dépôt officiel Google Fonts, https://github.com/google/fonts (dossiers `ofl/barlowcondensed`, `ofl/atkinsonhyperlegible`, `ofl/ibmplexmono`), téléchargées le 2026-11-27.
+- L'OFL autorise l'inclusion dans un jeu vendu ; seule la vente des polices seules est interdite. Les fichiers de licence sont livrés à côté des polices.

@@ -3430,6 +3430,7 @@ func _shots_zones(game: Node) -> void:
 
 func _shots_menu(menu: Node) -> void:
 	_size_from_args()
+	await _frames(90)   # laisse l'écran de chargement finir son fondu
 	menu.refresh()
 	await _shot("menu_vide")
 	menu.create_game(1, "Alpha", false)
@@ -3468,7 +3469,7 @@ func run_menu(menu: Node, mode: String) -> void:
 	_wipe_sandbox()
 	menu.refresh()
 	menu.show_page("main")
-	_check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/menu.tscn", "scène de démarrage = menu")
+	_check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/chargement.tscn", "scène de démarrage = écran de chargement")
 	_check(menu.current == "main" and menu.pages["main"].visible, "premier lancement : menu principal affiché")
 	_check(SaveManager.used_count() == 0 and not menu.btn_new.disabled, "aucune sauvegarde : Nouvelle partie disponible")
 	_check(menu.btn_new.theme_type_variation == "AccentButton", "Nouvelle partie mise en avant")
@@ -3505,3 +3506,109 @@ func run_menu(menu: Node, mode: String) -> void:
 	print("== résultat menu1 : ", "OK" if failures == 0 else "%d échec(s)" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
 
+
+
+# ---------------------------------------------------------------- écran de chargement
+
+func _scene_is(path: String) -> bool:
+	var s := get_tree().current_scene
+	return s != null and s.scene_file_path == path and s.is_node_ready()
+
+
+func _wait_scene(path: String, max_frames := 3000) -> bool:
+	var worst := 0.0
+	var last := Time.get_ticks_usec()
+	for i in max_frames:
+		if _scene_is(path):
+			print("  [%s] ouverture : pire image %.0f ms (sous l'écran de chargement)" % [path.get_file(), worst])
+			return true
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		worst = maxf(worst, (now - last) / 1000.0)
+		last = now
+	return false
+
+
+func _overlay_count() -> int:
+	var n := 0
+	for c in get_tree().root.get_children():
+		if c is CanvasLayer and (c as CanvasLayer).layer == 120:
+			n += 1
+	return n
+
+
+func _watch_loader(loader: Node, label: String) -> Dictionary:
+	# suit un écran de chargement jusqu'à la fin : progression, durée des étapes, pire image (temps processeur)
+	var info := {"values": [], "done": false, "world": null, "steps": []}
+	loader.progressed.connect(func(v: float): info["values"].append(v))
+	loader.finished.connect(func():
+		info["done"] = true
+		info["world"] = loader.world
+		info["steps"] = loader.step_times)
+	var worst := 0.0
+	var last := Time.get_ticks_usec()
+	var t0 := last
+	for i in 6000:
+		if info["done"]:
+			break
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		worst = maxf(worst, (now - last) / 1000.0)
+		last = now
+	info["worst"] = worst
+	info["total"] = (Time.get_ticks_usec() - t0) / 1000.0
+	var vals: Array = info["values"]
+	var mono := true
+	for i in range(1, vals.size()):
+		if vals[i] < vals[i - 1]:
+			mono = false
+	var steps: Array = info["steps"]
+	var longest := 0.0
+	for s in steps:
+		longest = maxf(longest, s)
+	print("  [%s] %d mises à jour, durée %.0f ms, pire image %.0f ms, étapes (ms) : %s" % [label, vals.size(), info["total"], worst, str(steps.map(func(s): return int(round(s))))])
+	_check(info["done"], label + " : le chargement se termine")
+	_check(mono and vals.size() >= 10 and is_equal_approx(vals[-1], 1.0), label + " : progression réelle, croissante, jusqu'à 100 %")
+	_check(steps.size() >= 8, label + " : décor construit en plusieurs étapes (%d)" % steps.size())
+	_check(longest < 300.0, label + " : aucune étape ne fige plus de 300 ms (max %.0f ms)" % longest)
+	return info
+
+
+func run_loading(loader: Node) -> void:
+	print("== autotest chargement")
+	_wipe_sandbox()
+	var splash := str(ProjectSettings.get_setting("application/boot_splash/image"))
+	_check(bool(ProjectSettings.get_setting("application/boot_splash/show_image")) and splash != "" and ResourceLoader.exists(splash), "image de démarrage du jeu à la place du logo Godot")
+	_check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/chargement.tscn", "scène de démarrage = écran de chargement")
+	var info := await _watch_loader(loader, "lancement")
+	_check(await _wait_scene("res://scenes/menu.tscn"), "le menu s'ouvre après le chargement")
+	var menu := get_tree().current_scene
+	_check(menu.world == info["world"] and menu.world.is_inside_tree(), "le menu reprend le décor préparé (pas de deuxième construction)")
+	_check(menu.world.rennes != null and menu.world.rennes.roots.size() >= 4, "les quartiers sont construits (Gares + %d zones)" % menu.world.rennes.roots.size())
+	_check(menu.world.zone == "gares" and not menu.world.rennes.roots["cdg"].visible, "après le préchauffage, seul le quartier des Gares est affiché")
+	_check(_overlay_count() == 1, "l'écran reste affiché par-dessus le menu le temps de quelques images")
+	await _frames(90)
+	_check(_overlay_count() == 0, "puis il s'efface")
+	# menu -> partie
+	_check(menu.create_game(1, "Chargement", true) == "", "nouvelle partie lancée depuis le menu")
+	await _frames(2)
+	var loader2 := get_tree().current_scene
+	_check(loader2 != null and loader2.scene_file_path == "res://scenes/chargement.tscn", "la partie passe par l'écran de chargement")
+	if loader2 == null or not loader2.has_signal("finished"):
+		_finish("chargement")
+		return
+	var info2 := await _watch_loader(loader2, "menu -> partie")
+	_check(await _wait_scene("res://scenes/main.tscn"), "la partie s'ouvre")
+	var game := get_tree().current_scene
+	_check(game.world == info2["world"] and game.world.get_parent() == game, "la partie reprend le décor préparé")
+	_check(game.player != null and game.ui != null and SaveManager.active_slot == 1, "joueur, interface et emplacement en place")
+	await _frames(90)
+	_check(_overlay_count() == 0, "l'écran s'efface sur la partie")
+	# partie -> menu
+	game.go_to_menu()
+	await _frames(2)
+	_check(get_tree().current_scene != null and get_tree().current_scene.scene_file_path == "res://scenes/chargement.tscn", "retour au menu par l'écran de chargement")
+	_check(await _wait_scene("res://scenes/menu.tscn"), "le menu se rouvre")
+	await _frames(90)
+	_wipe_sandbox()
+	_finish("chargement")

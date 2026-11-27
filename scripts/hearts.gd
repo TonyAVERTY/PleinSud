@@ -1,5 +1,7 @@
 extends Control
-# Barre de vie : 10 cœurs, par demi-cœur.
+# Barre de vie : 10 cœurs, par demi-cœur. Blancs, rouges (signal) quand il n'en reste qu'un.
+
+const Style := preload("res://scripts/style.gd")
 
 var value := 10.0
 var max_value := 10
@@ -31,12 +33,13 @@ func _draw() -> void:
 	for i in range(max_value):
 		var c := Vector2(i * (px + 4) + r, r + 1)
 		var shape := _heart(c, r)
-		draw_colored_polygon(shape, Color(0.16, 0.06, 0.08, 0.9))
+		var col: Color = Style.ALERT if value <= 1.0 else Style.TEXT
+		draw_colored_polygon(shape, Color(Style.FOCUS_GAP, 0.55))
 		var fill := clampf(value - float(i), 0.0, 1.0)
 		if fill >= 0.99:
-			draw_colored_polygon(shape, Color(0.92, 0.24, 0.3))
+			draw_colored_polygon(shape, col)
 		elif fill > 0.0:
 			var clip := PackedVector2Array([c + Vector2(-r - 1, -r - 1), c + Vector2(0, -r - 1), c + Vector2(0, r + 2), c + Vector2(-r - 1, r + 2)])
 			for part in Geometry2D.intersect_polygons(shape, clip):
-				draw_colored_polygon(part, Color(0.92, 0.24, 0.3))
-		draw_polyline(shape + PackedVector2Array([shape[0]]), Color(0.05, 0.02, 0.03, 0.95), 1.5)
+				draw_colored_polygon(part, col)
+		draw_polyline(shape + PackedVector2Array([shape[0]]), Style.TEXT_3 if fill <= 0.0 else Style.TEXT_OUTLINE, 1.5)

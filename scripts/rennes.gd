@@ -21,16 +21,32 @@ var cars := {}                  # zone -> Node3D (voiture du joueur)
 var _t := 0.0
 
 
+const STEP_COUNT := 6
+
+
 func build(world: Node3D) -> void:
-	w = world
-	_gares_additions()
-	_cdg()
-	_republique()
-	_sainte_anne()
-	_montpellier()
-	show_zone("gares")
-	set_van("")
-	set_car("")
+	for i in STEP_COUNT:
+		build_step(world, i)
+
+
+func build_step(world: Node3D, i: int) -> void:
+	# Un quartier par étape (l'écran de chargement en fait une par image).
+	match i:
+		0:
+			w = world
+			_gares_additions()
+		1:
+			_cdg()
+		2:
+			_republique()
+		3:
+			_sainte_anne()
+		4:
+			_montpellier()
+		5:
+			show_zone("gares")
+			set_van("")
+			set_car("")
 
 
 func show_zone(id: String) -> void:
