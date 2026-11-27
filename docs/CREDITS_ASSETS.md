@@ -15,3 +15,13 @@
 ## Animations (assets/characters/anims.glb)
 - Bibliothèque « Universal Animation Library » (version Standard) par Quaternius, licence CC0 1.0 : https://opengameart.org/content/universal-animation-library (archive `universal_animation_librarystandard.zip`, SHA-256 `18ff1a7215f4852b320203e8aaf02a1578b5c8eef9027fbaedfcedc7b85a3ac2`). Clips utilisés : Idle, Idle_Talking, Walk, Walk_Formal, Jog, Sprint, Interact, PickUp_Table, Hit_Chest, Hit_Head, Pistol_Aim/Shoot, Punch_Jab, Death, Sitting. Recibles sur notre squelette par `tools/blender/retarget.py`.
 - Gestes créés pour le projet (`tools/blender/gestures.py`) : main tendue, saisie, « viens », salut, haussement d'épaules, carnet, comptage de billets, téléphone, bras croisés.
+
+## Polices (assets/fonts/)
+| Fichier | Famille | Licence |
+|---|---|---|
+| `BarlowCondensed-SemiBold.ttf`, `BarlowCondensed-Bold.ttf` | Barlow Condensed (The Barlow Project Authors) | SIL Open Font License 1.1 (`OFL_barlowcondensed.txt`) |
+| `AtkinsonHyperlegible-Regular.ttf`, `AtkinsonHyperlegible-Bold.ttf` | Atkinson Hyperlegible (Braille Institute of America) | SIL Open Font License 1.1 (`OFL_atkinsonhyperlegible.txt`) |
+| `IBMPlexMono-Medium.ttf` | IBM Plex Mono (IBM Corp.) | SIL Open Font License 1.1 (`OFL_ibmplexmono.txt`) |
+
+- Source : dépôt officiel Google Fonts, https://github.com/google/fonts (dossiers `ofl/barlowcondensed`, `ofl/atkinsonhyperlegible`, `ofl/ibmplexmono`), téléchargées le 2026-11-27.
+- L'OFL autorise l'inclusion dans un jeu vendu ; seule la vente des polices seules est interdite. Les fichiers de licence sont livrés à côté des polices.
