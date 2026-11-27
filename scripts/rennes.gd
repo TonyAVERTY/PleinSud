@@ -209,6 +209,7 @@ func _montpellier() -> void:
 	w.box(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), Color.WHITE, true, 0.0, 1.0, mtp_sol if mtp_sol != null else w.surf(3, Color(0.5, 0.44, 0.34), 1.0, 0.9, 0.0))
 	w.box(w, Vector3(ox + 14.5, 0.01, 0), Vector3(8, 0.04, 36), sand, false)                       # plage
 	var sea = w.box(w, Vector3(ox + 70.0, 0.06, 0), Vector3(100, 0.1, 160), Color(0.06, 0.32, 0.58), false, 0.5)
+	sea.material_override = _water(Color(0.02, 0.22, 0.42), Color(0.08, 0.5, 0.62), 0.8)
 	sea.name = "Mer"
 	w.box(w, Vector3(ox + 19.0, 0.4, 0), Vector3(0.4, 0.8, 40), Color(0.7, 0.66, 0.55), true)      # muret : on ne se baigne pas
 	var wall = w.surf(0, Color(0.8, 0.7, 0.52), 0.9, 0.95, 0.4)
@@ -227,6 +228,9 @@ func _montpellier() -> void:
 	# palmiers
 	for px in [-14.0, -2.0, 10.0]:
 		for pz in [-6.0, 12.0]:
+			if w.model(w, "res://assets/props/palmier.glb", Vector3(ox + px, 0, pz), px * 0.7 + pz, 90.0) != null:
+				w.solid_box(Vector3(ox + px, 1.5, pz), Vector3(0.45, 3.0, 0.45))
+				continue
 			w.cyl(w, Vector3(ox + px, 2.0, pz), 0.18, 4.0, Color(0.45, 0.33, 0.2))
 			for i in range(6):
 				var a := TAU * float(i) / 6.0
@@ -260,12 +264,18 @@ func _montpellier() -> void:
 				w.cyl(cr, Vector3(wx, 0.3, wz), 0.3, 0.2, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
 	w.spots["mtp_car"] = {"point": Vector3(ox + 4.0, 1.0, 12.0), "dot": 0.85}
 	# balcon : deux chaises (fin 2)
-	w.box(w, Vector3(ox - 20.0, 0.1, -13.0), Vector3(6.0, 0.2, 4.0), Color(0.5, 0.42, 0.34), true)
-	w.box(w, Vector3(ox - 17.1, 0.6, -13.0), Vector3(0.12, 1.0, 4.0), Color(0.2, 0.22, 0.26), false)
-	for cz in [-14.0, -12.0]:
-		w.box(w, Vector3(ox - 21.0, 0.4, cz), Vector3(0.6, 0.08, 0.6), Color(0.6, 0.42, 0.25), false)
-		w.box(w, Vector3(ox - 21.3, 0.75, cz), Vector3(0.08, 0.7, 0.6), Color(0.6, 0.42, 0.25), false)
-	w.cyl(w, Vector3(ox - 20.0, 0.35, -13.0), 0.3, 0.05, Color(0.85, 0.85, 0.82))
+	# (modèle : tomettes, fer forgé, table bistro, guirlande ; la deuxième chaise, vert passé avec un coussin rayé,
+	#  est devant la porte-fenêtre — « si je sors une chaise, je peux plus ouvrir la porte »)
+	if w.model(w, "res://assets/props/balcon_yanis.glb", Vector3(ox - 20.0, 0, -13.0), 0.0, 60.0) != null:
+		w.solid_box(Vector3(ox - 20.0, 0.1, -13.0), Vector3(6.0, 0.2, 4.0))
+		w.omni(Vector3(ox - 20.0, 2.3, -12.6), Color(1.0, 0.78, 0.45), 0.7, 5.0)
+	else:
+		w.box(w, Vector3(ox - 20.0, 0.1, -13.0), Vector3(6.0, 0.2, 4.0), Color(0.5, 0.42, 0.34), true)
+		w.box(w, Vector3(ox - 17.1, 0.6, -13.0), Vector3(0.12, 1.0, 4.0), Color(0.2, 0.22, 0.26), false)
+		for cz in [-14.0, -12.0]:
+			w.box(w, Vector3(ox - 21.0, 0.4, cz), Vector3(0.6, 0.08, 0.6), Color(0.6, 0.42, 0.25), false)
+			w.box(w, Vector3(ox - 21.3, 0.75, cz), Vector3(0.08, 0.7, 0.6), Color(0.6, 0.42, 0.25), false)
+		w.cyl(w, Vector3(ox - 20.0, 0.35, -13.0), 0.3, 0.05, Color(0.85, 0.85, 0.82))
 	w.spots["mtp_chaise"] = {"point": Vector3(ox - 21.0, 0.8, -12.0), "dot": 0.85}
 	# Malo (fin 1 et 2), caché jusqu'au moment venu
 	var mm := _person(w, Vector3(ox + 10.5, 0, 6.0), Color(0.32, 0.34, 0.3), PI, "malo", "mtp_malo")
@@ -317,6 +327,15 @@ func _bikes(x: float, z: float, yaw: float, n: int) -> void:
 	w.solid_box(Vector3(0, 0.5, float(n - 1) * 0.45 + 0.14), Vector3(1.6, 1.0, float(n - 1) * 0.9 + 0.7), p)
 
 
+func _water(deep: Color, shallow: Color, scale: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/eau.gdshader")
+	m.set_shader_parameter("deep", deep)
+	m.set_shader_parameter("shallow", shallow)
+	m.set_shader_parameter("wave_scale", scale)
+	return m
+
+
 func _street_plate(parent: Node, text: String, pos: Vector3, yaw := 0.0) -> void:
 	# Plaque de nom de lieu émaillée, posée sur une façade à hauteur de premier étage.
 	var p := Node3D.new()
@@ -339,6 +358,11 @@ func _label(parent: Node, text: String, pos: Vector3, size := 0.012, color := Co
 
 
 func _table_set(ox: float, x: float, z: float, parasol: Color) -> void:
+	var t: Node3D = w.model(w, "res://assets/props/terrasse.glb", Vector3(ox + x, 0, z), float(int(x * 7.0) % 4) * 0.4, 60.0)
+	if t != null:
+		w.repaint(t, parasol.lightened(0.1), "Toile")
+		w.contact_shadow(t, Vector2(2.0, 2.0), Vector3.ZERO, 0.35)
+		return
 	w.cyl(w, Vector3(ox + x, 0.7, z), 0.4, 0.05, Color(0.85, 0.85, 0.82))
 	w.cyl(w, Vector3(ox + x, 0.35, z), 0.04, 0.7, Color(0.2, 0.2, 0.22))
 	for a in [0.0, PI / 2.0, PI, 3.0 * PI / 2.0]:
@@ -638,7 +662,7 @@ func _republique() -> void:
 	w.box(w, Vector3(ox, -1.6, 0), Vector3(64, 0.4, 6.4), Color(0.1, 0.1, 0.12), true)
 	_closing(ox, Color(0.5, 0.48, 0.46))
 	# la Vilaine, entre deux quais, traversée par un pont
-	var water = w._mat(Color(0.08, 0.16, 0.26), 0.25, 1.0, 0.1)
+	var water: Material = _water(Color(0.04, 0.08, 0.1), Color(0.1, 0.16, 0.18), 1.4)
 	var wm = w.box(w, Vector3(ox, -0.9, 0), Vector3(60, 0.1, 6.0), Color.WHITE, true, 0.0, 1.0, water)
 	wm.name = "Vilaine"
 	for sz in [-3.2, 3.2]:

@@ -660,6 +660,8 @@ func set_zone(id: String) -> void:
 	rennes.show_zone(id)
 	# pas de pluie à Montpellier
 	rain.emitting = id != "montpellier" and int(GameSettings.quality_params()["rain"]) > 0
+	if _sky_mat != null:
+		set_time(_last_minutes)
 
 
 func follow(pos: Vector3) -> void:
@@ -776,7 +778,11 @@ static func night_factor(minutes: float) -> float:
 	return (h - 18.0) / 2.0
 
 
+var _last_minutes := 600.0
+
+
 func set_time(minutes: float) -> void:
+	_last_minutes = minutes
 	# Lumière du jour ou de la nuit selon l'heure (20 h à 5 h 30 : nuit complète).
 	night = night_factor(minutes)
 	var n := night
@@ -791,6 +797,13 @@ func set_time(minutes: float) -> void:
 	env.fog_density = lerpf(0.005, 0.011, n)
 	moon.light_color = Color(1.0, 0.95, 0.85).lerp(Color(0.5, 0.6, 0.95), n)
 	moon.light_energy = lerpf(1.55, 0.42, n)
+	if zone == "montpellier":
+		# le Sud : soleil plus chaud et plus fort, ciel plus profond, presque pas de brume
+		moon.light_color = Color(1.0, 0.9, 0.74).lerp(Color(0.55, 0.62, 0.95), n)
+		moon.light_energy = lerpf(1.9, 0.45, n)
+		env.fog_density = lerpf(0.0015, 0.008, n)
+		env.ambient_light_color = Color(0.85, 0.82, 0.78).lerp(Color(0.36, 0.43, 0.62), n)
+		_sky_mat.sky_top_color = Color(0.18, 0.42, 0.85).lerp(Color(0.012, 0.02, 0.06), n)
 	for o in omnis:
 		var day := 1.0 if o.has_meta("day") else 0.3      # néons d'un commerce ouvert : allumés aussi le jour
 		o.light_energy = float(o.get_meta("base")) * lerpf(day, 1.0, n)

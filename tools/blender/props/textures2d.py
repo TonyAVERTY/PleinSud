@@ -174,7 +174,19 @@ def police():
     im.save(os.path.join(OUT, "police_flanc.png"))
 
 
+def coussin():
+    # coussin rayé de la deuxième chaise du balcon de Yanis
+    im = Image.new("RGB", (256, 256), (240, 232, 210))
+    d = ImageDraw.Draw(im)
+    for k in range(0, 256, 32):
+        d.rectangle((k, 0, k + 14, 256), fill=(40, 95, 150))
+    d.rectangle((0, 0, 255, 255), outline=(200, 190, 170), width=6)
+    paper_noise(im, 8, 6)
+    im.save(os.path.join(OUT, "coussin_raye.png"))
+
+
 if __name__ == "__main__":
+    coussin()
     police()
     letter()
     poster()

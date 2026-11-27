@@ -295,3 +295,11 @@
 - Conflits : seulement `docs/JOURNAL.md` et `docs/CREDITS_ASSETS.md` (ajouts côte à côte, les deux gardés). `World.build()` s'est fusionné sans conflit : la refonte ne l'avait pas modifié. Les modèles de `assets/props/` sont préchargés par l'écran de chargement comme le reste de `assets/`.
 - Tests dans `GameProject` après import : 35 modes de `runfull.sh` verts + `--test-chargement` vert.
 - À faire : la refonte graphique doit continuer sur cette branche (ou la fusionner) pour ne pas perdre l'écran de chargement et le design.
+
+## 2026-11-27 — Refonte graphique phase 2, jalon E (Montpellier et lieux de fin)
+- Branche : à la demande de Tony, le travail continue dans `GameProject` sur `feat/integration-chargement-design` (refonte + écran de chargement + système de design), plus sur `feat/refonte-graphique-2`.
+- Balcon de Yanis (`balcon_yanis.glb`, `tools/blender/props/build_sud.py`) : tomettes avec rebord en pierre, garde-corps en fer forgé à volutes, table bistro avec deux verres de citronnade et une carafe, olivier en pot, jardinières de géraniums, guirlande lumineuse (et une petite lampe). La deuxième chaise — celle « pour toi » — est une monobloc vert passé avec un coussin rayé, au point d'interaction `mtp_chaise` ; la blanche est devant la porte-fenêtre. Collision de la dalle inchangée.
+- Terrasses (Sainte-Anne, Montpellier) : table ronde, quatre chaises bistro en rotin, parasol à huit pans avec lambrequin, couleur de toile de chaque table conservée, ombre de contact.
+- Palmiers modélisés (tronc annelé et courbé, palmes arquées dont une sèche), collision du tronc.
+- Eau animée (`shaders/eau.gdshader`) pour la mer et la Vilaine. Lumière du Sud à Montpellier : soleil plus chaud et plus fort, ciel plus profond, brume presque nulle.
+- Fichiers `.import` des polices modifiés par Godot à l'ouverture de la branche d'intégration : laissés tels quels (venus de l'autre chantier).

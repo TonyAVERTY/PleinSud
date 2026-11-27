@@ -51,6 +51,8 @@ Téléchargées en 1k (couleur, normale GL, rugosité) via `https://api.polyhave
 | `granit_dalles_*` | granite_tile | https://polyhaven.com/a/granite_tile | quais de République, bordures |
 | `pave_*` | cobblestone_floor_08 | https://polyhaven.com/a/cobblestone_floor_08 | place Sainte-Anne |
 
+Montpellier et lieux de fin (balcon de Yanis, ensemble de terrasse, palmier) : `tools/blender/props/build_sud.py` (chaises monobloc et olivier en pot : modèles Poly Haven déjà listés). Eau : `shaders/eau.gdshader`.
+
 Commerces vus de la rue, vélos, arceaux, descentes d'eau : `tools/blender/props/build_boutiques.py` (modélisés pour le projet, textures ambientCG listées plus haut). Noms d'enseignes fictifs.
 
 ## Polices (assets/fonts/)
