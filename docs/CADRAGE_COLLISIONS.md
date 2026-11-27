@@ -1,4 +1,4 @@
-Statut : brouillon
+Statut : validé (2026-11-27)
 
 # Cadrage — Collisions, hitboxes et interactions
 
@@ -57,4 +57,4 @@ Que les collisions cessent de gêner le jeu : le joueur ne se coince pas, ne tra
 Total : 4,5–8 jours.
 
 ## 8. À faire valider
-Validation explicite de Tony requise avant tout code.
+Validé par Tony le 2026-11-27 (« Oui, validé »).
