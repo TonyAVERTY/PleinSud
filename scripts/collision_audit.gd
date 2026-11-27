@@ -1,4 +1,5 @@
 extends Node
+const METRO_RENNES := preload("res://scripts/rennes.gd")
 # Audit des collisions : scénarios joués avec le vrai contrôleur du joueur (Input simulé, physique réelle).
 # Lancé par --autotest=collisions (fonctionne en headless). Les lignes « DEFAUT » décrivent ce qui est cassé.
 
@@ -368,6 +369,9 @@ func _scenario_ground_and_steps() -> void:
 				var zz := o.z + r.position.y + 0.5 + float(iz)
 				var h := ground_at(x, zz, 0.35)
 				row.append(h)
+				if METRO_RENNES.METRO.has(zid) and METRO_RENNES.metro_hole(zid).grow(0.05).has_point(Vector2(x, zz)):
+					row[iz] = -60.0          # trémie de métro : volontaire, fermée par une barrière (contrôlée plus bas)
+					continue
 				if h < -98.5:
 					holes += 1
 					if holes <= 8 or holes % 40 == 0:
@@ -379,6 +383,19 @@ func _scenario_ground_and_steps() -> void:
 						note("marche de %.2f m dans %s en (%.1f, %.1f)" % [absf(h - row[iz - 1]), zid, x, zz])
 			prev_row = row
 	check(holes == 0, "aucun trou dans les zones jouables (%d cellules sans sol)" % holes)
+	# trémies de métro : un rayon tombant d'en haut doit être arrêté par la barrière (on ne tombe pas dans l'escalier)
+	var open_pits := 0
+	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
+	for zid in METRO_RENNES.METRO:
+		var hr: Rect2 = METRO_RENNES.metro_hole(zid)
+		for k in range(5):
+			var p := hr.position + hr.size * Vector2(0.2 + 0.15 * k, 0.5)
+			var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 3.0, p.y), Vector3(p.x, -3.0, p.y))
+			var hit: Dictionary = space.intersect_ray(q)
+			if hit.is_empty() or float(hit["position"].y) < 0.9:
+				open_pits += 1
+				note("trémie de métro ouverte dans %s en (%.1f, %.1f)" % [zid, p.x, p.y])
+	check(open_pits == 0, "trémies de métro fermées par leur barrière (%d points ouverts)" % open_pits)
 	var low: Array = []
 	for b in game.world.find_children("*", "StaticBody3D", true, false):
 		if b.get_child_count() == 0 or not (b.get_child(0) is CollisionShape3D):

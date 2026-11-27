@@ -17,7 +17,7 @@
 - Gestes créés pour le projet (`tools/blender/gestures.py`) : main tendue, saisie, « viens », salut, haussement d'épaules, carnet, comptage de billets, téléphone, bras croisés.
 
 ## Décors, mobilier et véhicules (assets/props/)
-Fabriqués par les scripts `tools/blender/props/` (Blender 5.3) : `build_studio.py` (studio et battant de porte), `build_vehicles.py` (citadine générique sans marque, fourgon de police), `build_laverie.py` (intérieur de la laverie). Les formes (meubles, carrosseries, machines) sont modélisées pour le projet ; les textures et quelques objets viennent des banques ci-dessous. Les images intégrées (courrier de loyer, affiche de concert fictive, écrans, plaques, tarifs, inscription « POLICE ») sont générées par `textures2d.py` ; la photo de Yanis est une capture du jeu (`--autotest=photo_yanis`) retouchée par `photo_vieillie.py`.
+Fabriqués par les scripts `tools/blender/props/` (Blender 5.3) : `build_studio.py` (studio et battant de porte), `build_vehicles.py` (citadine générique sans marque, fourgon de police), `build_laverie.py` (intérieur de la laverie), `build_urbain.py` (bouche de métro, abribus, banc, caisson du panneau des départs). Les formes (meubles, carrosseries, machines) sont modélisées pour le projet ; les textures et quelques objets viennent des banques ci-dessous. Les images intégrées (courrier de loyer, affiche de concert fictive, écrans, plaques, tarifs, inscription « POLICE ») sont générées par `textures2d.py` ; la photo de Yanis est une capture du jeu (`--autotest=photo_yanis`) retouchée par `photo_vieillie.py`.
 
 ### Modèles Poly Haven — licence CC0 1.0 (https://polyhaven.com/license)
 Téléchargés en glTF 1k via l'API (https://api.polyhaven.com/files/<nom>), textures réduites à 256–512 px à la fabrication.

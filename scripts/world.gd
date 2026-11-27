@@ -268,6 +268,43 @@ func vehicle(parent: Node, path: String, pos: Vector3, yaw := 0.0, paint := Colo
 	return v
 
 
+func slab(parent: Node, center: Vector3, size: Vector3, solid: bool, mat: Material, holes: Array) -> void:
+	# Dalle (sol, trottoir) découpée autour de trémies rectangulaires (Rect2 en x/z du monde) : on la recompose en morceaux.
+	var x0 := center.x - size.x * 0.5
+	var x1 := center.x + size.x * 0.5
+	var z0 := center.z - size.z * 0.5
+	var z1 := center.z + size.z * 0.5
+	var xs: Array = [x0, x1]
+	var zs: Array = [z0, z1]
+	var cut: Array = []
+	for h in holes:
+		var r: Rect2 = h
+		if r.position.x < x1 and r.end.x > x0 and r.position.y < z1 and r.end.y > z0:
+			cut.append(r)
+			for v in [r.position.x, r.end.x]:
+				if v > x0 and v < x1:
+					xs.append(v)
+			for v in [r.position.y, r.end.y]:
+				if v > z0 and v < z1:
+					zs.append(v)
+	if cut.is_empty():
+		box(parent, center, size, Color.WHITE, solid, 0.0, 1.0, mat)
+		return
+	xs.sort()
+	zs.sort()
+	for i in range(xs.size() - 1):
+		for j in range(zs.size() - 1):
+			var cx: float = (xs[i] + xs[i + 1]) * 0.5
+			var cz: float = (zs[j] + zs[j + 1]) * 0.5
+			var inside := false
+			for r in cut:
+				if (r as Rect2).has_point(Vector2(cx, cz)):
+					inside = true
+			if inside or xs[i + 1] - xs[i] < 0.001 or zs[j + 1] - zs[j] < 0.001:
+				continue
+			box(parent, Vector3(cx, center.y, cz), Vector3(xs[i + 1] - xs[i], size.y, zs[j + 1] - zs[j]), Color.WHITE, solid, 0.0, 1.0, mat)
+
+
 func solid_box(pos: Vector3, size: Vector3, parent: Node = null) -> StaticBody3D:
 	# Collision seule (le visuel vient d'un modèle importé).
 	var b := StaticBody3D.new()
@@ -786,9 +823,10 @@ func _rain() -> void:
 
 
 func _ground() -> void:
-	box(self, Vector3(0, -0.2, 4), Vector3(120, 0.4, 80), Color.WHITE, true, 0.0, 1.0, surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0))
+	var holes := [Rennes.metro_hole("gares")]
+	slab(self, Vector3(0, -0.2, 4), Vector3(120, 0.4, 80), true, surf(2, Color(0.15, 0.15, 0.17), 1.0, 0.8, 0.0), holes)
 	var pav := surf(3, Color(0.42, 0.42, 0.45), 1.0, 0.9, 0.0)
-	box(self, Vector3(0, 0.02, 0.75), Vector3(52, 0.04, 3.5), Color.WHITE, false, 0.0, 1.0, pav)
+	slab(self, Vector3(0, 0.02, 0.75), Vector3(52, 0.04, 3.5), false, pav, holes)
 	box(self, Vector3(0, 0.02, 7.75), Vector3(52, 0.04, 2.5), Color.WHITE, false, 0.0, 1.0, pav)
 	var curb := surf(0, Color(0.6, 0.6, 0.63), 1.0, 0.9, 0.0)
 	box(self, Vector3(0, 0.03, 2.5), Vector3(52, 0.06, 0.14), Color.WHITE, false, 0.0, 1.0, curb)
@@ -1263,9 +1301,10 @@ func _laverie_rest(teal: Color, fr: Color) -> void:
 	box(self, Vector3(14.4, 2.0, 8.9), Vector3(0.9, 0.34, 0.05), Color(1.0, 0.3, 0.2), false, 1.6)
 	text3d(self, "OUVERT", Vector3(14.4, 2.0, 8.86), 0.0028, Color(1, 0.95, 0.9), true, 2)
 	# banc, pots, lueur de la vitrine sur le trottoir
-	box(self, Vector3(12.8, 0.5, 8.0), Vector3(1.6, 0.1, 0.4), Color(0.4, 0.28, 0.15), false)
-	box(self, Vector3(12.2, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
-	box(self, Vector3(13.4, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
+	if model(self, "res://assets/props/banc.glb", Vector3(12.8, 0.0, 8.15), 0.0, 60.0) == null:
+		box(self, Vector3(12.8, 0.5, 8.0), Vector3(1.6, 0.1, 0.4), Color(0.4, 0.28, 0.15), false)
+		box(self, Vector3(12.2, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
+		box(self, Vector3(13.4, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
 	for px in [6.8, 15.9]:
 		cyl(self, Vector3(px, 0.3, 8.3), 0.25, 0.6, Color(0.5, 0.28, 0.2))
 		ball(self, Vector3(px, 0.75, 8.3), 0.3, Color(0.2, 0.52, 0.28))
@@ -1277,6 +1316,11 @@ func _bus_stop() -> void:
 	var cx := -14.0
 	var z := 0.9
 	var dark := Color(0.15, 0.17, 0.2)
+	if model(self, "res://assets/props/abribus.glb", Vector3(cx, 0, z), PI, 70.0) != null:
+		solid_box(Vector3(cx, 1.2, z - 0.7), Vector3(3.3, 2.4, 0.06))      # dos vitré
+		omni(Vector3(cx + 1.2, 2.2, z + 0.5), Color(0.75, 0.95, 1.0), 0.9, 6.0)
+		_bus_totem()
+		return
 	box(self, Vector3(cx, 2.45, z), Vector3(3.4, 0.1, 1.6), dark, false)
 	box(self, Vector3(cx, 2.52, z), Vector3(3.5, 0.05, 1.7), Color(0.3, 0.55, 0.5), false)
 	for sx in [-1.6, 1.6]:
@@ -1289,6 +1333,10 @@ func _bus_stop() -> void:
 	box(self, Vector3(cx + 1.55, 1.3, z), Vector3(0.05, 1.6, 1.0), Color(0.7, 0.95, 1.0), false, 1.0)  # panneau lumineux
 	box(self, Vector3(cx - 0.4, 1.3, z - 0.68), Vector3(0.7, 0.9, 0.03), Color(0.95, 0.9, 0.85), false, 0.3)   # horaires
 	omni(Vector3(cx + 1.2, 2.2, z + 0.5), Color(0.75, 0.95, 1.0), 0.9, 6.0)
+	_bus_totem()
+
+
+func _bus_totem() -> void:
 	# totem jaune « ARRÊT »
 	cyl(self, Vector3(-10.3, 1.6, 1.9), 0.04, 3.2, Color(0.55, 0.55, 0.58), 0.0, Vector3.ZERO, 1.0, 0.4)
 	box(self, Vector3(-10.3, 2.8, 1.9), Vector3(0.8, 1.0, 0.08), Color(1.0, 0.8, 0.1), false, 0.7)

@@ -58,9 +58,36 @@ func _end(zone: String, n0: int) -> Node3D:
 	return root
 
 
+# bouches de métro (position locale dans la zone, orientation) : l'escalier descend vers -Z local, trémie x ±0,85 sur 2,55 m
+const METRO := {"gares": [15.6, 1.2, -PI / 2.0], "cdg": [-18.0, 12.0, PI / 2.0], "republique": [18.0, 14.0, -PI / 2.0],
+	"sainte_anne": [0.0, 13.3, PI]}
+
+
+static func metro_hole(zone: String) -> Rect2:
+	# Emprise de la trémie dans le monde (x, z), pour découper le sol.
+	var m: Array = METRO[zone]
+	var o: Vector3 = Transit.ZONES[zone]["origin"]
+	var yaw: float = m[2]
+	var mn := Vector2(INF, INF)
+	var mx := Vector2(-INF, -INF)
+	for c in [Vector2(-0.85, 0.0), Vector2(0.85, 0.0), Vector2(-0.85, -2.55), Vector2(0.85, -2.55)]:
+		var p := Vector2(o.x + float(m[0]) + c.x * cos(yaw) + c.y * sin(yaw), float(m[1]) - c.x * sin(yaw) + c.y * cos(yaw))
+		mn = Vector2(minf(mn.x, p.x), minf(mn.y, p.y))
+		mx = Vector2(maxf(mx.x, p.x), maxf(mx.y, p.y))
+	return Rect2(mn, mx - mn)
+
+
+func _zone_of(ox: float) -> String:
+	for z in Transit.ZONES:
+		if absf((Transit.ZONES[z]["origin"] as Vector3).x - ox) < 1.0:
+			return z
+	return ""
+
+
 func _ground(ox: float, pav_color: Color, shared: Dictionary) -> void:
-	w.box(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), Color.WHITE, true, 0.0, 1.0, shared["asph"])
-	w.box(w, Vector3(ox, 0.02, 0), Vector3(52, 0.04, 36), Color.WHITE, false, 0.0, 1.0, shared["pav"])
+	var holes: Array = [metro_hole(_zone_of(ox))] if METRO.has(_zone_of(ox)) else []
+	w.slab(w, Vector3(ox, -0.2, 0), Vector3(64, 0.4, 48), true, shared["asph"], holes)
+	w.slab(w, Vector3(ox, 0.02, 0), Vector3(52, 0.04, 36), false, shared["pav"], holes)
 
 
 func _shared(pav: Color) -> Dictionary:
@@ -87,6 +114,35 @@ func _person(parent: Node, pos: Vector3, color: Color, face := 0.0, kind := "", 
 
 
 func _metro_entrance(zone: String, ox: float, lx: float, lz: float, yaw: float) -> void:
+	if METRO.has(zone):
+		lx = METRO[zone][0]
+		lz = METRO[zone][1]
+		yaw = METRO[zone][2]
+	var mp := Node3D.new()
+	mp.position = Vector3(ox + lx, 0, lz)
+	mp.rotation.y = yaw
+	w.add_child(mp)
+	if w.model(mp, "res://assets/props/metro.glb", Vector3.ZERO, 0.0, 80.0) != null:
+		# escalier sous verrière : murets et garde-corps (collision à 1,1 m), trémie fermée par une collision invisible
+		w.solid_box(Vector3(-1.05, 0.55, -1.27), Vector3(0.3, 1.1, 2.95), mp)
+		w.solid_box(Vector3(1.05, 0.55, -1.27), Vector3(0.3, 1.1, 2.95), mp)
+		w.solid_box(Vector3(0.0, 0.55, -2.75), Vector3(2.4, 1.1, 0.3), mp)
+		w.solid_box(Vector3(0.0, 0.6, -1.27), Vector3(1.8, 1.2, 2.55), mp)
+		w.solid_box(Vector3(1.5, 1.6, 0.35), Vector3(0.16, 3.2, 0.16), mp)      # mât du totem
+		w.text3d(mp, "MÉTRO", Vector3(1.5, 3.22, 0.455), 0.0045, Color(0.05, 0.05, 0.05), false, 0)
+		var xo := 1.15
+		for l in Transit.lines_at(zone):
+			w.cyl(mp, Vector3(xo, 2.95, 0.46), 0.13, 0.03, Transit.LINE_COLORS[l], 0.8, Vector3(PI / 2.0, 0, 0))
+			w.text3d(mp, l, Vector3(xo, 2.95, 0.48), 0.003, Color(1, 1, 1), false, 0)
+			xo += 0.34
+		w.text3d(mp, Transit.station_name(zone).to_upper(), Vector3(1.75, 2.95, 0.455), 0.0024, Color(0.05, 0.05, 0.05), false, 0)
+		var back: Label3D = w.text3d(mp, "MÉTRO", Vector3(1.5, 3.1, 0.25), 0.0045, Color(0.05, 0.05, 0.05), false, 0)
+		back.rotation.y = PI
+		var lamp: OmniLight3D = w.omni(mp.global_transform * Vector3(0, 2.2, -0.8), Color(1.0, 0.93, 0.8), 0.9, 6.0)
+		lamp.set_meta("day", true)
+		w.spots["metro_" + zone] = {"point": mp.global_transform * Vector3(0, 1.2, 0.3), "dot": 0.8}
+		return
+	mp.queue_free()
 	var p := Node3D.new()
 	p.position = Vector3(ox + lx, 0, lz)
 	p.rotation.y = yaw
@@ -262,10 +318,11 @@ func _gares_additions() -> void:
 	tsign.rotation.y = -PI / 2.0
 	w.spots["train"] = {"point": Vector3(20.8, 1.2, 7.6), "dot": 0.8}
 	# parvis : bandeau de dalles claires et grand panneau « GARE » sur le bout de rue
-	w.box(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), Color(0.62, 0.62, 0.66), false)
+	w.slab(w, Vector3(18.5, 0.03, 4.5), Vector3(8.0, 0.02, 9.0), false, w._mat(Color(0.62, 0.62, 0.66)), [metro_hole("gares")])
 	w.box(w, Vector3(21.9, 4.0, 4.0), Vector3(0.15, 6.5, 8.0), Color(0.12, 0.14, 0.2), false)
 	_label(w, "GARE DE RENNES", Vector3(21.8, 6.2, 4.0), 0.014, Color(1, 1, 1)).rotation.y = -PI / 2.0
-	w.box(w, Vector3(21.8, 3.4, 4.0), Vector3(0.1, 2.6, 4.6), Color(0.02, 0.04, 0.08), false, 0.2)
+	if w.model(w, "res://assets/props/departs.glb", Vector3(21.86, 3.45, 4.0), -PI / 2.0, 80.0) == null:
+		w.box(w, Vector3(21.8, 3.4, 4.0), Vector3(0.1, 2.6, 4.6), Color(0.02, 0.04, 0.08), false, 0.2)
 	board = w.text3d(w, "", Vector3(21.7, 3.5, 4.0), 0.0058, Color(1.0, 0.8, 0.25), false, 3)
 	board.rotation.y = -PI / 2.0
 	_tag_board = ""
@@ -430,8 +487,9 @@ func _cdg() -> void:
 		var a := TAU * float(i) / 9.0
 		w.cyl(w, Vector3(ox + cos(a) * 3.2, 0.5, sin(a) * 3.2), 0.05, 1.0, Color(0.7, 0.85, 1.0), 0.8, Vector3.ZERO, 0.5)
 	for bx in [-12.0, -6.0, 6.0, 12.0]:
-		w.box(w, Vector3(ox + bx, 0.45, 7.5), Vector3(2.0, 0.1, 0.5), Color(0.4, 0.28, 0.15), false)
-		w.box(w, Vector3(ox + bx, 0.22, 7.5), Vector3(1.8, 0.44, 0.1), Color(0.15, 0.15, 0.17), false)
+		if w.model(w, "res://assets/props/banc.glb", Vector3(ox + bx, 0, 7.5), 0.0, 60.0) == null:
+			w.box(w, Vector3(ox + bx, 0.45, 7.5), Vector3(2.0, 0.1, 0.5), Color(0.4, 0.28, 0.15), false)
+			w.box(w, Vector3(ox + bx, 0.22, 7.5), Vector3(1.8, 0.44, 0.1), Color(0.15, 0.15, 0.17), false)
 		w.cyl(w, Vector3(ox + bx, 0.4, 11.0), 0.6, 0.8, Color(0.3, 0.3, 0.33))
 		w.ball(w, Vector3(ox + bx, 1.6, 11.0), 0.9, Color(0.22, 0.5, 0.28))
 	for lx in [-18.0, -8.0, 8.0, 18.0]:
@@ -498,12 +556,15 @@ func _bus_stop(zone: String, ox: float, x: float, z: float, yaw: float) -> void:
 	p.rotation.y = yaw
 	w.add_child(p)
 	var dark := Color(0.15, 0.17, 0.2)
-	w.box(p, Vector3(0, 2.45, 0), Vector3(3.4, 0.1, 1.5), dark, false)
-	w.box(p, Vector3(0, 2.52, 0), Vector3(3.5, 0.05, 1.6), Color(0.3, 0.55, 0.5), false)
-	for sx in [-1.6, 1.6]:
-		w.box(p, Vector3(sx, 1.2, 0.6), Vector3(0.08, 2.4, 0.08), dark, false)
-	w.box(p, Vector3(0, 1.3, 0.7), Vector3(3.2, 1.8, 0.04), Color(0.5, 0.75, 0.85), false, 0.15, 0.35)
-	w.box(p, Vector3(0, 0.5, 0.4), Vector3(2.2, 0.08, 0.4), Color(0.4, 0.28, 0.15), false)
+	if w.model(p, "res://assets/props/abribus.glb", Vector3.ZERO, 0.0, 70.0) != null:
+		w.solid_box(Vector3(0, 1.2, 0.7), Vector3(3.3, 2.4, 0.06), p)
+	else:
+		w.box(p, Vector3(0, 2.45, 0), Vector3(3.4, 0.1, 1.5), dark, false)
+		w.box(p, Vector3(0, 2.52, 0), Vector3(3.5, 0.05, 1.6), Color(0.3, 0.55, 0.5), false)
+		for sx in [-1.6, 1.6]:
+			w.box(p, Vector3(sx, 1.2, 0.6), Vector3(0.08, 2.4, 0.08), dark, false)
+		w.box(p, Vector3(0, 1.3, 0.7), Vector3(3.2, 1.8, 0.04), Color(0.5, 0.75, 0.85), false, 0.15, 0.35)
+		w.box(p, Vector3(0, 0.5, 0.4), Vector3(2.2, 0.08, 0.4), Color(0.4, 0.28, 0.15), false)
 	w.box(p, Vector3(1.0, 3.0, -0.4), Vector3(0.9, 1.1, 0.08), Color(1.0, 0.8, 0.1), false, 0.7)
 	_label(p, Transit.station_name(zone).to_upper(), Vector3(1.0, 3.35, -0.34), 0.0035, Color(0.05, 0.05, 0.05)).rotation.y = 0.0
 	_label(p, " · ".join(info.get("lines", [])), Vector3(1.0, 2.75, -0.34), 0.0045, Color(0.05, 0.05, 0.05))
@@ -518,9 +579,10 @@ func _republique() -> void:
 	var n0 := _begin()
 	var sh := _shared(Color(0.6, 0.58, 0.55))
 	# sol en deux rives ; entre les deux, la rivière (plus bas) et un pont
+	var holes := [metro_hole("republique")]
 	for zc in [-13.5, 13.5]:
-		w.box(w, Vector3(ox, -0.2, zc), Vector3(64, 0.4, 21.0), Color.WHITE, true, 0.0, 1.0, sh["asph"])
-		w.box(w, Vector3(ox, 0.02, zc * 0.8), Vector3(52, 0.04, 14.0), Color.WHITE, false, 0.0, 1.0, sh["pav"])
+		w.slab(w, Vector3(ox, -0.2, zc), Vector3(64, 0.4, 21.0), true, sh["asph"], holes)
+		w.slab(w, Vector3(ox, 0.02, zc * 0.8), Vector3(52, 0.04, 14.0), false, sh["pav"], holes)
 	w.box(w, Vector3(ox, -1.6, 0), Vector3(64, 0.4, 6.4), Color(0.1, 0.1, 0.12), true)
 	_closing(ox, Color(0.5, 0.48, 0.46))
 	# la Vilaine, entre deux quais, traversée par un pont

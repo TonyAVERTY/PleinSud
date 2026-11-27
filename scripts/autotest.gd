@@ -3249,6 +3249,13 @@ func _shots_refonte2(game: Node) -> void:
 		["21_cuisine", Vector3(1.4, 0.05, -4.2), Vector3(2.7, 1.0, -5.0)],
 		["22_voiture_arriere", Vector3(-1.5, 0.05, 3.4), Vector3(2.0, 0.7, 5.6)],
 		["23_laverie_interieur_porte", Vector3(14.4, 0.05, 7.8), Vector3(11.0, 1.0, 14.0)],
+		["24_metro_gares", Vector3(13.2, 0.05, 1.2), Vector3(16.6, -0.4, 1.2)],
+		["25_metro_cdg", Vector3(184.4, 0.05, 12.0), Vector3(181.0, -0.4, 12.0)],
+		["26_metro_republique", Vector3(415.6, 0.05, 14.0), Vector3(419.0, -0.4, 14.0)],
+		["27_metro_sainte_anne", Vector3(600.0, 0.05, 10.9), Vector3(600.0, -0.4, 14.3)],
+		["28_abribus_gares", Vector3(-12.3, 0.05, 3.4), Vector3(-14.0, 1.0, 0.9)],
+		["29_departs_gare", Vector3(16.5, 0.05, 4.5), Vector3(21.8, 3.3, 4.0)],
+		["30_bancs_cdg", Vector3(196.0, 0.05, 4.5), Vector3(194.0, 0.5, 7.5)],
 	]
 	for v in views:
 		if not only.is_empty() and not only.has(str(v[0]).substr(0, 2)):
