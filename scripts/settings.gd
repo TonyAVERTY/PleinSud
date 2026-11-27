@@ -406,6 +406,7 @@ func _setup_sounds() -> void:
 		"siren": AudioGen.siren(),
 		"shot": AudioGen.shot(),
 		"glass": AudioGen.glass(),
+		"reload": AudioGen.reload(),
 	}
 	for i in range(4):
 		var p := AudioStreamPlayer.new()

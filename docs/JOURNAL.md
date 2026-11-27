@@ -231,3 +231,7 @@
 - Cercles au sol : la taille suit ce qui attire l'attention de l'agent : 9 m et rouge quand tu tiens de la weed (portée de repérage), 2,5 m et ambre sinon. Quand le plant est visible de la rue (volets et rideaux ouverts), deux zones rouges apparaissent devant les fenêtres du studio.
 - Les corps des PNJ passent sur la couche 2 : ils bloquent le joueur (masque 3) mais plus les rayons de visée ni les balles (une personne entre toi et une station ne bloque plus l'interaction).
 - Tests : `tirs` ajouté, `violence` adapté ; ces modes ne dépendent plus de la position de la ronde (guet coupé dans les autres tests). 35 modes verts.
+
+## 2026-11-27 — Rechargement des armes de police
+- Chaque agent armé a un chargeur de 8 balles (`COP_MAG`), vidé un tir à la fois ; à vide, il recharge 2,6 s (`COP_RELOAD_S`) : il reste sur place, ne tire pas, joue l'animation de rechargement (clip `Pistol_Reload` de la bibliothèque CC0, ajouté à `anims.glb`), cri « Je recharge ! Couvre-moi ! » et bruit de culasse. Calmé, il retrouve un chargeur plein. Chaque agent a son propre chargeur : l'autre peut continuer à tirer pendant ce temps.
+- Test `tirs` étendu (8 balles, aucun tir pendant le rechargement, reprise du tir) ; 35 modes verts.

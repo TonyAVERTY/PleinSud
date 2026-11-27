@@ -17,7 +17,7 @@ UAL = os.environ.get("UAL_GLB", os.path.join(os.path.expanduser("~"), "Documents
 CLIPS = {
     "Idle_Loop": "ual_idle", "Idle_Talking_Loop": "ual_talk", "Walk_Loop": "ual_walk", "Walk_Formal_Loop": "ual_walk_formal",
     "Jog_Fwd_Loop": "ual_jog", "Sprint_Loop": "ual_sprint", "Interact": "ual_interact", "PickUp_Table": "ual_pickup",
-    "Hit_Chest": "ual_hit", "Hit_Head": "ual_hit_head", "Pistol_Aim_Neutral": "ual_pistol_aim", "Pistol_Shoot": "ual_pistol_shoot",
+    "Hit_Chest": "ual_hit", "Hit_Head": "ual_hit_head", "Pistol_Aim_Neutral": "ual_pistol_aim", "Pistol_Shoot": "ual_pistol_shoot", "Pistol_Reload": "ual_pistol_reload",
     "Punch_Jab": "ual_punch", "Death01": "ual_death", "Sitting_Idle_Loop": "ual_sit_idle", "Sitting_Talking_Loop": "ual_sit_talk",
 }
 

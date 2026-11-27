@@ -211,6 +211,22 @@ func _shots_tirs(game: Node) -> void:
 		game.player.global_position = cam_pos
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/tirs_%s.png" % [dir, sh[0]])
+	# policier qui recharge (4 images)
+	c1.global_position = Vector3(0.5, 0.0, 3.5)
+	game._anger("police_1", false, true)
+	game.player.global_position = Vector3(2.8, 0.05, 6.2)
+	var lk: Vector3 = (c1.global_position + Vector3(0, 1.2, 0)) - game.player.look_origin()
+	game.player.rotation.y = atan2(-lk.x, -lk.z)
+	game.player.set_pitch(atan2(lk.y, Vector2(lk.x, lk.z).length()))
+	await _frames(10)
+	w.motion_of["police_1"].play_full("ual_pistol_reload")
+	for k in range(4):
+		await get_tree().create_timer(0.38).timeout
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var sz := img.get_size()
+		img.get_region(Rect2i(sz.x / 2 - 260, sz.y / 2 - 300, 520, 600)).save_png("%s/tirs_recharge_%d.png" % [dir, k])
+	game._calm_all()
 	# fenêtre brisée vue de l'intérieur, éclats en l'air
 	game.player.global_position = Vector3(-1.9, 0.05, -3.4)
 	game.player.rotation.y = PI
@@ -285,6 +301,42 @@ func _test_shots(game: Node) -> void:
 	game._alert_cops("police_1")
 	_check(not game.npc_ai.has("police_2"), "un policier qui ne voit pas la scène (mur entre eux) ne réagit pas")
 	game._calm_all()
+	# 5b. chargeur : 8 balles, puis rechargement pendant lequel il ne tire pas, puis il tire de nouveau
+	c.door["open"] = false
+	w.set_door(false)
+	c1.global_position = Vector3(-5.0, 0.0, 1.3)
+	c2.global_position = Vector3(-1.0, 0.0, -3.0)
+	game.player.global_position = Vector3(0.0, 0.05, 4.6)
+	game.health = 1000.0
+	game._anger("police_1", false, true)
+	var stc: Dictionary = game.npc_ai["police_1"]
+	_check(game.cop_ammo("police_1") == game.COP_MAG, "chargeur plein au départ (%d balles)" % game.COP_MAG)
+	var h0: float = game.health
+	var shots_ok := true
+	for i in range(game.COP_MAG):
+		stc["cd"] = 0.0
+		game._update_npcs(0.05)
+		shots_ok = shots_ok and game.cop_ammo("police_1") == game.COP_MAG - 1 - i
+		await get_tree().create_timer(0.4).timeout      # le recul du tir (0,28 s) bloque l'agent un instant
+	_check(shots_ok, "chaque tir vide une balle du chargeur")
+	_check(game.health < h0 and game.cop_ammo("police_1") == 0 and float(stc.get("reload", 0.0)) > 0.0, "chargeur vide : l'agent recharge (les balles ont touché : %.0f cœurs)" % ((h0 - game.health) / 1.0))
+	var h1: float = game.health
+	stc["cd"] = 0.0
+	game._update_npcs(0.05)
+	_check(game.health == h1, "pendant le rechargement : aucun tir")
+	var mot1: NpcMotion = w.motion_of["police_1"]
+	var pos_before: Vector3 = c1.position
+	stc["cd"] = 0.0
+	await get_tree().create_timer(0.4).timeout
+	game._update_npcs(game.COP_RELOAD_S + 0.2)
+	_check(game.cop_ammo("police_1") == game.COP_MAG and float(stc["reload"]) <= 0.0, "rechargement terminé : chargeur plein")
+	stc["cd"] = 0.0
+	game._update_npcs(0.05)
+	_check(game.health < h1, "après le rechargement : il tire de nouveau")
+	await get_tree().create_timer(0.4).timeout
+	game._calm_all()
+	_check(game.cop_ammo("police_1") == game.COP_MAG, "calmé : chargeur reconstitué")
+	game.health = game.MAX_HEALTH
 	# 6. cercles : taille = ce qui attire l'attention
 	game.player.global_position = Vector3(5.0, 0.05, 4.6)
 	for i in range(game.inventory.slots.size()):

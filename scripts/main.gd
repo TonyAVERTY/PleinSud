@@ -25,6 +25,8 @@ const KNIFE_DAMAGE := 2.0         # un coup de couteau = 2 cœurs
 const GUN_DAMAGE := 2.0           # une balle de pistolet = 2 cœurs
 const GUN_RANGE := 12.0
 const GUN_COOLDOWN := 1.5
+const COP_MAG := 8                # balles par chargeur d'un policier
+const COP_RELOAD_S := 2.6         # temps de rechargement (il ne tire pas et reste sur place)
 const ARREST_SIGHT := 9.0         # distance à laquelle la patrouille repère de la weed en main
 const ARREST_SECONDS := 1.5
 const ARREST_CONTACT := 2.0       # distance à laquelle l'agent te tient
@@ -163,6 +165,7 @@ var _events_timer := 0.0
 var _sight_t := 0.0
 const NEAR_AWARE := 2.5        # sans rien de suspect, un agent ne remarque que ce qui est tout près
 var _window_zones: Array = []   # zones de rue d'où un agent voit à l'intérieur par une fenêtre dégagée
+var _cop_ammo := {}               # clé de policier -> balles restantes dans le chargeur
 var _rings := {}                # clé de policier -> {"root", "disc", "edge"} : cercle de vision au sol
 var _yc := {}
 var _arrest_cd := 0.0
@@ -1059,6 +1062,7 @@ func _anger(key: String, armed: bool, gun := false, arrest := false, breach := f
 
 
 func _calm(key: String) -> void:
+	_cop_ammo.erase(key)
 	if npc_ai.has(key):
 		npc_ai.erase(key)
 		world.rennes.hostile.erase(key)
@@ -1144,7 +1148,7 @@ func _update_npcs(delta: float) -> void:
 					blocked = false
 		if dist > 0.01:
 			n.rotation.y = atan2(-to.x, -to.z)
-		if move_dist > stop:
+		if move_dist > stop and float(st.get("reload", 0.0)) <= 0.0:
 			var np: Vector3 = n.position + move_to.normalized() * (NPC_SPEED + (0.3 if gun else 0.0)) * delta
 			if blocked and np.z < -0.8 and n.position.z > -1.0:
 				np.z = -0.8
@@ -1163,7 +1167,12 @@ func _update_npcs(delta: float) -> void:
 				st["catch"] = maxf(0.0, float(st.get("catch", 0.0)) - delta * 2.0)
 			continue
 		if gun:
-			if dist <= GUN_RANGE:
+			if float(st.get("reload", 0.0)) > 0.0:
+				# rechargement : l'agent reste sur place et ne tire pas
+				st["reload"] = float(st["reload"]) - delta
+				if float(st["reload"]) <= 0.0:
+					_cop_ammo[key] = COP_MAG
+			elif dist <= GUN_RANGE:
 				st["cd"] = float(st["cd"]) - delta
 				if float(st["cd"]) <= 0.0:
 					st["cd"] = GUN_COOLDOWN
@@ -1173,6 +1182,10 @@ func _update_npcs(delta: float) -> void:
 						_alert_cops(key)
 					if _fire_clear(n):
 						damage(GUN_DAMAGE, key)
+					var left: int = int(_cop_ammo.get(key, COP_MAG)) - 1
+					_cop_ammo[key] = left
+					if left <= 0:
+						_start_reload(key, st)
 		elif dist <= NPC_REACH and not blocked:
 			st["cd"] = float(st["cd"]) - delta
 			if float(st["cd"]) <= 0.0:
@@ -1182,6 +1195,19 @@ func _update_npcs(delta: float) -> void:
 
 
 # ---------- tirs : vitres brisées, policiers qui se couvrent ----------
+
+func _start_reload(key: String, st: Dictionary) -> void:
+	st["reload"] = COP_RELOAD_S
+	var mot: NpcMotion = world.motion_of.get(key)
+	if mot != null:
+		mot.play_full("ual_pistol_reload")
+	GameSettings.play_sfx("reload")
+	ui.toast("Policier : « Je recharge ! Couvre-moi ! »", 2.0)
+
+
+func cop_ammo(key: String) -> int:
+	return int(_cop_ammo.get(key, COP_MAG))
+
 
 func _fire_clear(shooter: Node3D) -> bool:
 	# Trajectoire de la balle : le verre se brise et la balle continue, un mur ou une porte l'arrête.
