@@ -56,6 +56,7 @@ var _toast_panel: PanelContainer
 var _toast_label: Label
 var _fps_panel: PanelContainer
 var _hearts: Control
+var _bar_panel: Control
 var _clock_panel: PanelContainer
 var _clock_label: Label
 var _phone_clock: Label
@@ -277,6 +278,7 @@ func _build_hud() -> void:
 	_hearts.px = _s(22)
 	_hearts.value = _health
 	bv.add_child(_hearts)
+	_bar_panel = bar
 	_item_label = Style.label("", _s(16), Style.TEXT)
 	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bv.add_child(_item_label)
@@ -426,6 +428,8 @@ func _apply_visibility() -> void:
 	_prompt_panel.visible = _prompt_action_text != "" and not _phone_open
 	_crosshair.visible = GameSettings.crosshair and not _phone_open
 	_fps_panel.visible = GameSettings.show_fps
+	if _bar_panel != null:
+		_bar_panel.visible = not (dialog_panel != null and dialog_panel.visible)
 
 
 func _on_ui_changed() -> void:
@@ -588,9 +592,10 @@ func _build_dialog() -> void:
 	dialog_panel.theme = Style.theme()
 	add_child(dialog_panel)
 	dialog_panel.visible = false
-	dialog_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	# En bas de l'écran : le visage du personnage qui parle reste visible au centre.
+	dialog_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 36)
 	dialog_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	dialog_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	dialog_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var mc := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		mc.add_theme_constant_override("margin_" + side, 22)

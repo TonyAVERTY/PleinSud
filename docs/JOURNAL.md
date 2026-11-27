@@ -149,3 +149,13 @@
 - Mode de capture : `--autotest=refonte --prefix=... --hour=... --shots-dir=...` (fenêtre réelle, pas headless).
 - Machine de test : GPU Intel Iris Xe, pas une GTX 1050 : aucune mesure FPS fiable pour l'instant.
 - Reste à faire : jalon C (personnages), intérieur du studio vu de la rue encore sombre, vitrines des autres bâtiments (jalon E).
+
+## 2026-11-27 — Refonte graphique, jalon C (Malo, premier personnage humain 3D)
+- Malo est maintenant un vrai modèle humain squelette (`assets/characters/malo.glb`) : visage, cheveux, sourcils, yeux, veste sombre sur chemise, chaussures, écharpe verte. Il remplace les capsules et boîtes ; l'ancien corps reste en repli si le fichier manque. Collisions, quêtes, sauvegarde et interactions inchangées.
+- Fabrication : add-on MPFB 2.0.18 dans Blender 5.3 avec le pack d'assets MakeHuman (CC0). Scripts reproductibles dans `tools/blender/` (`build_malo.py`). Crédits et licences : `docs/CREDITS_ASSETS.md`. Les fichiers téléchargés sont hors dépôt (`Documents/PleinSud_sources/`).
+- Animations créées pour le projet : Idle (respiration), Walk (cycle de marche), Talk (gestes de la main droite, hochements de tête). La marche se déclenche quand le personnage se déplace, la conversation quand le dialogue de Malo est ouvert. Il se tourne vers le joueur.
+- Pièges rencontrés : (1) les clés de forme des macro-détails n'étaient pas rejouées par Godot, ce qui décalait yeux et sourcils du visage : elles sont maintenant figées dans le maillage avant export ; (2) l'export marquait tous les matériaux en transparence : post-traitement `patch_glb.py` (opaque, sauf cheveux et sourcils en découpe).
+- Interface : le panneau de dialogue passe en bas de l'écran (il masquait le visage) et la barre d'objets est masquée pendant un dialogue ; le regard du joueur se pose sur le visage de l'interlocuteur.
+- Tests : mode `personnages` (modèle, animations, pieds au sol, hauteur de tête, orientation).
+- Mode `zones` : test de captures, ne fonctionne pas sans fenêtre (ce n'est pas une régression).
+- À faire : Inès, Nino, Yanis, policiers et passants avec le même pipeline ; matériaux de la rue ; mesure FPS sur GTX 1050 ; export Windows à actualiser.

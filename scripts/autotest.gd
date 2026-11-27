@@ -134,6 +134,8 @@ func run(game: Node, mode: String) -> void:
 			await _shots_refonte(game)
 		"fenetre":
 			await _test_window(game)
+		"personnages":
+			await _test_characters(game)
 	_finish(mode)
 
 
@@ -2360,6 +2362,46 @@ func _shot(name: String) -> void:
 	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
 
 
+func _test_characters(game: Node) -> void:
+	await _frames(5)
+	var w = game.world
+	var mn: Node3D = w.actor("malo")
+	_check(mn.get_node_or_null("Modele") != null, "Malo : modèle humain 3D (plus de formes simples)")
+	_check(w.anim_players.has("malo"), "Malo : lecteur d'animations présent")
+	var ap: AnimationPlayer = w.anim_players["malo"]
+	_check(ap.has_animation("Idle") and ap.has_animation("Walk") and ap.has_animation("Talk"), "animations Idle, Walk et Talk")
+	_check(ap.current_animation == "Idle", "attente par défaut")
+	var skel: Skeleton3D = mn.get_node("Modele").find_child("Skeleton3D", true, false)
+	var head := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("head"))
+	var foot := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("foot_l"))
+	_check(absf(foot.origin.y - mn.global_position.y) < 0.15, "pieds au sol (cheville à %.2f m)" % (foot.origin.y - mn.global_position.y))
+	_check(head.origin.y - mn.global_position.y > 1.5 and head.origin.y - mn.global_position.y < 1.85, "tête à hauteur humaine (%.2f m)" % (head.origin.y - mn.global_position.y))
+	# conversation
+	game.open_dialog("Malo", "Test.", [{"label": "Ok", "do": ""}], true)
+	await _frames(8)
+	_check(ap.current_animation == "Talk", "conversation : animation Talk")
+	game.choose_dialog(0)
+	await _frames(8)
+	_check(ap.current_animation == "Idle", "fin de conversation : retour à l'attente")
+	# marche : le personnage se déplace
+	var p0 := mn.position
+	for i in range(8):
+		mn.position += Vector3(0.1, 0, 0)
+		game.world.update_npc_anims(0.05)
+	_check(ap.current_animation == "Walk", "déplacement : animation Walk")
+	mn.position = p0
+	game.world.update_npc_anims(0.05)
+	game.world.update_npc_anims(0.05)
+	_check(ap.current_animation == "Idle", "arrêt : retour à l'attente")
+	# orientation vers le joueur
+	game.player.global_position = mn.global_position + Vector3(3.0, 0.05, 0)
+	await _frames(90)
+	var fwd := -mn.global_transform.basis.z
+	var to: Vector3 = (game.player.global_position - mn.global_position)
+	to.y = 0.0
+	_check(fwd.dot(to.normalized()) > 0.9, "Malo se tourne vers le joueur")
+
+
 func _test_window(game: Node) -> void:
 	await _frames(3)
 	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
@@ -2382,6 +2424,7 @@ func _shots_refonte(game: Node) -> void:
 			pre = a.get_slice("=", 1)
 		if a.begins_with("--hour="):
 			hour = float(a.get_slice("=", 1))
+	_size_from_args()
 	_items(game)
 	game._sync_world()
 	game.minutes = hour * 60.0
@@ -2404,6 +2447,12 @@ func _shots_refonte(game: Node) -> void:
 	_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.6)
 	await _frames(40)
 	await _shot(pre + "_3_malo_conversation")
+	# 4. conversation ouverte (dialogue + HUD) à la même distance
+	_look_at_point(game, mn.global_position + Vector3(0, 1.55, 0), 1.4)
+	game.open_dialog("Malo", "Malo ouvre son carnet. « Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres. »", [{"label": "Tout est là.", "do": ""}], true)
+	await _frames(40)
+	await _shot(pre + "_4_malo_dialogue")
+	game.choose_dialog(0)
 
 
 func _size_from_args() -> void:

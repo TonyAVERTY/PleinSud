@@ -1845,12 +1845,34 @@ func open_dialog(speaker: String, text: String, choices: Array, cancel := true) 
 		return
 	_dialog = {"choices": choices, "cancel": cancel}
 	dialog_open = true
+	_face_speaker(speaker)
 	player.controls_enabled = false
 	_set_mouse(false)
 	var labels: Array = []
 	for c in choices:
 		labels.append(c["label"])
 	ui.show_dialog(speaker, _gull(text), labels)
+
+
+func _face_speaker(speaker: String) -> void:
+	# Le regard du joueur se pose sur le visage de celui qui parle (si c'est un personnage proche).
+	for key in world.npc_tag:
+		var n: Node3D = world.actor(key)
+		if n == null or not is_instance_valid(world.npc_tag[key]) or str(world.npc_tag[key].text) != speaker:
+			continue
+		var head: Vector3 = n.global_position + Vector3(0, 1.62, 0)
+		var to: Vector3 = head - player.look_origin()
+		if Vector2(to.x, to.z).length() > 6.0:
+			return
+		var yaw := atan2(-to.x, -to.z)
+		var pit := atan2(to.y, Vector2(to.x, to.z).length())
+		var y0: float = player.rotation.y
+		var p0: float = player.pitch
+		var tw := create_tween()
+		tw.tween_method(func(k: float):
+			player.rotation.y = lerp_angle(y0, yaw, k)
+			player.set_pitch(lerpf(p0, pit, k)), 0.0, 1.0, 0.35)
+		return
 
 
 func choose_dialog(i: int) -> void:
@@ -2467,6 +2489,8 @@ func _process(delta: float) -> void:
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
 	_update_chase_music()
+	world.talking["malo"] = dialog_open and ui.dialog_speaker == "Malo"
+	world.update_npc_anims(delta)
 	for key in world.npcs:
 		var n: Node3D = world.npcs[key]
 		var d: Vector3 = player.global_position - n.global_position

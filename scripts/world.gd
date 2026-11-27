@@ -929,6 +929,54 @@ func _bus_stop() -> void:
 		text3d(self, "STAR", Vector3(-10.3, 2.45, 1.9 + side * 0.05), 0.004, Color(0.05, 0.05, 0.05), back, 0)
 
 
+var anim_players := {}
+var talking := {}
+var _anim_last := {}
+var _anim_state := {}
+
+
+func _add_model(n: Node3D, path: String, key: String) -> bool:
+	# Modèle humain squelette (glb) à la place du corps en formes simples. Le modèle regarde -Z comme les autres PNJ.
+	if not ResourceLoader.exists(path):
+		return false
+	var ps := load(path) as PackedScene
+	if ps == null:
+		return false
+	var m := ps.instantiate() as Node3D
+	m.name = "Modele"
+	m.rotation.y = PI
+	n.add_child(m)
+	var ap := m.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap != null:
+		for an in ap.get_animation_list():
+			ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		anim_players[key] = ap
+		if ap.has_animation("Idle"):
+			ap.play("Idle")
+	return true
+
+
+func update_npc_anims(delta: float) -> void:
+	# Attente, marche (si le personnage se déplace) ou conversation (talking[key]).
+	for key in anim_players:
+		var n := actor(key)
+		var ap: AnimationPlayer = anim_players[key]
+		if n == null or delta <= 0.0:
+			continue
+		var last: Vector3 = _anim_last.get(key, n.position)
+		var speed := Vector2(n.position.x - last.x, n.position.z - last.z).length() / delta
+		_anim_last[key] = n.position
+		var want := "Idle"
+		if speed > 0.4:
+			want = "Walk"
+		elif bool(talking.get(key, false)):
+			want = "Talk"
+		if want != _anim_state.get(key, "") and ap.has_animation(want):
+			_anim_state[key] = want
+			ap.play(want, 0.25)
+			ap.speed_scale = clampf(speed / 1.4, 0.8, 2.2) if want == "Walk" else 1.0
+
+
 func _make_npc(key: String, pos: Vector3) -> Node3D:
 	var n := Node3D.new()
 	n.position = pos
@@ -980,19 +1028,20 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 		box(n, Vector3(0, 1.9, 0), Vector3(0.34, 0.08, 0.32), tint.darkened(0.4), false)
 	if key == "malo":
 		tag = "Malo"
-		var jacket := Color(0.32, 0.34, 0.3)
-		cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
-		cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
-		box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
-		box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
-		capsule(n, Vector3(0, 1.15, 0), 0.28, 1.0, jacket)
-		capsule(n, Vector3(-0.36, 1.1, 0), 0.08, 0.75, jacket)
-		capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, jacket)
-		ball(n, Vector3(0, 1.75, 0), 0.17, skin)
-		cyl(n, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))                 # écharpe verte reconnaissable
-		box(n, Vector3(0.12, 1.28, -0.28), Vector3(0.1, 0.4, 0.05), Color(0.2, 0.62, 0.3), false)
-		box(n, Vector3(0, 1.88, 0), Vector3(0.36, 0.06, 0.34), Color(0.12, 0.12, 0.14), false)
-		box(n, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)   # carnet
+		if not _add_model(n, "res://assets/characters/malo.glb", key):
+			var jacket := Color(0.32, 0.34, 0.3)
+			cyl(n, Vector3(-0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
+			cyl(n, Vector3(0.12, 0.4, 0), 0.12, 0.8, Color(0.18, 0.18, 0.2))
+			box(n, Vector3(-0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
+			box(n, Vector3(0.12, 0.05, -0.05), Vector3(0.2, 0.1, 0.34), Color(0.12, 0.1, 0.08), false)
+			capsule(n, Vector3(0, 1.15, 0), 0.28, 1.0, jacket)
+			capsule(n, Vector3(-0.36, 1.1, 0), 0.08, 0.75, jacket)
+			capsule(n, Vector3(0.36, 1.1, 0), 0.08, 0.75, jacket)
+			ball(n, Vector3(0, 1.75, 0), 0.17, skin)
+			cyl(n, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))                 # écharpe verte reconnaissable
+			box(n, Vector3(0.12, 1.28, -0.28), Vector3(0.1, 0.4, 0.05), Color(0.2, 0.62, 0.3), false)
+			box(n, Vector3(0, 1.88, 0), Vector3(0.36, 0.06, 0.34), Color(0.12, 0.12, 0.14), false)
+			box(n, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)   # carnet
 	var l := text3d(n, tag, Vector3(0, 2.3, 0), 0.0028, Color(1, 1, 1), false, 8)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	npc_tag[key] = l
