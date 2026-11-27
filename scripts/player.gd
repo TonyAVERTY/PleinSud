@@ -4,6 +4,8 @@ extends CharacterBody3D
 const Inventory := preload("res://scripts/inventory.gd")
 
 const SPEED := 4.2
+const SPRINT_SPEED := 6.8
+const DOUBLE_TAP_S := 0.28     # double appui sur Avancer : sprint jusqu'au relâchement
 const MOUSE_SENS := 0.0025
 const GRAVITY := 20.0
 const JUMP_SPEED := 6.2
@@ -15,6 +17,9 @@ var cam: Camera3D
 var pitch := 0.0
 var view_mode := 0          # 0 première personne, 1 vue de dos, 2 vue de face
 var held_id := ""
+var sprinting := false
+var _fwd_tap_t := 99.0
+var _fwd_double := false
 var punch_t := -1.0
 
 var model: Node3D           # corps complet (visible hors première personne)
@@ -225,11 +230,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	var dir := Vector3.ZERO
+	var run := false
+	_fwd_tap_t += delta
 	if controls_enabled:
 		var v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		dir = transform.basis * Vector3(v.x, 0.0, v.y)
-	velocity.x = dir.x * SPEED
-	velocity.z = dir.z * SPEED
+		# sprint : touche maintenue, ou double appui sur Avancer (jusqu'à ce qu'on relâche)
+		if Input.is_action_just_pressed("move_forward"):
+			_fwd_double = _fwd_tap_t < DOUBLE_TAP_S
+			_fwd_tap_t = 0.0
+		if not Input.is_action_pressed("move_forward"):
+			_fwd_double = false
+		run = (Input.is_action_pressed("sprint") or _fwd_double) and v.y < 0.2 and v.length() > 0.1
+	else:
+		_fwd_double = false
+	sprinting = run
+	var spd := SPRINT_SPEED if run else SPEED
+	velocity.x = dir.x * spd
+	velocity.z = dir.z * spd
 	if is_on_floor():
 		velocity.y = 0.0
 		if controls_enabled and Input.is_action_just_pressed("jump"):
@@ -247,7 +265,7 @@ func _animate(delta: float) -> void:
 		_walk += delta * speed * 2.2
 	else:
 		_walk = lerpf(_walk, round(_walk / PI) * PI, 8.0 * delta)
-	var swing := sin(_walk) * 0.6 * clampf(speed / SPEED, 0.0, 1.0)
+	var swing := sin(_walk) * 0.6 * clampf(speed / SPEED, 0.0, 1.6)
 	_leg_l.rotation.x = swing
 	_leg_r.rotation.x = -swing
 	if held_id == "":
@@ -263,4 +281,4 @@ func _animate(delta: float) -> void:
 			punch_t = -1.0
 	_fist_fp.position = Vector3(0.3, -0.3, -0.3 + fist_z)
 	# léger balancement de l'objet tenu en première personne
-	viewmodel.position = Vector3(0, sin(_walk * 2.0) * 0.006 * clampf(speed / SPEED, 0.0, 1.0), 0)
+	viewmodel.position = Vector3(0, sin(_walk * 2.0) * 0.006 * clampf(speed / SPEED, 0.0, 1.6), 0)

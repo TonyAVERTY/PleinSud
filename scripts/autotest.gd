@@ -150,7 +150,77 @@ func run(game: Node, mode: String) -> void:
 			await _shots_arme(game)
 		"affichage":
 			await _test_display(game)
+		"sprint":
+			await _test_sprint(game)
 	_finish(mode)
+
+
+func _run_dist(game: Node, seconds: float) -> float:
+	var p0: Vector3 = game.player.global_position
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(seconds * 1000.0):
+		await get_tree().physics_frame
+	return game.player.global_position.distance_to(p0) / seconds
+
+
+func _test_sprint(game: Node) -> void:
+	await _frames(5)
+	var pl = game.player
+	_check(InputMap.has_action("sprint") and GameSettings.key_text("sprint") == "Ctrl", "action « Sprinter » = Ctrl par défaut")
+	pl.global_position = Vector3(-17.0, 0.05, 4.5)
+	pl.rotation.y = -PI / 2.0
+	pl.velocity = Vector3.ZERO
+	await _frames(3)
+	# marche normale
+	_key(KEY_Z, true)
+	await _frames(10)
+	var walk := await _run_dist(game, 0.8)
+	_check(walk > 3.4 and walk < 4.9 and not pl.sprinting, "marche : %.1f m/s" % walk)
+	# Ctrl maintenu : sprint
+	_key(KEY_CTRL, true)
+	await _frames(5)
+	var run1 := await _run_dist(game, 0.8)
+	_check(pl.sprinting and run1 > walk * 1.4, "Ctrl : sprint (%.1f m/s)" % run1)
+	_key(KEY_CTRL, false)
+	await _frames(5)
+	_check(not pl.sprinting, "Ctrl relâché : retour à la marche")
+	_key(KEY_Z, false)
+	await _frames(5)
+	# double appui sur Avancer : sprint jusqu'au relâchement
+	pl.global_position = Vector3(-17.0, 0.05, 4.5)
+	await _frames(3)
+	_key(KEY_Z, true)
+	await _frames(3)
+	_key(KEY_Z, false)
+	await _frames(4)
+	_key(KEY_Z, true)
+	await _frames(8)
+	var run2 := await _run_dist(game, 0.8)
+	_check(pl.sprinting and run2 > walk * 1.4, "double appui sur Z : sprint (%.1f m/s)" % run2)
+	_key(KEY_Z, false)
+	await _frames(5)
+	_check(not pl.sprinting, "Z relâché : le sprint s'arrête")
+	# un appui simple n'enclenche pas le sprint ; reculer ne sprinte pas
+	_key(KEY_Z, true)
+	await _frames(12)
+	_check(not pl.sprinting, "appui simple : pas de sprint")
+	_key(KEY_Z, false)
+	await _frames(20)
+	_key(KEY_S, true)
+	_key(KEY_CTRL, true)
+	await _frames(8)
+	_check(not pl.sprinting, "en reculant : pas de sprint")
+	_key(KEY_S, false)
+	_key(KEY_CTRL, false)
+	# téléphone ouvert (commandes coupées) : pas de sprint
+	game.toggle_phone()
+	_key(KEY_Z, true)
+	_key(KEY_CTRL, true)
+	await _frames(8)
+	_check(not pl.sprinting, "téléphone ouvert : pas de sprint")
+	_key(KEY_Z, false)
+	_key(KEY_CTRL, false)
+	game.toggle_phone()
 
 
 func _test_display(game: Node) -> void:

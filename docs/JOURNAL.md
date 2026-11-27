@@ -198,3 +198,7 @@
 - Textes retirés car l'action se voit : « sort un couteau », « dégaine son pistolet », « tire », « s'énerve et te court après », « se jette sur toi » ; remplacés par des répliques parlées quand le personnage parle.
 - Tests : `pnj_actions` ajouté ; attentes en frames rallongées (le jeu tourne plus vite en test). 32 modes verts.
 - Non vérifié en jeu réel : le rendu des gestes en mouvement (seules des images fixes ont été regardées), pas de vidéo.
+
+## 2026-11-27 — Sprint et mode fenêtré
+- Sprint : touche Ctrl maintenue (action « Sprinter », remappable dans Paramètres → Commandes) ou double appui sur Avancer (Z) maintenu jusqu'au relâchement. 6,8 m/s contre 4,2 m/s en marche ; pas de sprint en reculant, téléphone ouvert, en dialogue ou en pause. Pas de jauge d'endurance. Test `sprint`.
+- Paramètres vidéo : passer du plein écran au fenêtré avec une résolution égale à celle de l'écran donnait une fenêtre aussi grande que l'écran (titre hors écran), donc l'impression que rien ne changeait. La fenêtre est maintenant réduite pour tenir dans la zone utilisable. Test `affichage` (fenêtre réelle).

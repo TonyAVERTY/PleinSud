@@ -15,6 +15,7 @@ const ACTIONS := [
 	{"id": "move_right", "label": "Aller à droite", "default": KEY_D},
 	{"id": "interact", "label": "Interagir", "default": KEY_E},
 	{"id": "jump", "label": "Sauter", "default": KEY_SPACE},
+	{"id": "sprint", "label": "Sprinter (ou double appui sur Avancer)", "default": KEY_CTRL},
 	{"id": "view", "label": "Changer de vue", "default": KEY_F5},
 	{"id": "toggle_phone", "label": "Téléphone", "default": KEY_TAB},
 ]
