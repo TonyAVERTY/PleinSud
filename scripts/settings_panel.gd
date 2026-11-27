@@ -23,9 +23,9 @@ var fps_auto_note := false
 
 func _ready() -> void:
 	theme = Style.theme()
-	add_theme_constant_override("separation", 12)
+	add_theme_constant_override("separation", Style.SP_12)
 	var header := HBoxContainer.new()
-	var title := Style.label("Paramètres", 34, Style.ACCENT)
+	var title := Style.title("Paramètres", Style.FS_DISPLAY)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var back := Button.new()
@@ -36,10 +36,10 @@ func _ready() -> void:
 	ctl["back"] = back
 	add_child(header)
 
-	confirm_box = Style.panel(Style.BG_RAISED, Style.ACCENT, 8, Vector2(14, 10))
+	confirm_box = Style.panel(Style.BG_RAISED, Style.BORDER_STRONG, Style.R_MD, Vector2(Style.SP_16, Style.SP_12))
 	var cb := HBoxContainer.new()
 	cb.add_theme_constant_override("separation", 14)
-	confirm_label = Style.label("", 18)
+	confirm_label = Style.label("", Style.FS_BODY)
 	confirm_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cb.add_child(confirm_label)
 	var keep := Button.new()
@@ -93,7 +93,7 @@ func _tab() -> VBoxContainer:
 func _row(parent: Control, text: String, control: Control, label_width := 300) -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 16)
-	var l := Style.label(text, 19)
+	var l := Style.label(text, Style.FS_BODY, Style.TEXT_2)
 	l.custom_minimum_size = Vector2(label_width, 0)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r.add_child(l)
@@ -105,7 +105,7 @@ func _row(parent: Control, text: String, control: Control, label_width := 300) -
 func _slider(parent: Control, text: String, id: String, lo: float, hi: float, step: float, fmt: Callable, on_change: Callable) -> void:
 	var box := HBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", Style.SP_12)
 	var s := HSlider.new()
 	s.min_value = lo
 	s.max_value = hi
@@ -113,7 +113,7 @@ func _slider(parent: Control, text: String, id: String, lo: float, hi: float, st
 	s.custom_minimum_size = Vector2(280, 28)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var val := Style.label("", 18, Style.DIM)
+	var val := Style.mono("", Style.FS_SMALL, Style.TEXT)
 	val.custom_minimum_size = Vector2(80, 0)
 	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	s.value_changed.connect(func(v: float):
@@ -156,19 +156,20 @@ func _check(text: String, on_toggle: Callable) -> CheckBox:
 func _build_controls_tab() -> void:
 	var t := _tab()
 	t.name = "Commandes"
-	t.add_child(Style.wrap_label("Clique sur une commande, puis appuie sur la nouvelle touche. Échap annule la saisie.", 17, Style.DIM, 760))
+	t.add_child(Style.wrap_label("Clique sur une commande, puis appuie sur la nouvelle touche. Échap annule la saisie.", Style.FS_SMALL, Style.TEXT_2, 760))
 	for a in GameSettings.ACTIONS:
 		var id: String = a["id"]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(300, 34)
+		b.custom_minimum_size = Vector2(300, 40)
+		b.add_theme_font_override("font", Style.mono_font())
 		b.pressed.connect(func(): _on_key_button(id))
 		_row(t, a["label"], b)
 		key_buttons[id] = b
-	var fixed := Style.label("Non modifiables : Échap = pause · clic gauche = frapper · touches 1 à 9 ou molette = inventaire", 16, Style.FAINT)
+	var fixed := Style.label("Non modifiables : Échap = pause · clic gauche = frapper · touches 1 à 9 ou molette = inventaire", Style.FS_SMALL, Style.TEXT_3)
 	t.add_child(fixed)
 	conflict_box = HBoxContainer.new()
-	conflict_box.add_theme_constant_override("separation", 12)
-	conflict_label = Style.label("", 18, Style.ACCENT)
+	conflict_box.add_theme_constant_override("separation", Style.SP_12)
+	conflict_label = Style.bold("", Style.FS_BODY, Style.TEXT)
 	conflict_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	conflict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	conflict_box.add_child(conflict_label)
@@ -184,7 +185,7 @@ func _build_controls_tab() -> void:
 	conflict_box.visible = false
 	t.add_child(conflict_box)
 	ctl["conflict_swap"] = swap
-	status_label = Style.label("", 17, Style.DIM)
+	status_label = Style.label("", Style.FS_SMALL, Style.TEXT_2)
 	t.add_child(status_label)
 	_defaults_button(t, func():
 		cancel_capture()
@@ -298,7 +299,7 @@ func _build_video_tab() -> void:
 	var t := _tab()
 	t.name = "Vidéo"
 	if Engine.has_method("is_embedded_in_editor") and bool(Engine.call("is_embedded_in_editor")):
-		var warn := Style.wrap_label("Le jeu est lancé dans la vue « Game » de l'éditeur : le plein écran et la taille de la fenêtre sont ignorés ici. Désactive « Embed Game on Next Play » dans la barre de cette vue, puis relance : ces réglages s'appliqueront. La qualité graphique, la limite de FPS et le FOV fonctionnent déjà.", 16, Style.ACCENT, 760)
+		var warn := Style.wrap_label("Le jeu est lancé dans la vue « Game » de l'éditeur : le plein écran et la taille de la fenêtre sont ignorés ici. Désactive « Embed Game on Next Play » dans la barre de cette vue, puis relance : ces réglages s'appliqueront. La qualité graphique, la limite de FPS et le FOV fonctionnent déjà.", Style.FS_SMALL, Style.TEXT_2, 760)
 		t.add_child(warn)
 	var mode := _option(["Fenêtré", "Plein écran"], func(i: int): _video_change(func(): GameSettings.set_display_mode(i)))
 	ctl["mode"] = mode
@@ -328,7 +329,7 @@ func _build_video_tab() -> void:
 		_sync_fps_note())
 	ctl["fps"] = fps
 	_row(t, "Limite de FPS", fps)
-	var note := Style.wrap_label("", 16, Style.ACCENT, 760)
+	var note := Style.wrap_label("", Style.FS_SMALL, Style.TEXT_2, 760)
 	ctl["fps_note"] = note
 	t.add_child(note)
 	var names := []
@@ -339,7 +340,7 @@ func _build_video_tab() -> void:
 		_sync_video())
 	ctl["quality"] = qual
 	_row(t, "Préréglage graphique", qual)
-	var desc := Style.wrap_label("", 16, Style.DIM, 760)
+	var desc := Style.wrap_label("", Style.FS_SMALL, Style.TEXT_2, 760)
 	ctl["quality_desc"] = desc
 	t.add_child(desc)
 	_defaults_button(t, func():
@@ -391,7 +392,7 @@ func _build_audio_tab() -> void:
 	_slider(t, "Volume général", "vol_master", 0.0, 1.0, 0.01, pct, func(v: float): GameSettings.set_volume("master", v))
 	_slider(t, "Musique", "vol_music", 0.0, 1.0, 0.01, pct, func(v: float): GameSettings.set_volume("music", v))
 	_slider(t, "Effets sonores", "vol_sfx", 0.0, 1.0, 0.01, pct, func(v: float): GameSettings.set_volume("sfx", v))
-	t.add_child(Style.wrap_label("La musique d'ambiance joue en continu : tu entends le changement tout de suite. Un petit bip confirme les réglages général et effets.", 16, Style.DIM, 760))
+	t.add_child(Style.wrap_label("La musique d'ambiance joue en continu : tu entends le changement tout de suite. Un petit bip confirme les réglages général et effets.", Style.FS_SMALL, Style.TEXT_2, 760))
 	_defaults_button(t, func():
 		GameSettings.reset_audio()
 		_sync_audio())

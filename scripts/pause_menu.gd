@@ -31,7 +31,7 @@ func setup(g: Node) -> void:
 	root.visible = false
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.025, 0.04, 0.82)
+	dim.color = Color(Style.BG_SOLID, 0.9)
 	root.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -40,33 +40,33 @@ func setup(g: Node) -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	menu_page = VBoxContainer.new()
-	menu_page.add_theme_constant_override("separation", 12)
-	menu_page.custom_minimum_size = Vector2(460, 0)
+	menu_page.add_theme_constant_override("separation", Style.SP_8)
+	menu_page.custom_minimum_size = Vector2(520, 0)
 	center.add_child(menu_page)
-	menu_page.add_child(Style.label("Pause", 44, Style.ACCENT))
-	name_label = Style.label("", 18, Style.DIM)
+	menu_page.add_child(Style.title("Pause", 88))
+	name_label = Style.mono("", Style.FS_SMALL, Style.TEXT_2)
 	menu_page.add_child(name_label)
 	menu_page.add_child(Control.new())
-	btn_resume = _button("Reprendre", func(): game.close_pause(), true)
+	btn_resume = _button("Reprendre", func(): game.close_pause())
 	_button("Sauvegarder", do_save)
 	_button("Paramètres", func(): show_page("settings"))
 	_button("Sauvegarder et revenir au menu principal", do_save_and_quit)
-	error_box = Style.panel(Style.BG_RAISED, Style.ACCENT, 8, Vector2(12, 10))
-	error_label = Style.wrap_label("", 16, Style.TEXT, 430)
+	error_box = Style.panel(Style.BG_RAISED, Style.ALERT, Style.R_MD, Vector2(Style.SP_12, Style.SP_12))
+	error_label = Style.wrap_label("", Style.FS_SMALL, Style.TEXT, 490)
 	error_box.add_child(error_label)
 	error_box.visible = false
 	menu_page.add_child(error_box)
 
 	settings_panel = SettingsPanel.new()
 	settings_panel.back_requested.connect(func(): show_page("menu"))
-	var sp := Style.panel(Style.BG, Style.BORDER, 12, Vector2(24, 20))
+	var sp := Style.panel(Style.BG_SOLID, Style.BORDER, Style.R_MD, Vector2(Style.SP_32, Style.SP_24))
 	sp.add_child(settings_panel)
 	sp.visible = false
 	center.add_child(sp)
 	settings_panel.set_meta("holder", sp)
 
-	saved_toast = Style.panel(Style.BG, Style.ACCENT, 8, Vector2(14, 8))
-	saved_toast.add_child(Style.label("Partie sauvegardée", 18, Style.ACCENT))
+	saved_toast = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(Style.SP_16, Style.SP_8))
+	saved_toast.add_child(Style.label("Partie sauvegardée", Style.FS_SMALL, Style.TEXT))
 	saved_toast.visible = false
 	root.add_child(saved_toast)
 	saved_toast.anchor_left = 1
@@ -84,9 +84,9 @@ func setup(g: Node) -> void:
 func _button(text: String, cb: Callable, accent := false) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(460, 50)
-	if accent:
-		b.theme_type_variation = "AccentButton"
+	b.custom_minimum_size = Vector2(520, 52)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.theme_type_variation = "AccentButton" if accent else "MenuRow"
 	b.pressed.connect(cb)
 	menu_page.add_child(b)
 	return b

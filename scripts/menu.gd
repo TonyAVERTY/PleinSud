@@ -55,7 +55,7 @@ func _ready() -> void:
 	cam.look_at(Vector3(11.0, 2.4, 8.0))
 
 	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color(0.025, 0.03, 0.055, 0.96), Color(0.025, 0.03, 0.055, 0.0)])
+	grad.colors = PackedColorArray([Color(Style.BG_SOLID, 0.94), Color(Style.BG_SOLID, 0.0)])
 	grad.offsets = PackedFloat32Array([0.28, 0.82])
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
@@ -69,7 +69,7 @@ func _ready() -> void:
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim = ColorRect.new()
-	dim.color = Color(0.02, 0.025, 0.045, 0.0)
+	dim.color = Color(Style.BG_SOLID, 0.0)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -84,13 +84,17 @@ func _ready() -> void:
 	margin.add_child(col)
 	title_block = VBoxContainer.new()
 	title_block.add_theme_constant_override("separation", 6)
-	title_block.add_child(Style.label("KERDALU", 88, Style.ACCENT))
+	title_block.add_child(Style.title("Plein Sud", 104, Style.TEXT))
+	var route := HBoxContainer.new()
+	route.add_theme_constant_override("separation", Style.SP_16)
+	route.add_child(Style.mono("RENNES", Style.FS_LEAD, Style.TEXT_2))
 	var rule := ColorRect.new()
 	rule.color = Style.ACCENT
-	rule.custom_minimum_size = Vector2(120, 4)
-	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	title_block.add_child(rule)
-	title_block.add_child(Style.label("Brume  ·  simulateur narratif", 22, Style.DIM))
+	rule.custom_minimum_size = Vector2(84, 3)
+	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	route.add_child(rule)
+	route.add_child(Style.mono("MONTPELLIER", Style.FS_LEAD, Style.TEXT_2))
+	title_block.add_child(route)
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 28)
 	title_block.add_child(spacer)
@@ -98,6 +102,12 @@ func _ready() -> void:
 	host = VBoxContainer.new()
 	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(host)
+	var hints := HBoxContainer.new()
+	hints.add_theme_constant_override("separation", Style.SP_32)
+	hints.add_child(Style.hint("↑↓", "Naviguer"))
+	hints.add_child(Style.hint("Entrée", "Valider"))
+	hints.add_child(Style.hint("Échap", "Retour"))
+	col.add_child(hints)
 
 	_build_main_page()
 	_build_load_page()
@@ -133,11 +143,11 @@ func _page(id: String) -> VBoxContainer:
 func _btn(parent: Control, text: String, cb: Callable, accent := false, width := 420) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(width, 58)
-	b.add_theme_font_size_override("font_size", 22)
+	b.custom_minimum_size = Vector2(width, 56)
+	b.add_theme_font_size_override("font_size", Style.FS_LEAD)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	if accent:
-		b.theme_type_variation = "AccentButton"
+	b.theme_type_variation = "AccentButton" if accent else "MenuRow"
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
@@ -149,14 +159,14 @@ func _build_main_page() -> void:
 	btn_new = _btn(p, "Nouvelle partie", func(): show_page("new"))
 	_btn(p, "Paramètres", func(): show_page("settings"))
 	_btn(p, "Quitter", _quit)
-	main_info = Style.wrap_label("", 18, Style.ACCENT, 420)
+	main_info = Style.wrap_label("", Style.FS_SMALL, Style.TEXT_3, 420)
 	p.add_child(main_info)
 
 
 func _build_load_page() -> void:
 	var p := _page("load")
-	p.add_child(Style.label("Charger une partie", 34, Style.ACCENT))
-	load_hint = Style.wrap_label("", 18, Style.DIM, 760)
+	p.add_child(Style.title("Charger une partie", Style.FS_DISPLAY))
+	load_hint = Style.wrap_label("", Style.FS_SMALL, Style.TEXT_2, 760)
 	p.add_child(load_hint)
 	load_list = VBoxContainer.new()
 	load_list.add_theme_constant_override("separation", 12)
@@ -166,12 +176,12 @@ func _build_load_page() -> void:
 
 func _build_new_page() -> void:
 	var p := _page("new")
-	p.add_child(Style.label("Nouvelle partie", 34, Style.ACCENT))
-	p.add_child(Style.wrap_label("Choisis un emplacement libre et donne un nom à ta partie.", 18, Style.DIM, 760))
+	p.add_child(Style.title("Nouvelle partie", Style.FS_DISPLAY))
+	p.add_child(Style.wrap_label("Choisis un emplacement libre et donne un nom à ta partie.", Style.FS_SMALL, Style.TEXT_2, 760))
 	new_list = VBoxContainer.new()
 	new_list.add_theme_constant_override("separation", 12)
 	p.add_child(new_list)
-	new_error = Style.wrap_label("", 17, Style.ACCENT, 760)
+	new_error = Style.wrap_label("", Style.FS_SMALL, Style.ALERT, 760)
 	p.add_child(new_error)
 	_btn(p, "Retour", func(): show_page("main"), false, 200)
 
@@ -185,7 +195,7 @@ func _build_settings_page() -> void:
 
 func _build_delete_overlay() -> void:
 	delete_overlay = ColorRect.new()
-	delete_overlay.color = Color(0.02, 0.025, 0.04, 0.85)
+	delete_overlay.color = Style.SCRIM
 	delete_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	delete_overlay.visible = false
 	add_child(delete_overlay)
@@ -193,12 +203,12 @@ func _build_delete_overlay() -> void:
 	var c := CenterContainer.new()
 	delete_overlay.add_child(c)
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var box := Style.panel(Style.BG_SOLID, Style.ACCENT, 12, Vector2(28, 24))
+	var box := Style.panel(Style.BG_SOLID, Style.BORDER, Style.R_MD, Vector2(Style.SP_32, Style.SP_24))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 16)
-	delete_label = Style.wrap_label("", 22, Style.TEXT, 460)
+	delete_label = Style.wrap_label("", Style.FS_LEAD, Style.TEXT, 460)
 	v.add_child(delete_label)
-	v.add_child(Style.wrap_label("Cette action est définitive.", 17, Style.DIM, 460))
+	v.add_child(Style.wrap_label("Cette action est définitive.", Style.FS_SMALL, Style.TEXT_2, 460))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	delete_cancel_btn = Button.new()
@@ -226,7 +236,7 @@ func can_create() -> bool:
 func refresh() -> void:
 	var used := SaveManager.used_count()
 	btn_new.disabled = not can_create()
-	btn_new.theme_type_variation = "AccentButton" if used == 0 else ""
+	btn_new.theme_type_variation = "AccentButton" if used == 0 else "MenuRow"
 	if used >= SaveManager.SLOT_COUNT:
 		main_info.text = "%d emplacements utilisés sur %d" % [used, SaveManager.SLOT_COUNT]
 	elif used == 0:
@@ -244,20 +254,20 @@ func _fill_load_list() -> void:
 	load_hint.text = "Aucune sauvegarde pour l'instant. Lance une nouvelle partie." if SaveManager.used_count() == 0 else ""
 	for slot in range(1, SaveManager.SLOT_COUNT + 1):
 		var info := SaveManager.read_slot(slot)
-		var card := Style.panel(Style.BG_RAISED, Style.BORDER, 10, Vector2(18, 12))
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER, Style.R_MD, Vector2(Style.SP_16, Style.SP_12))
 		card.custom_minimum_size = Vector2(760, 0)
 		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 14)
+		h.add_theme_constant_override("separation", Style.SP_16)
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_theme_constant_override("separation", 2)
 		h.add_child(v)
 		if info["status"] == "empty":
-			v.add_child(Style.label("Emplacement %d" % slot, 14, Style.FAINT))
-			v.add_child(Style.label("Emplacement libre", 22, Style.FAINT))
+			v.add_child(Style.caption("Emplacement %d · vide" % slot))
+			v.add_child(Style.label("Aucune partie", Style.FS_BODY, Style.TEXT_3))
 		elif info["status"] == "corrupt":
-			v.add_child(Style.label("Emplacement %d" % slot, 14, Style.FAINT))
-			v.add_child(Style.label("Sauvegarde illisible", 22, Style.ACCENT))
+			v.add_child(Style.caption("Emplacement %d" % slot))
+			v.add_child(Style.bold("Sauvegarde illisible", Style.FS_BODY, Style.ALERT))
 			var del := Button.new()
 			del.text = "Supprimer"
 			del.custom_minimum_size = Vector2(140, 44)
@@ -265,13 +275,12 @@ func _fill_load_list() -> void:
 			h.add_child(del)
 		else:
 			var d: Dictionary = info["data"]
-			v.add_child(Style.label("Emplacement %d" % slot, 14, Style.FAINT))
-			v.add_child(Style.label(str(d["name"]), 24, Style.TEXT))
-			v.add_child(Style.label("Dernière sauvegarde : %s" % SaveManager.format_date(float(d.get("saved_at", 0))), 16, Style.DIM))
-			v.add_child(Style.label(SaveManager.summary(d), 16, Style.ACCENT))
+			v.add_child(Style.caption("Emplacement %d" % slot))
+			v.add_child(Style.bold(str(d["name"]), Style.FS_LEAD, Style.TEXT))
+			v.add_child(Style.label(SaveManager.summary(d), Style.FS_SMALL, Style.TEXT_2))
+			v.add_child(Style.mono("Sauvegarde : %s" % SaveManager.format_date(float(d.get("saved_at", 0))), Style.FS_CAPTION, Style.TEXT_3))
 			var load_b := Button.new()
 			load_b.text = "Charger"
-			load_b.theme_type_variation = "AccentButton"
 			load_b.custom_minimum_size = Vector2(140, 44)
 			load_b.pressed.connect(func(): load_game(slot))
 			h.add_child(load_b)
@@ -291,11 +300,11 @@ func _fill_new_list() -> void:
 	name_edits.clear()
 	for slot in range(1, SaveManager.SLOT_COUNT + 1):
 		var info := SaveManager.read_slot(slot)
-		var card := Style.panel(Style.BG_RAISED, Style.BORDER, 10, Vector2(18, 12))
+		var card := Style.panel(Style.BG_RAISED, Style.BORDER, Style.R_MD, Vector2(Style.SP_16, Style.SP_12))
 		card.custom_minimum_size = Vector2(760, 0)
 		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 14)
-		var l := Style.label("Emplacement %d" % slot, 20, Style.TEXT if info["status"] == "empty" else Style.FAINT)
+		h.add_theme_constant_override("separation", Style.SP_16)
+		var l := Style.bold("Emplacement %d" % slot, Style.FS_BODY, Style.TEXT if info["status"] == "empty" else Style.TEXT_3)
 		l.custom_minimum_size = Vector2(190, 0)
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(l)
@@ -318,7 +327,7 @@ func _fill_new_list() -> void:
 			var name_txt := "Emplacement utilisé"
 			if info["status"] == "ok":
 				name_txt = "Utilisé : %s" % str(info["data"]["name"])
-			var u := Style.label(name_txt, 18, Style.FAINT)
+			var u := Style.label(name_txt, Style.FS_SMALL, Style.TEXT_3)
 			u.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			h.add_child(u)
 		card.add_child(h)
