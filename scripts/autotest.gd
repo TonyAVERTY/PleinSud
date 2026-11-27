@@ -3296,6 +3296,7 @@ func _shots_zones(game: Node) -> void:
 
 func _shots_menu(menu: Node) -> void:
 	_size_from_args()
+	await _frames(90)   # laisse l'écran de chargement finir son fondu
 	menu.refresh()
 	await _shot("menu_vide")
 	menu.create_game(1, "Alpha", false)
