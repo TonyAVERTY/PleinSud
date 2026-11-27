@@ -185,7 +185,7 @@ func _montpellier() -> void:
 	w.cyl(w, Vector3(ox - 20.0, 0.35, -13.0), 0.3, 0.05, Color(0.85, 0.85, 0.82))
 	w.spots["mtp_chaise"] = {"point": Vector3(ox - 21.0, 0.8, -12.0), "dot": 0.85}
 	# Malo (fin 1 et 2), caché jusqu'au moment venu
-	var mm := _person(w, Vector3(ox + 10.5, 0, 6.0), Color(0.32, 0.34, 0.3), PI, "malo")
+	var mm := _person(w, Vector3(ox + 10.5, 0, 6.0), Color(0.32, 0.34, 0.3), PI, "malo", "mtp_malo")
 	if mm.get_node_or_null("Modele") == null:
 		w.cyl(mm, Vector3(0, 1.5, 0), 0.2, 0.14, Color(0.2, 0.62, 0.3))
 		w.box(mm, Vector3(0.34, 1.02, -0.2), Vector3(0.2, 0.28, 0.04), Color(0.9, 0.85, 0.7), false)
@@ -251,7 +251,7 @@ func _gares_additions() -> void:
 	# patrouille : deux agents qui font les cent pas sur le trottoir nord
 	var kit := [Color(0.12, 0.17, 0.35), Color(0.12, 0.17, 0.35)]
 	for i in range(2):
-		var pn := _person(w, Vector3(-6.0 + i * 1.2, 0, 1.3), kit[i], 0.0, "police_m" if i == 0 else "police_f")
+		var pn := _person(w, Vector3(-6.0 + i * 1.2, 0, 1.3), kit[i], 0.0, "police_m" if i == 0 else "police_f", "police_%d" % (i + 1))
 		if pn.get_node_or_null("Modele") == null:
 			w.box(pn, Vector3(0, 1.98, 0), Vector3(0.34, 0.1, 0.34), Color(0.05, 0.08, 0.2), false)     # képi
 		var tag = w.text3d(pn, "Patrouille", Vector3(0, 2.3, 0), 0.0028, Color(0.75, 0.85, 1.0), false, 8)

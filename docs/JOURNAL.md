@@ -189,3 +189,12 @@
 - Textes devenus redondants retirés de l'affichage : « Malo ouvre son carnet », « note quelque chose dans son carnet », « coche une case », « ferme son carnet », « compte les billets… », « Malo hoche la tête » (réplique gardée). Restent en texte (non animés) : scène photo de Yanis, couteau/pistolet sortis, quelques sourires.
 - Performance (Intel Iris Xe, 1080p, Moyen) : pire quartier 58,7 FPS (17 ms) ; 31 modes de test verts.
 - Non vérifié visuellement : démarrage/arrêt de marche en conditions réelles de jeu, pivot des PNJ autres que Malo, gestes des autres clients ; pas de vidéo (aucun outil d'enregistrement disponible), uniquement des séquences d'images.
+
+## 2026-11-27 — Animations : autres PNJ
+- Activités d'attente par personnage (`IDLE_PROFILES`, `_update_idle_activities`) : Loïc (bras croisés, téléphone), l'Inconnu au bus (téléphone), Nora, Théo, Yanis, Inès, Nino, Malo de Montpellier (carnet). Les amis, Nora, Théo et Loïc te saluent de la main quand tu t'approches en les regardant (au plus une fois toutes les 90 s).
+- Police : main tendue (papiers, fouille) quand ils te soupçonnent ou te fouillent, salut sinon ; les patrouilleurs ont leur contrôleur de mouvement. Yanis te fait signe de venir pour la photo.
+- Armes dans la main : couteau et pistolet suivent la main droite ; réactions du corps entier : coup reçu, coup donné, tir.
+- Passants : attente, marche, et parfois animation de conversation (départs décalés).
+- Textes retirés car l'action se voit : « sort un couteau », « dégaine son pistolet », « tire », « s'énerve et te court après », « se jette sur toi » ; remplacés par des répliques parlées quand le personnage parle.
+- Tests : `pnj_actions` ajouté ; attentes en frames rallongées (le jeu tourne plus vite en test). 32 modes verts.
+- Non vérifié en jeu réel : le rendu des gestes en mouvement (seules des images fixes ont été regardées), pas de vidéo.

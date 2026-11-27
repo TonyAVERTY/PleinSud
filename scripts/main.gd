@@ -37,12 +37,12 @@ const ARREST_FINE := 150
 const ARREST_MINUTES := 180.0
 const SEARCH_MINUTES := 30.0
 const EXTRA_LINES := {
-	"police": {"hit": "Policier : « Vous venez de frapper un agent ! »", "angry": "Le policier dégaine son pistolet : « Plus un geste ! »", "knife": "Le policier dégaine son pistolet !", "shoot": "Le policier tire !"},
-	"ines": {"hit": "Inès : « Sérieusement ?! »", "angry": "Inès, furieuse, se jette sur toi !", "knife": "Inès sort un couteau !"},
-	"nino": {"hit": "Nino : « Hé, doucement ! »", "angry": "Nino s'énerve et te court après !", "knife": "Nino sort un couteau !"},
-	"yanis": {"hit": "Yanis : « Ah ! Qu'est-ce qui te prend ? »", "angry": "Yanis s'énerve !", "knife": "Yanis sort un couteau !"},
-	"mtp_malo": {"hit": "Malo : « Noté. »", "angry": "Malo serre son carnet et se jette sur toi !", "knife": "Malo sort un couteau !"},
-	"foule": {"hit": "Passant : « Mais ça va pas ? »", "angry": "Le passant s'énerve et te court après !", "knife": "Le passant sort un couteau !"},
+	"police": {"hit": "Policier : « Vous venez de frapper un agent ! »", "angry": "Policier : « Plus un geste ! »", "knife": "", "shoot": ""},
+	"ines": {"hit": "Inès : « Sérieusement ?! »", "angry": "Inès : « Tu veux vraiment qu'on en parle ?! »", "knife": ""},
+	"nino": {"hit": "Nino : « Hé, doucement ! »", "angry": "Nino : « Là, tu vas trop loin ! »", "knife": ""},
+	"yanis": {"hit": "Yanis : « Ah ! Qu'est-ce qui te prend ? »", "angry": "Yanis : « Arrête, je te préviens ! »", "knife": ""},
+	"mtp_malo": {"hit": "Malo : « Noté. »", "angry": "Malo : « Noté. Tu vas le regretter. »", "knife": ""},
+	"foule": {"hit": "Passant : « Mais ça va pas ? »", "angry": "Passant : « Viens voir un peu ! »", "knife": ""},
 }
 const ANGER_CHANCE := 0.10        # 1 chance sur 10 qu'un PNJ frappé s'énerve
 const KNIFE_CHANCE := 0.01        # 1 chance sur 100 qu'il sorte un couteau
@@ -84,7 +84,7 @@ var offers := {
 		"talk": "Loïc : « Ça va ? Je suis là si t'as quelque chose pour moi. »",
 		"hit": "Loïc : « Eh ! Ça va pas la tête ? »",
 		"angry": "Loïc : « Ça suffit, je vais t'apprendre à vivre ! »",
-		"knife": "Loïc sort un couteau !",
+		"knife": "",
 	},
 	"nora": {
 		"name": "Nora",
@@ -97,7 +97,7 @@ var offers := {
 		"talk": "Nora : « Je suis là, fais ton affaire. »",
 		"hit": "Nora : « Hé ! Tu t'es cru où ? »",
 		"angry": "Nora hurle et se jette sur toi !",
-		"knife": "Nora sort un couteau !",
+		"knife": "",
 	},
 	"theo": {
 		"name": "Théo",
@@ -110,7 +110,7 @@ var offers := {
 		"talk": "Théo : « Vite, il y a du monde. »",
 		"hit": "Théo : « Eh, tout le monde regarde ! »",
 		"angry": "Théo serre les poings et fonce sur toi !",
-		"knife": "Théo sort un couteau !",
+		"knife": "",
 	},
 	"malo": {
 		"name": "Malo",
@@ -123,7 +123,7 @@ var offers := {
 		"talk": "Malo : « Un instant, je note l'heure. »",
 		"hit": "Malo : « Voilà, c'est noté. Dans mon carnet. »",
 		"angry": "Malo serre son carnet et se jette sur toi !",
-		"knife": "Malo sort un couteau !",
+		"knife": "",
 	},
 	"arret": {
 		"name": "Numéro inconnu",
@@ -136,7 +136,7 @@ var offers := {
 		"talk": "L'inconnu te dévisage sans un mot.",
 		"hit": "L'inconnu recule d'un pas et te fixe, sans rien dire.",
 		"angry": "L'inconnu serre les poings et fonce sur toi !",
-		"knife": "L'inconnu sort un couteau !",
+		"knife": "",
 	},
 }
 
@@ -937,7 +937,8 @@ func attack() -> String:
 			ui.toast(str(L["angry"]), 3.5)
 			GameSettings.play_sfx("nope")
 	elif armed:
-		ui.toast(str(L["knife"]), 3.5)
+		if str(L["knife"]) != "":
+			ui.toast(str(L["knife"]), 3.5)
 		GameSettings.play_sfx("nope")
 	elif angry and not npc_ai.has(k):
 		ui.toast(str(L["angry"]), 3.5)
@@ -1078,9 +1079,8 @@ func _update_npcs(delta: float) -> void:
 				st["cd"] = float(st["cd"]) - delta
 				if float(st["cd"]) <= 0.0:
 					st["cd"] = GUN_COOLDOWN
-					world.npc_lunge(key, player.global_position)
+					world.npc_lunge(key, player.global_position, true)
 					GameSettings.play_sfx("shot")
-					ui.toast(str(_lines(key).get("shoot", "Il tire !")), 1.5)
 					damage(GUN_DAMAGE, key)
 		elif dist <= NPC_REACH and not blocked:
 			st["cd"] = float(st["cd"]) - delta
@@ -1215,6 +1215,7 @@ func _arrest_sequence() -> void:
 
 
 func _search(_key: String) -> void:
+	_attend(_key, 4.0, "g_hand_out")
 	open_dialog("Fouille", "« Contrôle. Videz vos poches. » Il fouille ton sac, ta veste, ton téléphone. Autour de toi, les passants ralentissent.",
 		[{"label": "Te laisser fouiller.", "do": "search_go"}], false)
 
@@ -1571,6 +1572,7 @@ func _epi_photo() -> void:
 
 func _epi_third() -> void:
 	var id := int(camp.departure["ending"])
+	_attend("yanis", 4.0, "g_beckon")
 	var shot: Dictionary = {"title": "Troisième essai", "text": "Yanis compte à voix haute. Trois, deux… Il vient se serrer contre toi. Le flash. Vous riez avant même qu'il ait vérifié l'écran."}
 	match id:
 		1:
@@ -1748,6 +1750,7 @@ func talk_extra(id: String) -> String:
 		var greet := "Bonjour" if minutes < 18.0 * 60.0 and minutes >= 6.0 * 60.0 else "Bonsoir"
 		if inventory.count("brume") > 0 and not epilogue:
 			# de la weed sur toi : le policier te soupçonne, et 1 chance sur 4 de passer à la fouille
+			_attend(id, 4.0)
 			camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
 			ui.toast("Policier : « %s. Vous avez l'air nerveux. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
 			GameSettings.play_sfx("nope")
@@ -1768,6 +1771,7 @@ func talk_extra(id: String) -> String:
 					"Policière : « Une convocation ne devrait plus tarder, restez joignable. »"]
 			3:
 				lines = ["Policier : « Le dossier avance. Ne quittez pas la ville. »", "Policière : « Vous avez fait le bon choix de venir. Ou pas. »"]
+		_attend(id, 3.5, "g_wave")
 		ui.toast(_gull(lines[(camp.police_seen - 1) % lines.size()]), 5.0)
 		GameSettings.play_sfx("click")
 		return "police"
@@ -1855,6 +1859,68 @@ func open_dialog(speaker: String, text: String, choices: Array, cancel := true) 
 
 
 var _malo_idle_t := 6.0
+var _attend_until := {}         # clé -> temps (s) jusqu'auquel le PNJ fait face au joueur
+var _idle_t := {}               # clé -> compte à rebours du prochain geste d'attente
+var _greet_cd := {}             # clé -> prochain salut possible
+# Activités d'attente visibles de loin : [geste, accessoire, délai min, délai max]
+const IDLE_PROFILES := {
+	"laverie": [["g_cross_arms", "", 10.0, 22.0], ["g_phone", "phone", 16.0, 30.0]],
+	"arret": [["g_phone", "phone", 8.0, 18.0], ["g_cross_arms", "", 14.0, 26.0]],
+	"nora": [["g_phone", "phone", 10.0, 24.0], ["g_shrug", "", 18.0, 34.0]],
+	"theo": [["g_cross_arms", "", 10.0, 22.0], ["g_phone", "phone", 14.0, 28.0]],
+	"yanis": [["g_phone", "phone", 12.0, 26.0], ["g_cross_arms", "", 16.0, 30.0]],
+	"ines": [["g_phone", "phone", 12.0, 26.0], ["g_shrug", "", 20.0, 36.0]],
+	"nino": [["g_shrug", "", 12.0, 24.0], ["g_cross_arms", "", 14.0, 28.0]],
+	"mtp_malo": [["g_notebook", "notebook", 12.0, 24.0]],
+}
+const GREETERS := ["yanis", "ines", "nino", "nora", "theo", "laverie"]
+
+
+func _attend(key: String, seconds: float, gesture := "") -> void:
+	# Le PNJ fait face au joueur un moment et, si demandé, joue un geste (ex. policier qui tend la main).
+	var mot: NpcMotion = world.motion_of.get(key)
+	if mot == null:
+		return
+	_attend_until[key] = Time.get_ticks_msec() / 1000.0 + seconds
+	if gesture != "" and not mot.is_gesturing():
+		mot.hide_all_props()
+		mot.play_gesture(gesture)
+
+
+func _update_idle_activities(delta: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	for key in IDLE_PROFILES:
+		var mot: NpcMotion = world.motion_of.get(key)
+		var n: Node3D = world.actor(key)
+		if mot == null or n == null or mot.tree == null or not n.is_visible_in_tree():
+			continue
+		if player.global_position.distance_to(n.global_position) > 28.0:
+			continue
+		# salut quand le joueur arrive et qu'il le regarde
+		if GREETERS.has(key) and now >= float(_greet_cd.get(key, 0.0)) and not mot.is_gesturing() and not dialog_open and mot.speed < 0.3:
+			var to: Vector3 = n.global_position - player.global_position
+			if Vector2(to.x, to.z).length() < 7.5 and player.look_dir().dot(to.normalized()) > 0.5:
+				_greet_cd[key] = now + 90.0
+				_attend(key, 2.5, "g_wave")
+				continue
+		if mot.is_gesturing() or mot.face_interest or dialog_open or npc_ai.has(key) or mot.speed > 0.3:
+			continue
+		_idle_t[key] = float(_idle_t.get(key, randf_range(3.0, 12.0))) - delta
+		if _idle_t[key] <= 0.0:
+			var prof: Array = IDLE_PROFILES[key]
+			var pick: Array = prof[randi() % prof.size()]
+			_idle_t[key] = randf_range(float(pick[2]), float(pick[3]))
+			mot.hide_all_props()
+			if str(pick[1]) != "":
+				mot.show_prop(str(pick[1]), true)
+			if mot.play_gesture(str(pick[0])) and str(pick[1]) != "":
+				_hide_prop_when_done(mot, str(pick[1]))
+
+
+func _hide_prop_when_done(mot: NpcMotion, prop_name: String) -> void:
+	await mot.gesture_finished
+	if is_instance_valid(mot):
+		mot.show_prop(prop_name, false)
 
 
 func _update_malo_activity(delta: float) -> void:
@@ -1891,11 +1957,12 @@ func _update_speaker_focus() -> void:
 	for k in world.motion_of:
 		var m: NpcMotion = world.motion_of[k]
 		var on: bool = (k == who)
+		var attending: bool = float(_attend_until.get(k, 0.0)) > Time.get_ticks_msec() / 1000.0
 		world.talking[k] = on
 		m.talking = on
-		m.face_interest = on
-		m.listening = on
-		m.interest = player if on else null
+		m.face_interest = on or attending
+		m.listening = on or attending
+		m.interest = player if (on or attending) else null
 
 
 func _face_speaker(speaker: String) -> void:
@@ -2673,6 +2740,7 @@ func _process(delta: float) -> void:
 	_update_speaker_focus()
 	_update_sale(delta)
 	_update_malo_activity(delta)
+	_update_idle_activities(delta)
 	world.update_npc_anims(delta, player.global_position)
 	for key in world.npcs:
 		var n: Node3D = world.npcs[key]

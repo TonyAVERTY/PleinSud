@@ -144,7 +144,81 @@ func run(game: Node, mode: String) -> void:
 			await _shots_anims(game)
 		"remise":
 			await _test_handover(game)
+		"pnj_actions":
+			await _test_npc_actions(game)
+		"arme":
+			await _shots_arme(game)
 	_finish(mode)
+
+
+func _shots_arme(game: Node) -> void:
+	_size_from_args()
+	var dir := "."
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	var w = game.world
+	var shots := [["police_1", true, "pistolet"], ["laverie", false, "couteau"]]
+	for sh in shots:
+		var k: String = sh[0]
+		var a: Node3D = w.actor(k)
+		game._anger(k, not sh[1], sh[1])
+		w.set_angry(k, true, not sh[1], sh[1])
+		var mot: NpcMotion = w.motion_of[k]
+		mot.face_interest = true
+		mot.interest = game.player
+		var fwd: Vector3 = -a.global_transform.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		game.player.global_position = a.global_position + Vector3(1.8, 0.05, 1.8)
+		var tq: Vector3 = (a.global_position + Vector3(0, 1.1, 0)) - game.player.look_origin()
+		game.player.rotation.y = atan2(-tq.x, -tq.z)
+		game.player.set_pitch(atan2(tq.y, Vector2(tq.x, tq.z).length()))
+		game.npc_ai.erase(k)
+		await _frames(40)
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var sz := img.get_size()
+		img.get_region(Rect2i(sz.x / 2 - 330, sz.y / 2 - 380, 660, 760)).save_png("%s/arme_%s.png" % [dir, sh[2]])
+	print("  armes enregistrées")
+
+
+func _test_npc_actions(game: Node) -> void:
+	# Chaque personnage nommé est animé : arbre, regard, gestes ; les armes suivent la main ; réactions du corps entier.
+	await _frames(4)
+	var w = game.world
+	for k in ["laverie", "arret", "malo", "nora", "theo", "yanis", "ines", "nino", "police_1", "police_2", "mtp_malo"]:
+		var m: NpcMotion = w.motion_of.get(k)
+		_check(m != null and m.tree != null and m.look != null, "%s : mouvement, arbre d'animation et regard" % k)
+	# les armes sont dans la main (et non plus flottantes)
+	var kn: Node3D = w._weapon_of("laverie", false)
+	var pi: Node3D = w._weapon_of("police_1", true)
+	_check(kn.get_parent() is BoneAttachment3D and pi.get_parent() is BoneAttachment3D, "couteau et pistolet attachés à la main")
+	# geste d'attente d'un client : jouable puis terminé
+	var m1: NpcMotion = w.motion_of["arret"]
+	_check(m1.play_gesture("g_phone"), "l'inconnu sort son téléphone")
+	var t0 := Time.get_ticks_msec()
+	while m1.is_gesturing() and Time.get_ticks_msec() - t0 < 6000:
+		await get_tree().process_frame
+	_check(not m1.is_gesturing(), "il le range, geste terminé")
+	# réaction à un coup : animation de corps entier jouée sans bloquer la locomotion
+	w.hit_npc("yanis", game.player.global_position)
+	await _frames(6)
+	_check(w.motion_of["yanis"]._state == "idle", "coup reçu : il reste dans un état cohérent")
+	# salut du joueur approchant un ami
+	var ya: Node3D = w.actor("yanis")
+	game.player.global_position = ya.global_position + Vector3(0, 0.05, 4.0)
+	var d: Vector3 = ya.global_position + Vector3(0, 1.4, 0) - game.player.look_origin()
+	game.player.rotation.y = atan2(-d.x, -d.z)
+	game.player.set_pitch(atan2(d.y, Vector2(d.x, d.z).length()))
+	game._greet_cd.clear()
+	await _frames(6)
+	_check(w.motion_of["yanis"].is_gesturing() or w.motion_of["yanis"].face_interest, "Yanis te salue quand tu t'approches")
+	# policier : main tendue quand il te soupçonne
+	game._attend("police_1", 3.0, "g_hand_out")
+	_check(w.motion_of["police_1"].is_gesturing(), "le policier tend la main (papiers, fouille)")
 
 
 func _test_handover(game: Node) -> void:
@@ -2044,8 +2118,8 @@ func _test_violence(game: Node) -> void:
 	await _frames(2)
 	_check(game._look_target(game.HIT_DIST) == "police_1", "le policier est visé")
 	game.debug_rolls = [false, false]
-	_check(game.attack() == "hit" and "pistolet" in game.ui._toast_text, "coup de poing sur un policier : « %s »" % game.ui._toast_text)
-	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and w.actor("police_1").get_node("Pistolet").visible, "il s'énerve tout de suite et sort un pistolet (sans tirage)")
+	_check(game.attack() == "hit" and "Plus un geste" in game.ui._toast_text, "coup de poing sur un policier : « %s »" % game.ui._toast_text)
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and w._weapon_of("police_1", true).visible, "il s'énerve tout de suite et sort un pistolet (sans tirage)")
 	_check(c.has_decision("hit_police") and int(c.police["assaults"]) == 1, "agression enregistrée")
 	var cop: Node3D = w.actor("police_1")
 	var px: float = minf(cop.global_position.x + 8.0, 18.0)
@@ -2139,7 +2213,7 @@ func _test_violence(game: Node) -> void:
 	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["arrest"] and not game.npc_ai["police_1"]["gun"], "ils te repèrent et essaient de t'arrêter (sans tirer)")
 	var hh: float = game.health
 	game.player.global_position = Vector3(c1.global_position.x, 0.05, c1.global_position.z + 1.0)
-	_check(await _wait_until(func(): return game.dialog_open, 300) and game.ui.dialog_speaker == "Arrestation" and game.health == hh, "ils t'attrapent : arrestation, aucun dégât")
+	_check(await _wait_until(func(): return game.dialog_open, 1200) and game.ui.dialog_speaker == "Arrestation" and game.health == hh, "ils t'attrapent : arrestation, aucun dégât")
 	var m2: int = c.money
 	var t2: float = game.minutes
 	var d2: int = game.day

@@ -308,14 +308,35 @@ func _tag_of(key: String) -> Label3D:
 	return null
 
 
+func _mount_in_hand(key: String, wp: Node3D) -> void:
+	# L'arme suit la main droite du modèle animé (au lieu de flotter à côté du corps).
+	var mot: NpcMotion = motion_of.get(key)
+	if mot == null or mot.skeleton == null or wp.get_parent() is BoneAttachment3D:
+		return
+	var att := BoneAttachment3D.new()
+	att.name = "Arme_" + wp.name
+	att.bone_name = "hand_r"
+	mot.skeleton.add_child(att)
+	var vis := wp.visible
+	if wp.get_parent() != null:
+		wp.get_parent().remove_child(wp)
+	att.add_child(wp)
+	wp.position = Vector3(0.0, 0.06, 0.0)
+	wp.rotation_degrees = Vector3(90, 0, 0)
+	wp.visible = vis
+
+
 func _weapon_of(key: String, gun: bool) -> Node3D:
 	if npc_knife.has(key) and not gun:
+		_mount_in_hand(key, npc_knife[key])
 		return npc_knife[key]
 	var a := actor(key)
 	if a == null:
 		return null
 	var nm := "Pistolet" if gun else "Couteau"
-	var wp := a.get_node_or_null(nm) as Node3D
+	var wp: Node3D = _weapons.get(key + nm)
+	if wp == null or not is_instance_valid(wp):
+		wp = a.get_node_or_null(nm) as Node3D
 	if wp == null:
 		wp = Node3D.new()
 		wp.name = nm
@@ -328,6 +349,8 @@ func _weapon_of(key: String, gun: bool) -> Node3D:
 			box(wp, Vector3(0, 0, -0.12), Vector3(0.025, 0.045, 0.28), Color(0.86, 0.88, 0.92), false)
 			box(wp, Vector3(0, 0, 0.06), Vector3(0.04, 0.055, 0.1), Color(0.2, 0.12, 0.08), false)
 		wp.visible = false
+		_mount_in_hand(key, wp)
+	_weapons[key + nm] = wp
 	return wp
 
 
@@ -372,9 +395,12 @@ func hit_npc(key: String, from: Vector3) -> void:
 	var away: Vector3 = n.global_position - from
 	away.y = 0.0
 	_nudge(key, away.normalized() * 0.3, 0.3, 0.08, 0.35)
+	var mot: NpcMotion = motion_of.get(key)
+	if mot != null:
+		mot.play_full("ual_hit")
 
 
-func npc_lunge(key: String, toward: Vector3) -> void:
+func npc_lunge(key: String, toward: Vector3, gun := false) -> void:
 	# Le personnage en colère se fend vers le joueur quand il frappe ou tire.
 	var n := actor(key)
 	if n == null:
@@ -382,6 +408,9 @@ func npc_lunge(key: String, toward: Vector3) -> void:
 	var fwd: Vector3 = toward - n.global_position
 	fwd.y = 0.0
 	_nudge(key, fwd.normalized() * 0.22, -0.18, 0.08, 0.2)
+	var mot: NpcMotion = motion_of.get(key)
+	if mot != null:
+		mot.play_full("ual_pistol_shoot" if gun else "ual_punch")
 
 
 func set_angry(key: String, angry: bool, armed: bool, gun := false) -> void:
@@ -392,7 +421,7 @@ func set_angry(key: String, angry: bool, armed: bool, gun := false) -> void:
 	if wp != null:
 		wp.visible = angry and (armed or gun)
 	if not gun:
-		var pistol := actor(key).get_node_or_null("Pistolet") if actor(key) != null else null
+		var pistol: Node3D = _weapons.get(key + "Pistolet")
 		if pistol != null:
 			pistol.visible = false
 
@@ -1068,6 +1097,7 @@ func _bus_stop() -> void:
 		text3d(self, "STAR", Vector3(-10.3, 2.45, 1.9 + side * 0.05), 0.004, Color(0.05, 0.05, 0.05), back, 0)
 
 
+var _weapons := {}
 var anim_players := {}          # clé -> AnimationPlayer (personnages nommés)
 var talking := {}
 var motions: Array = []         # NpcMotion de tous les personnages animés

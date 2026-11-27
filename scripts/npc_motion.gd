@@ -337,9 +337,22 @@ func _update_locomotion() -> void:
 	tree.set("parameters/ts/scale", sc)
 
 
+var _light_alt_t := -1.0
+var _light_next := 0.0
+
+
 func _tick_light() -> void:
-	# Passants : idle en boucle, marche si le personnage se déplace.
+	# Passants : attente, marche si le personnage se déplace ; de temps en temps ils discutent (animation de parole).
 	var want := "ual_walk" if speed > 0.4 else "ual_idle"
+	if speed <= 0.4:
+		if _light_alt_t > 0.0:
+			_light_alt_t -= get_process_delta_time()
+			want = "ual_talk"
+		else:
+			_light_next -= get_process_delta_time()
+			if _light_next <= 0.0:
+				_light_next = randf_range(8.0, 25.0)
+				_light_alt_t = randf_range(3.0, 7.0)
 	if speed > 2.2:
 		want = "ual_jog"
 	if ap.current_animation != _anim(want):
