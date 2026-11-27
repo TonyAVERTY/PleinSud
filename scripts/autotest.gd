@@ -136,6 +136,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_window(game)
 		"personnages":
 			await _test_characters(game)
+		"perf":
+			await _perf_zones(game)
 	_finish(mode)
 
 
@@ -2362,6 +2364,48 @@ func _shot(name: String) -> void:
 	img.save_png("%s/%s_%dx%d.png" % [dir, name, sz.x, sz.y])
 
 
+func _perf_zones(game: Node) -> void:
+	# À lancer en fenêtre : mesure FPS, appels de rendu et primitives par quartier (--quality=0|1|2, 1 = Moyen).
+	_size_from_args()
+	var q := 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--quality="):
+			q = int(a.get_slice("=", 1))
+	GameSettings.set_quality(q)
+	GameSettings.set_vsync(false)
+	GameSettings.set_fps_limit(0)
+	game.camp.shutters_open = true
+	game.minutes = 16.0 * 60.0
+	game.world.set_time(game.minutes)
+	print("  machine : %s · fenêtre %s · qualité %s" % [RenderingServer.get_video_adapter_name(), get_window().size, GameSettings.quality_params()["name"]])
+	var views := [
+		["gares", Vector3(14.0, 0.05, 4.0), -0.4, 0.05], ["gares_studio", Vector3(0.0, 0.05, 4.5), 0.0, 0.1], ["cdg", Vector3(-10.0, 0.05, 8.0), -1.1, 0.1],
+		["republique", Vector3(8.0, 0.05, 11.0), 0.5, 0.05], ["sainte_anne", Vector3(0.0, 0.05, 4.5), 0.0, 0.12],
+	]
+	var worst := 0.0
+	for v in views:
+		var zid: String = "gares" if str(v[0]).begins_with("gares") else str(v[0])
+		var z: Dictionary = game.Transit.ZONES[zid]
+		game.player.global_position = (z["origin"] as Vector3) + (v[1] as Vector3)
+		game.player.rotation.y = v[2]
+		game.player.set_pitch(v[3])
+		await _frames(40)
+		var t0 := Time.get_ticks_usec()
+		var f0 := Engine.get_frames_drawn()
+		var calls := 0
+		var prims := 0
+		var n := 0
+		while Engine.get_frames_drawn() - f0 < 180:
+			await get_tree().process_frame
+			calls += int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+			prims += int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+			n += 1
+		var dt := float(Time.get_ticks_usec() - t0) / 1000.0 / float(Engine.get_frames_drawn() - f0)
+		worst = maxf(worst, dt)
+		print("  %-14s %6.1f ms/image (%5.1f FPS) · %4d appels de rendu · %7d primitives" % [v[0], dt, 1000.0 / dt, calls / maxi(n, 1), prims / maxi(n, 1)])
+	print("  pire image moyenne : %.1f ms (%.1f FPS)" % [worst, 1000.0 / worst])
+
+
 func _test_characters(game: Node) -> void:
 	await _frames(5)
 	var w = game.world
@@ -2478,6 +2522,18 @@ func _shots_refonte(game: Node) -> void:
 	_look_at_point(game, ya.global_position + Vector3(0, 1.5, 0), 2.2)
 	await _frames(30)
 	await _shot(pre + "_6_yanis")
+	# 7. vitrines et fenêtres des immeubles voisins, de jour
+	game.player.global_position = Vector3(-9.0, 0.05, 3.2)
+	game.player.rotation.y = 0.15
+	game.player.set_pitch(0.12)
+	await _frames(15)
+	await _shot(pre + "_7_facade_voisine")
+	# 8. les immeubles d'en face (côté sud)
+	game.player.global_position = Vector3(-8.0, 0.05, 5.5)
+	game.player.rotation.y = PI - 0.1
+	game.player.set_pitch(0.1)
+	await _frames(15)
+	await _shot(pre + "_8_immeuble_en_face")
 
 
 func _size_from_args() -> void:

@@ -63,17 +63,30 @@ void fragment() {
 	} else if (kind == 1) {
 		col = base_color * (0.94 + (fbm(uv * 3.0) - 0.5) * 0.14);
 	} else if (kind == 2) {
-		float s = hash(floor(uv * 40.0));
+		// bitume : gravillons, rapiéçages plus sombres, fissures fines, flaques qui reflètent
+		float s = hash(floor(uv * 60.0));
+		float grain = hash(floor(uv * 220.0));
 		float puddle = smoothstep(0.45, 0.68, fbm(uv * 0.35));
-		col = base_color * (0.78 + s * 0.4) * mix(1.0, 0.55, puddle);
-		r = mix(0.8, 0.07, puddle);
+		float patch = step(0.74, fbm(uv * 0.12 + 3.0));
+		float crack = 1.0 - smoothstep(0.0, 0.025, abs(fbm(uv * 0.9 + 11.0) - 0.5));
+		col = base_color * (0.74 + s * 0.28 + grain * 0.14) * mix(1.0, 0.82, patch);
+		col *= 1.0 - crack * 0.45;
+		col *= mix(1.0, 0.55, puddle);
+		r = mix(mix(0.82, 0.9, grain), 0.07, puddle);
 	} else if (kind == 3) {
+		// dalles de trottoir : joints, arêtes biseautées claires, taches et chewing-gums
 		vec2 g = uv / 0.6;
 		vec2 id = floor(g);
 		vec2 f = fract(g);
 		float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
 		float joint = smoothstep(0.02, 0.06, edge);
+		float bevel = smoothstep(0.06, 0.12, edge) - smoothstep(0.12, 0.2, edge);
+		float stain = smoothstep(0.55, 0.8, fbm(uv * 0.5 + 7.0));
+		float gum = step(0.985, hash(floor(uv * 14.0))) * step(length(fract(uv * 14.0) - 0.5), 0.28);
 		col = base_color * (0.8 + hash(id) * 0.4) * mix(0.5, 1.0, joint);
+		col *= 1.0 + bevel * 0.12;
+		col *= mix(1.0, 0.8, stain);
+		col = mix(col, vec3(0.2, 0.2, 0.22), gum * 0.8);
 		r = mix(0.9, 0.3, step(0.72, hash(id + 7.0)));
 	} else if (kind == 4) {
 		vec2 u = vec2(wpos.x, wpos.z + wpos.y * 1.3) * tile;

@@ -166,3 +166,10 @@
 - Marche déclenchée par le déplacement réel (patrouille, poursuite, passants frappés), départ d'animation décalé pour que les passants ne bougent pas en bloc.
 - Logos du pack effacés des textures. Les fichiers .glb gardent leurs textures intégrées (pas d'extraction en .png : 96 Mo au total pour les personnages).
 - Limites connues : quelques défauts de maillage sur le chemisier de la policière (le tissu laisse voir des taches) ; visages non retouchés ; pas de LOD de maillage, seulement la distance d'affichage.
+
+## 2026-11-27 — Refonte graphique : façades creusées, vitrines et matériaux de rue
+- Façades : tous les immeubles (`World._block`, utilisé aussi par les quartiers de `Rennes`) sont maintenant creusés. Corps plein à l'arrière, façade de 2,2 m faite de piliers, allèges et linteaux autour de vraies ouvertures (largeur 1,3 m). Fenêtres en pièces séparées (cadre, croisillon, appui, volets), vitrage transparent avec collision fine.
+- Derrière chaque vitre : une pièce visible (étagères chargées, comptoir et lampe, ou rideau et plante), mur du fond teinté, plafonnier émissif si c'est allumé. Aucune lumière dynamique ajoutée.
+- Rue : bitume avec gravillons, rapiéçages, fissures et flaques ; trottoirs avec arêtes biseautées, taches et chewing-gums. Chaussée de Gares : passage piéton, plaques d'égout, avaloirs, lignes de rive.
+- Captures : `docs/captures/apresE_*` (dont 7 et 8 : façades voisines et immeubles d'en face).
+- Limites : intérieurs peu variés (3 décors tirés au hasard), pas de vitrines de commerces spécifiques (boulangerie) hors la laverie existante ; les quartiers piétons n'ont pas de marquage au sol ; aucune mesure FPS sur GTX 1050.

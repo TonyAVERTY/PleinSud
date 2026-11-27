@@ -542,6 +542,17 @@ func _ground() -> void:
 	while x < 21.0:
 		box(self, Vector3(x, 0.012, 4.5), Vector3(1.6, 0.02, 0.15), Color(0.8, 0.8, 0.75), false, 0.0, 1.0)
 		x += 3.0
+	# détails de chaussée : passage piéton, plaques d'égout, avaloirs le long du caniveau, ligne de rive
+	for k in range(8):
+		box(self, Vector3(-3.5 + k * 0.7, 0.014, 4.5), Vector3(0.4, 0.02, 3.6), Color(0.88, 0.88, 0.84), false)
+	for mx in [-14.0, 9.0, 16.0]:
+		cyl(self, Vector3(mx, 0.016, 4.2), 0.34, 0.02, Color(0.1, 0.1, 0.11), 0.0, Vector3.ZERO, 1.0, 0.5)
+		cyl(self, Vector3(mx, 0.02, 4.2), 0.26, 0.012, Color(0.2, 0.2, 0.22), 0.0, Vector3.ZERO, 1.0, 0.4)
+	for dx in [-17.0, -6.5, 6.5, 17.5]:
+		box(self, Vector3(dx, 0.02, 2.72), Vector3(0.6, 0.015, 0.18), Color(0.07, 0.07, 0.08), false)
+		box(self, Vector3(dx + 0.5, 0.02, 6.28), Vector3(0.6, 0.015, 0.18), Color(0.07, 0.07, 0.08), false)
+	for lz in [2.75, 6.25]:
+		box(self, Vector3(0, 0.012, lz), Vector3(52, 0.015, 0.1), Color(0.8, 0.8, 0.72), false)
 	# flaques qui reflètent les lampadaires
 	for i in range(9):
 		var pr := rng.randf_range(0.5, 1.4)
@@ -551,21 +562,81 @@ func _ground() -> void:
 		pud.scale = Vector3(1.6, 1.0, 1.0)
 
 
-func _window(x: float, y: float, face_z: float, normal: float, lit: bool, shutters: bool) -> void:
+const OPEN_W := 1.3          # largeur des ouvertures de façade
+const SHELL_T := 2.2         # épaisseur de la façade creusée : profondeur des pièces visibles derrière les vitres
+
+
+func _window(x: float, y: float, face_z: float, normal: float, lit: bool, shutters: bool, hollow := true) -> void:
 	var z := face_z + normal * 0.04
 	var frame := Color(0.86, 0.84, 0.78)
-	box(self, Vector3(x, y, z), Vector3(1.3, 1.6, 0.08), frame, false)
-	var glass_col := _pick(WINDOW_TINTS) if lit else Color(0.05, 0.08, 0.14)
-	var glass := box(self, Vector3(x, y, z + normal * 0.03), Vector3(1.04, 1.34, 0.04), glass_col, false, 0.75 if lit else 0.0, 1.0)
-	if not lit:
-		glass.material_override = _mat(glass_col, 0.0, 1.0, 0.1)
-	box(self, Vector3(x, y, z + normal * 0.06), Vector3(0.06, 1.34, 0.04), frame, false)
-	box(self, Vector3(x, y + 0.1, z + normal * 0.06), Vector3(1.04, 0.06, 0.04), frame, false)
+	if hollow:
+		# Vraie ouverture : cadre en barres, vitrage transparent, pièce visible derrière.
+		var zf := face_z - normal * 0.05
+		for k in [-1.0, 1.0]:
+			box(self, Vector3(x + k * 0.62, y, zf), Vector3(0.06, 1.5, 0.16), frame, false)
+		box(self, Vector3(x, y + 0.72, zf), Vector3(1.3, 0.06, 0.16), frame, false)
+		box(self, Vector3(x, y - 0.72, zf), Vector3(1.3, 0.06, 0.16), frame, false)
+		box(self, Vector3(x, y, zf), Vector3(0.04, 1.5, 0.1), frame, false)
+		box(self, Vector3(x, y + 0.2, zf), Vector3(1.3, 0.04, 0.1), frame, false)
+		var pane := box(self, Vector3(x, y, zf), Vector3(1.24, 1.44, 0.05), Color.WHITE, true, 0.0, 1.0, glass_material(0.1))
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_window_interior(x, y, face_z, normal, lit)
+	else:
+		box(self, Vector3(x, y, z), Vector3(1.3, 1.6, 0.08), frame, false)
+		var glass_col := _pick(WINDOW_TINTS) if lit else Color(0.05, 0.08, 0.14)
+		var glass := box(self, Vector3(x, y, z + normal * 0.03), Vector3(1.04, 1.34, 0.04), glass_col, false, 0.75 if lit else 0.0, 1.0)
+		if not lit:
+			glass.material_override = _mat(glass_col, 0.0, 1.0, 0.1)
+		box(self, Vector3(x, y, z + normal * 0.06), Vector3(0.06, 1.34, 0.04), frame, false)
+		box(self, Vector3(x, y + 0.1, z + normal * 0.06), Vector3(1.04, 0.06, 0.04), frame, false)
 	box(self, Vector3(x, y - 0.86, z + normal * 0.08), Vector3(1.6, 0.1, 0.26), Color(0.55, 0.55, 0.58), false)
 	if shutters:
 		var sc := _pick(SHUTTERS)
 		box(self, Vector3(x - 0.95, y, z + normal * 0.04), Vector3(0.52, 1.6, 0.06), sc, false)
 		box(self, Vector3(x + 0.95, y, z + normal * 0.04), Vector3(0.52, 1.6, 0.06), sc, false)
+
+
+func _window_interior(x: float, y: float, face_z: float, normal: float, lit: bool) -> void:
+	# Fond de la pièce visible par l'ouverture : mur, un meuble ou des étagères, et un plafonnier si c'est allumé.
+	var zb := face_z - normal * (SHELL_T + 0.03)
+	var tint := _pick(WINDOW_TINTS) if lit else Color(0.16, 0.18, 0.24)
+	box(self, Vector3(x, y, zb), Vector3(OPEN_W, 1.5, 0.04), tint, false, 0.2 if lit else 0.0)
+	var zi := face_z - normal * (SHELL_T - 0.3)
+	var ground := y < 3.0
+	match rng.randi() % 3:
+		0:   # étagères chargées
+			for k in range(3):
+				box(self, Vector3(x, y - 0.45 + k * 0.42, zb + normal * 0.18), Vector3(1.1, 0.04, 0.3), Color(0.38, 0.27, 0.17), false)
+				for j in range(4):
+					var col := Color.from_hsv(rng.randf(), 0.5, 0.75)
+					box(self, Vector3(x - 0.42 + j * 0.28, y - 0.35 + k * 0.42, zb + normal * 0.18), Vector3(0.18, 0.2, 0.2), col, false)
+		1:   # comptoir et lampe
+			box(self, Vector3(x, y - 0.5 if ground else y - 0.55, zi), Vector3(1.1, 0.5, 0.45), Color(0.45, 0.32, 0.2), false)
+			box(self, Vector3(x + 0.3, y - 0.2, zi), Vector3(0.1, 0.1, 0.1), Color(1.0, 0.85, 0.5), false, 1.2 if lit else 0.0)
+		_:   # rideau et plante
+			box(self, Vector3(x - 0.38, y, zi), Vector3(0.4, 1.4, 0.06), Color(0.72, 0.62, 0.5), false)
+			cyl(self, Vector3(x + 0.35, y - 0.4, zi), 0.14, 0.4, Color(0.55, 0.3, 0.2))
+			ball(self, Vector3(x + 0.35, y - 0.05, zi), 0.2, Color(0.2, 0.5, 0.25))
+	if lit:
+		box(self, Vector3(x, y + 0.7, face_z - normal * 1.0), Vector3(0.5, 0.04, 0.5), Color(1.0, 0.85, 0.55), false, 2.0)
+
+
+func _shell_row(cx: float, w: float, y0: float, y1: float, ys: float, ye: float, xs: Array, face_z: float, normal: float, mat: Material) -> void:
+	# Une rangée de la façade : piliers pleins, allèges et linteaux autour des ouvertures (xs = centres).
+	var zc := face_z - normal * SHELL_T * 0.5
+	var left := cx - w * 0.5
+	var right := cx + w * 0.5
+	for xo in xs:
+		var pw: float = (xo - OPEN_W * 0.5) - left
+		if pw > 0.01:
+			box(self, Vector3(left + pw * 0.5, (y0 + y1) * 0.5, zc), Vector3(pw, y1 - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
+		if ys - y0 > 0.01:
+			box(self, Vector3(xo, (y0 + ys) * 0.5, zc), Vector3(OPEN_W, ys - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
+		if y1 - ye > 0.01:
+			box(self, Vector3(xo, (ye + y1) * 0.5, zc), Vector3(OPEN_W, y1 - ye, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
+		left = xo + OPEN_W * 0.5
+	if right - left > 0.01:
+		box(self, Vector3((left + right) * 0.5, (y0 + y1) * 0.5, zc), Vector3(right - left, y1 - y0, SHELL_T), Color.WHITE, true, 0.0, 1.0, mat)
 
 
 func glass_material(alpha := 0.12) -> StandardMaterial3D:
@@ -598,7 +669,21 @@ func _studio_window(sx: float) -> void:
 
 
 func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color: Color, face_z: float, normal: float, door_slot := 2) -> void:
-	box(self, Vector3(cx, h * 0.5, cz), Vector3(w, h, d), Color.WHITE, true, 0.0, 1.0, surf(kind, color, 0.9, 0.95, 0.4))
+	var wall := surf(kind, color, 0.9, 0.95, 0.4)
+	var bd := d - SHELL_T
+	box(self, Vector3(cx, h * 0.5, face_z - normal * (SHELL_T + bd * 0.5)), Vector3(w, h, bd), Color.WHITE, true, 0.0, 1.0, wall)
+	var ground_xs: Array = []
+	var upper_xs: Array = []
+	var sx := cx - w * 0.5 + 1.6
+	var sk := 0
+	while sx < cx + w * 0.5 - 1.0:
+		if sk != door_slot:
+			ground_xs.append(sx)
+		upper_xs.append(sx)
+		sx += 3.0
+		sk += 1
+	_shell_row(cx, w, 0.0, 3.4, 1.05, 2.55, ground_xs, face_z, normal, wall)
+	_shell_row(cx, w, 3.4, h, 4.15, 5.65, upper_xs, face_z, normal, wall)
 	# soubassement et corniche
 	box(self, Vector3(cx, 0.35, face_z + normal * 0.06), Vector3(w + 0.1, 0.7, 0.14), Color(0.3, 0.31, 0.34), false)
 	box(self, Vector3(cx, 3.35, face_z + normal * 0.1), Vector3(w + 0.1, 0.16, 0.24), Color(0.62, 0.62, 0.64), false)
@@ -686,7 +771,7 @@ func _studio() -> void:
 	roof.rotation.y = PI / 2.0
 	add_child(roof)
 	for sx in [-1.6, 1.6]:
-		_window(sx, 4.9, -1.0, 1.0, true, true)
+		_window(sx, 4.9, -1.0, 1.0, true, true, false)
 	# façade : encadrement de porte, plaque, fenêtres du rez-de-chaussée
 	var wood := Color(0.3, 0.2, 0.12)
 	box(self, Vector3(-0.66, 1.2, -0.95), Vector3(0.14, 2.4, 0.25), wood, false)
