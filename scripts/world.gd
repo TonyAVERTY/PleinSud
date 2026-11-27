@@ -173,7 +173,7 @@ func text3d(parent: Node, text: String, pos: Vector3, px: float, color: Color, f
 	return l
 
 
-func omni(pos: Vector3, color: Color, energy: float, rng_m: float) -> void:
+func omni(pos: Vector3, color: Color, energy: float, rng_m: float) -> OmniLight3D:
 	var o := OmniLight3D.new()
 	o.position = pos
 	o.light_color = color
@@ -182,6 +182,103 @@ func omni(pos: Vector3, color: Color, energy: float, rng_m: float) -> void:
 	o.set_meta("base", energy)
 	add_child(o)
 	omnis.append(o)
+	return o
+
+
+func model(parent: Node, path: String, pos := Vector3.ZERO, yaw := 0.0, vis_end := 0.0) -> Node3D:
+	# Modèle importé (glb de assets/props) : jamais fusionné par merge_static, garde ses matériaux, son verre et ses UV.
+	if not ResourceLoader.exists(path):
+		push_warning("modèle absent : " + path)
+		return null
+	var n: Node3D = (load(path) as PackedScene).instantiate()
+	n.position = pos
+	n.rotation.y = yaw
+	parent.add_child(n)
+	n.set_meta("prop", path)
+	if vis_end > 0.0:
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).visibility_range_end = vis_end
+			(mi as MeshInstance3D).visibility_range_end_margin = 2.0
+	return n
+
+
+func repaint(n: Node, col: Color, prefix := "Peinture") -> void:
+	# Change la teinte de carrosserie d'un véhicule importé (surfaces dont le matériau commence par `prefix`).
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if m != null and m.resource_name.begins_with(prefix):
+				var d := m.duplicate() as StandardMaterial3D
+				d.albedo_color = col
+				mi.set_surface_override_material(i, d)
+
+
+var _shadow_mat: StandardMaterial3D
+
+
+func contact_shadow(parent: Node, size: Vector2, pos := Vector3.ZERO, strength := 0.6) -> MeshInstance3D:
+	# Ombre de contact douce posée au sol (sous un véhicule, un meuble) : un quad à dégradé radial, sans calcul d'ombre.
+	if _shadow_mat == null:
+		var gt := GradientTexture2D.new()
+		var gr := Gradient.new()
+		gr.set_color(0, Color(0, 0, 0, 1))
+		gr.set_color(1, Color(0, 0, 0, 0))
+		gr.add_point(0.55, Color(0, 0, 0, 0.75))
+		gt.gradient = gr
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		gt.width = 128
+		gt.height = 128
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shadow_mat.albedo_texture = gt
+		_shadow_mat.albedo_color = Color(0, 0, 0, 1)
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = size
+	mi.mesh = pm
+	var m := _shadow_mat.duplicate() as StandardMaterial3D
+	m.albedo_color.a = strength
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos + Vector3(0, 0.012, 0)
+	mi.name = "OmbreContact"
+	parent.add_child(mi)
+	return mi
+
+
+func vehicle(parent: Node, path: String, pos: Vector3, yaw := 0.0, paint := Color(-1, 0, 0)) -> Node3D:
+	# Véhicule importé + ombre de contact ; repeint si `paint` est donné.
+	if not ResourceLoader.exists(path):
+		return null
+	var v := Node3D.new()
+	v.position = pos
+	v.rotation.y = yaw
+	parent.add_child(v)
+	var m := model(v, path, Vector3.ZERO, 0.0, 90.0)
+	if paint.r >= 0.0:
+		repaint(m, paint)
+	var aabb := AABB()
+	for c in m.find_children("*", "MeshInstance3D", true, false):
+		aabb = aabb.merge((c as MeshInstance3D).get_aabb())
+	contact_shadow(v, Vector2(aabb.size.x + 0.5, aabb.size.z + 0.4))
+	return v
+
+
+func solid_box(pos: Vector3, size: Vector3, parent: Node = null) -> StaticBody3D:
+	# Collision seule (le visuel vient d'un modèle importé).
+	var b := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	b.position = pos
+	(parent if parent != null else self).add_child(b)
+	return b
 
 
 func _pick(arr: Array) -> Color:
@@ -602,12 +699,15 @@ func set_time(minutes: float) -> void:
 	_sky_mat.ground_horizon_color = _sky_mat.sky_horizon_color
 	_sky_mat.ground_bottom_color = Color(0.3, 0.33, 0.38).lerp(Color(0.02, 0.03, 0.06), n)
 	env.ambient_light_color = Color(0.72, 0.77, 0.88).lerp(Color(0.36, 0.43, 0.62), n)
-	env.ambient_light_energy = lerpf(0.9, 0.55, n)
+	# jour : soleil franc et ambiante modérée (les ombres et les intérieurs gardent du relief), brume légère
+	env.ambient_light_energy = lerpf(0.5, 0.5, n)
 	env.fog_light_color = Color(0.62, 0.7, 0.8).lerp(Color(0.12, 0.16, 0.26), n)
+	env.fog_density = lerpf(0.005, 0.011, n)
 	moon.light_color = Color(1.0, 0.95, 0.85).lerp(Color(0.5, 0.6, 0.95), n)
-	moon.light_energy = lerpf(1.0, 0.42, n)
+	moon.light_energy = lerpf(1.55, 0.42, n)
 	for o in omnis:
-		o.light_energy = float(o.get_meta("base")) * lerpf(0.3, 1.0, n)
+		var day := 1.0 if o.has_meta("day") else 0.3      # néons d'un commerce ouvert : allumés aussi le jour
+		o.light_energy = float(o.get_meta("base")) * lerpf(day, 1.0, n)
 	for st in _stars:
 		st.visible = n > 0.5
 
@@ -629,6 +729,7 @@ func _environment() -> void:
 	env.ambient_light_color = Color(0.36, 0.43, 0.62)
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 3.0
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.12, 0.16, 0.26)
 	env.fog_density = 0.011
@@ -895,8 +996,10 @@ func _buildings() -> void:
 func _studio() -> void:
 	var plaster := surf(1, Color(0.84, 0.78, 0.68), 1.0, 0.95, 0.25)
 	var h := 3.2
-	var floor_m := surf(5, Color(0.52, 0.36, 0.22), 1.0, 0.5, 0.0)
-	box(self, Vector3(0, 0.02, -4.05), Vector3(6.0, 0.04, 5.7), Color.WHITE, false, 0.0, 1.0, floor_m)
+	# Intérieur (parquet, doublages, plinthes, mobilier, objets) : modèle tools/blender/props/build_studio.py
+	var interior := model(self, "res://assets/props/studio.glb", Vector3.ZERO, 0.0, 45.0)
+	if interior != null:
+		interior.name = "StudioInterieur"
 	box(self, Vector3(-3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(3.1, 1.6, -4.05), Vector3(0.2, h, 5.9), Color.WHITE, true, 0.0, 1.0, plaster)
 	box(self, Vector3(0, 1.6, -7.0), Vector3(6.4, h, 0.2), Color.WHITE, true, 0.0, 1.0, plaster)
@@ -925,8 +1028,11 @@ func _studio() -> void:
 	add_child(door_pivot)
 	var dm := box(door_pivot, Vector3(0.58, 1.15, 0.0), Vector3(1.16, 2.3, 0.07), Color(0.34, 0.22, 0.13), true)
 	door_body = dm.get_child(0) as StaticBody3D
-	box(door_pivot, Vector3(1.0, 1.1, -0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
-	box(door_pivot, Vector3(1.0, 1.1, 0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
+	if model(door_pivot, "res://assets/props/studio_porte.glb") != null:
+		dm.mesh = null          # le battant modélisé remplace la boîte ; la collision reste celle de la boîte
+	else:
+		box(door_pivot, Vector3(1.0, 1.1, -0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
+		box(door_pivot, Vector3(1.0, 1.1, 0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
 	spots["door"] = {"point": Vector3(0, 1.1, -1.1), "dot": 0.8}
 	box(self, Vector3(0, 3.3, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))
 	box(self, Vector3(0, 5.45, -4.05), Vector3(6.4, 4.1, 6.1), Color.WHITE, true, 0.0, 1.0, surf(0, Color(0.52, 0.54, 0.58), 0.9, 0.95, 0.4))
@@ -958,27 +1064,21 @@ func _studio() -> void:
 		spots["curtains_f%d" % (1 if sx < 0.0 else 2)] = {"point": Vector3(sx + (0.7 if sx > 0.0 else -0.7), 1.2, -1.3), "dot": 0.96}
 	box(self, Vector3(4.6, 3.6, -0.97), Vector3(2.0, 0.45, 0.05), Color(0.1, 0.25, 0.55), false, 0.3)
 	text3d(self, "RUE DES GOÉLANDS", Vector3(4.6, 3.6, -0.93), 0.0035, Color(1, 1, 1), false, 4)
-	# intérieur : plinthes, fenêtre de nuit avec rideaux
-	var base := Color(0.92, 0.9, 0.86)
-	box(self, Vector3(0, 0.07, -6.87), Vector3(5.9, 0.14, 0.04), base, false)
-	box(self, Vector3(-2.97, 0.07, -4.05), Vector3(0.04, 0.14, 5.7), base, false)
-	box(self, Vector3(2.97, 0.07, -4.05), Vector3(0.04, 0.14, 5.7), base, false)
+	# fenêtre sur cour (fond) : vitrage de nuit et rideaux
 	box(self, Vector3(0, 1.7, -6.9), Vector3(1.7, 1.3, 0.04), Color(0.92, 0.9, 0.86), false)
 	box(self, Vector3(0, 1.7, -6.87), Vector3(1.5, 1.1, 0.03), Color(0.12, 0.2, 0.42), false, 0.9)
 	_curtain_panel(Vector3(0, 1.65, -6.82), -1.0, -0.43, 0.45, 0.86, 1.5, Color(0.6, 0.25, 0.25))
 	_curtain_panel(Vector3(0, 1.65, -6.82), 1.0, 0.43, 0.45, 0.86, 1.5, Color(0.6, 0.25, 0.25))
 	spots["curtains"] = {"point": Vector3(1.05, 1.0, -6.6), "dot": 0.95}
 	box(self, Vector3(0, 2.5, -6.8), Vector3(2.5, 0.05, 0.05), Color(0.3, 0.25, 0.2), false)
-	# mobilier
-	var oak := Color(0.45, 0.32, 0.2)
-	box(self, Vector3(-2.4, 0.2, -5.6), Vector3(1.0, 0.4, 2.0), oak)
-	box(self, Vector3(-2.4, 0.5, -5.6), Vector3(0.95, 0.2, 1.9), Color(0.3, 0.38, 0.5), false)
-	box(self, Vector3(-2.4, 0.65, -6.4), Vector3(0.6, 0.12, 0.35), Color(0.92, 0.92, 0.9), false)
-	box(self, Vector3(-2.4, 0.62, -5.0), Vector3(0.9, 0.06, 0.9), Color(0.7, 0.3, 0.25), false)       # plaid
-	box(self, Vector3(0.8, 0.75, -6.4), Vector3(1.4, 0.06, 0.7), oak)
-	for lx in [0.2, 1.4]:
-		for lz in [-6.65, -6.15]:
-			box(self, Vector3(lx, 0.36, lz), Vector3(0.06, 0.72, 0.06), oak, false)
+	# mobilier : collisions seules (visuel dans studio.glb, mêmes emprises qu'avant pour le lit et le bureau)
+	solid_box(Vector3(-2.4, 0.2, -5.6), Vector3(1.0, 0.4, 2.0))          # lit
+	solid_box(Vector3(0.8, 0.75, -6.4), Vector3(1.4, 0.06, 0.7))         # plateau du bureau
+	solid_box(Vector3(0.38, 0.33, -6.42), Vector3(0.4, 0.6, 0.5))        # caisson
+	solid_box(Vector3(0.85, 0.45, -5.72), Vector3(0.5, 0.9, 0.5))        # chaise
+	solid_box(Vector3(-1.6, 0.2, -6.6), Vector3(0.46, 0.4, 0.36))        # caisse de chevet
+	solid_box(Vector3(2.7, 0.45, -4.9), Vector3(0.6, 0.9, 1.9))          # coin cuisine
+	solid_box(Vector3(-2.6, 0.4, -3.1), Vector3(0.4, 0.8, 0.4))          # plante (pot)
 	# volets de la fenêtre du fond (fermés au réveil)
 	shutters = Node3D.new()
 	add_child(shutters)
@@ -987,9 +1087,7 @@ func _studio() -> void:
 		box(shutters, Vector3(0, 1.2 + i * 0.2, -6.74), Vector3(1.55, 0.03, 0.04), Color(0.2, 0.18, 0.16), false)
 	spots["shutters"] = {"point": Vector3(0, 1.7, -6.6), "dot": 0.9}
 	spots["bed"] = {"point": bed_point, "dot": 0.9}
-	# ordinateur portable sur la table (comptes)
-	box(self, Vector3(0.45, 0.8, -6.45), Vector3(0.36, 0.03, 0.26), Color(0.15, 0.16, 0.18), false)
-	box(self, Vector3(0.45, 0.93, -6.58), Vector3(0.36, 0.24, 0.02), Color(0.2, 0.55, 0.75), false, 0.8)
+	# ordinateur portable sur la table (comptes) : modélisé dans studio.glb
 	spots["laptop"] = {"point": Vector3(0.45, 0.9, -6.5), "dot": 0.93}
 	# bac de culture
 	var pot_n := Node3D.new()
@@ -1018,27 +1116,12 @@ func _studio() -> void:
 	keys.scale = Vector3(1.8, 1.8, 1.8)
 	add_child(keys)
 	pickups["cles_table"] = {"node": keys, "item": "cles", "qty": 1, "name": "Clés du studio", "offset": Vector3(0, 0.0, 0)}
-	# lampe de bureau
-	cyl(self, Vector3(1.3, 0.8, -6.4), 0.1, 0.04, Color(0.2, 0.2, 0.22))
-	cyl(self, Vector3(1.3, 1.0, -6.4), 0.015, 0.4, Color(0.2, 0.2, 0.22))
-	cyl(self, Vector3(1.3, 1.22, -6.38), 0.1, 0.12, Color(1.0, 0.8, 0.45), 1.6)
-	omni(Vector3(1.3, 1.1, -6.2), Color(1.0, 0.8, 0.5), 0.5, 3.0)
-	# armoire, étagère, plante, tapis, affiche
-	box(self, Vector3(2.6, 1.0, -3.2), Vector3(0.6, 2.0, 1.2), Color(0.38, 0.32, 0.28))
-	box(self, Vector3(2.9, 1.5, -5.0), Vector3(0.2, 0.05, 1.2), oak, false)
-	var bk := [Color(0.7, 0.2, 0.2), Color(0.2, 0.4, 0.6), Color(0.85, 0.7, 0.25), Color(0.25, 0.5, 0.4), Color(0.6, 0.6, 0.65)]
-	for i in range(8):
-		box(self, Vector3(2.88, 1.62, -5.5 + i * 0.14), Vector3(0.14, 0.2 + rng.randf() * 0.08, 0.1), bk[i % bk.size()], false)
-	cyl(self, Vector3(-2.5, 0.2, -3.0), 0.2, 0.4, Color(0.55, 0.3, 0.2))
-	ball(self, Vector3(-2.5, 0.65, -3.0), 0.32, Color(0.2, 0.5, 0.25))
-	ball(self, Vector3(-2.35, 0.9, -2.95), 0.2, Color(0.25, 0.58, 0.3))
-	box(self, Vector3(0, 0.05, -4.2), Vector3(2.4, 0.02, 1.6), Color(0.55, 0.2, 0.2), false)
-	box(self, Vector3(0, 0.055, -4.2), Vector3(2.0, 0.02, 1.2), Color(0.8, 0.62, 0.3), false)
-	box(self, Vector3(-2.97, 1.8, -3.5), Vector3(0.05, 0.9, 0.6), Color(0.9, 0.5, 0.2), false)
-	# plafonnier
-	cyl(self, Vector3(0, 3.1, -4.0), 0.015, 0.4, Color(0.2, 0.2, 0.22))
-	ball(self, Vector3(0, 2.85, -4.0), 0.2, Color(1.0, 0.9, 0.7), 1.4, 0.9)
-	omni(Vector3(0, 2.6, -4.0), Color(1.0, 0.85, 0.6), 1.0, 7.0)
+	# lampe d'architecte (modèle) : sa lumière
+	omni(Vector3(1.25, 1.05, -6.35), Color(1.0, 0.8, 0.5), 0.5, 3.0)
+	# armoire (modèle) : collision
+	solid_box(Vector3(2.6, 1.0, -3.2), Vector3(0.6, 2.0, 1.2))
+	# suspension en papier (modèle) : sa lumière
+	omni(Vector3(0, 2.5, -4.0), Color(1.0, 0.85, 0.6), 1.0, 7.0)
 
 
 func _lamp(x: float, z: float) -> void:
@@ -1055,8 +1138,12 @@ func _street_props() -> void:
 	_lamp(-17.0, 1.9)
 	_lamp(-6.0, 1.9)
 	_lamp(5.0, 7.6)
-	# voiture garée (le long du trottoir sud)
+	_street_props_rest()
+	# voiture garée (le long du trottoir sud) : même modèle que celle du joueur, repeinte
 	var car := Vector3(-5.0, 0.0, 5.7)
+	if vehicle(self, "res://assets/props/voiture.glb", car, 0.0, Color(0.42, 0.06, 0.07)) != null:
+		solid_box(car + Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7))
+		return
 	box(self, car + Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), Color(0.45, 0.12, 0.14))
 	var cab := box(self, car + Vector3(-0.2, 1.15, 0), Vector3(2.0, 0.6, 1.5), Color(0.38, 0.1, 0.12), false)
 	cab.material_override = _mat(Color(0.38, 0.1, 0.12), 0.0, 1.0, 0.3)
@@ -1068,6 +1155,9 @@ func _street_props() -> void:
 	for hz in [-0.6, 0.6]:
 		box(self, car + Vector3(2.0, 0.65, hz), Vector3(0.05, 0.16, 0.3), Color(1.0, 0.95, 0.8), false, 1.2)
 		box(self, car + Vector3(-2.0, 0.65, hz), Vector3(0.05, 0.14, 0.3), Color(1.0, 0.15, 0.1), false, 1.0)
+
+
+func _street_props_rest() -> void:
 	# poubelle, pots de fleurs, bornes
 	cyl(self, Vector3(2.4, 0.45, 0.4), 0.3, 0.9, Color(0.2, 0.4, 0.25))
 	cyl(self, Vector3(2.4, 0.92, 0.4), 0.32, 0.06, Color(0.15, 0.3, 0.2))
@@ -1082,7 +1172,25 @@ func _street_props() -> void:
 
 func _laverie() -> void:
 	var teal := Color(0.2, 0.52, 0.54)
-	box(self, Vector3(11.25, 3.25, 13.0), Vector3(11.5, 6.5, 8.0), Color.WHITE, true, 0.0, 1.0, surf(1, teal, 1.0, 0.8, 0.3))
+	var lav := surf(1, teal, 1.0, 0.8, 0.3)
+	var inside := model(self, "res://assets/props/laverie.glb", Vector3.ZERO, 0.0, 60.0)
+	if inside == null:
+		box(self, Vector3(11.25, 3.25, 13.0), Vector3(11.5, 6.5, 8.0), Color.WHITE, true, 0.0, 1.0, lav)
+	else:
+		# Bâtiment creusé : la salle (x 5,8-16,7, z 9,25-16,75, plafond 3,1 m) se voit par la vitrine et la porte vitrée.
+		inside.name = "LaverieInterieur"
+		box(self, Vector3(11.25, 4.8, 13.0), Vector3(11.5, 3.4, 8.0), Color.WHITE, true, 0.0, 1.0, lav)          # étages
+		box(self, Vector3(11.25, 1.55, 16.9), Vector3(11.5, 3.1, 0.3), Color.WHITE, true, 0.0, 1.0, lav)         # fond
+		box(self, Vector3(5.65, 1.55, 13.0), Vector3(0.3, 3.1, 8.0), Color.WHITE, true, 0.0, 1.0, lav)           # côtés
+		box(self, Vector3(16.85, 1.55, 13.0), Vector3(0.3, 3.1, 8.0), Color.WHITE, true, 0.0, 1.0, lav)
+		var fz := 9.12
+		for seg in [[6.1, 1.2, 0.0, 3.1], [14.025, 0.65, 0.0, 3.1], [16.325, 1.35, 0.0, 3.1], [10.2, 7.0, 0.0, 0.7],
+				[10.2, 7.0, 2.45, 3.1], [15.0, 1.3, 2.3, 3.1]]:
+			box(self, Vector3(seg[0], (seg[2] + seg[3]) * 0.5, fz), Vector3(seg[1], seg[3] - seg[2], 0.26), Color.WHITE, true, 0.0, 1.0, lav)
+		solid_box(Vector3(10.2, 1.575, 9.1), Vector3(7.0, 1.75, 0.06))        # vitrine
+		solid_box(Vector3(15.0, 1.15, 9.12), Vector3(1.3, 2.3, 0.08))         # porte vitrée (fermée)
+		omni(Vector3(9.0, 2.6, 12.5), Color(0.92, 0.97, 1.0), 1.3, 9.0).set_meta("day", true)
+		omni(Vector3(14.0, 2.6, 13.5), Color(0.92, 0.97, 1.0), 1.0, 8.0).set_meta("day", true)
 	box(self, Vector3(11.25, 0.35, 8.94), Vector3(11.6, 0.7, 0.14), Color(0.16, 0.2, 0.24), false)
 	box(self, Vector3(11.25, 6.5, 8.9), Vector3(11.6, 0.2, 0.3), Color(0.85, 0.88, 0.88), false)
 	var roof := MeshInstance3D.new()
@@ -1093,8 +1201,14 @@ func _laverie() -> void:
 	roof.position = Vector3(11.25, 7.4, 13.0)
 	roof.rotation.y = PI / 2.0
 	add_child(roof)
-	# grande vitrine éclairée, cadre blanc
+	# grande vitrine éclairée, cadre blanc (ancienne vitrine peinte, sans intérieur)
 	var fr := Color(0.9, 0.92, 0.92)
+	if inside == null:
+		_old_laverie_front(fr)
+	_laverie_rest(teal, fr)
+
+
+func _old_laverie_front(fr: Color) -> void:
 	box(self, Vector3(10.2, 1.4, 8.99), Vector3(7.0, 2.1, 0.06), fr, false)
 	box(self, Vector3(10.2, 1.4, 8.96), Vector3(6.6, 1.8, 0.06), Color(1.0, 0.92, 0.7), false, 1.2)
 	for i in range(5):
@@ -1109,6 +1223,9 @@ func _laverie() -> void:
 	box(self, Vector3(15.0, 1.15, 8.99), Vector3(1.6, 2.4, 0.06), fr, false)
 	box(self, Vector3(15.0, 1.15, 8.95), Vector3(1.3, 2.2, 0.06), Color(0.95, 0.88, 0.65), false, 1.0)
 	box(self, Vector3(14.5, 1.15, 8.88), Vector3(0.06, 0.7, 0.06), Color(0.8, 0.8, 0.85), false)
+
+
+func _laverie_rest(teal: Color, fr: Color) -> void:
 	# enseigne
 	box(self, Vector3(10.2, 3.55, 8.88), Vector3(7.2, 1.3, 0.25), Color(0.06, 0.1, 0.22), false, 0.35)
 	var sign_tex := load_tex("res://assets/textures/enseigne_ker_ecume.jpg")

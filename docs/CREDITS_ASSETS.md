@@ -15,3 +15,28 @@
 ## Animations (assets/characters/anims.glb)
 - Bibliothèque « Universal Animation Library » (version Standard) par Quaternius, licence CC0 1.0 : https://opengameart.org/content/universal-animation-library (archive `universal_animation_librarystandard.zip`, SHA-256 `18ff1a7215f4852b320203e8aaf02a1578b5c8eef9027fbaedfcedc7b85a3ac2`). Clips utilisés : Idle, Idle_Talking, Walk, Walk_Formal, Jog, Sprint, Interact, PickUp_Table, Hit_Chest, Hit_Head, Pistol_Aim/Shoot, Punch_Jab, Death, Sitting. Recibles sur notre squelette par `tools/blender/retarget.py`.
 - Gestes créés pour le projet (`tools/blender/gestures.py`) : main tendue, saisie, « viens », salut, haussement d'épaules, carnet, comptage de billets, téléphone, bras croisés.
+
+## Décors, mobilier et véhicules (assets/props/)
+Fabriqués par les scripts `tools/blender/props/` (Blender 5.3) : `build_studio.py` (studio et battant de porte), `build_vehicles.py` (citadine générique sans marque, fourgon de police), `build_laverie.py` (intérieur de la laverie). Les formes (meubles, carrosseries, machines) sont modélisées pour le projet ; les textures et quelques objets viennent des banques ci-dessous. Les images intégrées (courrier de loyer, affiche de concert fictive, écrans, plaques, tarifs, inscription « POLICE ») sont générées par `textures2d.py` ; la photo de Yanis est une capture du jeu (`--autotest=photo_yanis`) retouchée par `photo_vieillie.py`.
+
+### Modèles Poly Haven — licence CC0 1.0 (https://polyhaven.com/license)
+Téléchargés en glTF 1k via l'API (https://api.polyhaven.com/files/<nom>), textures réduites à 256–512 px à la fabrication.
+| Modèle | Page | Utilisation |
+|---|---|---|
+| SchoolChair_01 | https://polyhaven.com/a/SchoolChair_01 | chaise du bureau (studio) |
+| desk_lamp_arm_01 | https://polyhaven.com/a/desk_lamp_arm_01 | lampe d'architecte (studio) |
+| potted_plant_02, potted_plant_04 | https://polyhaven.com/a/potted_plant_02 , https://polyhaven.com/a/potted_plant_04 | plantes (studio) |
+| vintage_electric_kettle | https://polyhaven.com/a/vintage_electric_kettle | bouilloire (studio) |
+| cardboard_box_01 | https://polyhaven.com/a/cardboard_box_01 | carton sur l'armoire (studio) |
+| trashbag | https://polyhaven.com/a/trashbag | sac poubelle près de la porte (studio) |
+| wicker_basket_01, wicker_basket_02 | https://polyhaven.com/a/wicker_basket_01 , https://polyhaven.com/a/wicker_basket_02 | paniers (studio, laverie) |
+| metal_stool_02 | https://polyhaven.com/a/metal_stool_02 | tabourets (laverie) |
+| plastic_monobloc_chair_01 | https://polyhaven.com/a/plastic_monobloc_chair_01 | chaise (laverie) |
+| wall_clock | https://polyhaven.com/a/wall_clock | horloge (laverie) |
+
+### Textures ambientCG — licence CC0 1.0 (https://docs.ambientcg.com/license/)
+Téléchargées en 1K-JPG (https://ambientcg.com/get?file=<nom>_1K-JPG.zip) ; teintes appliquées à la fabrication, normales réduites à 512 px.
+WoodFloor051 (parquet), PaintedPlaster017 (murs peints, porte), Wood049 et Wood051 (bois), Fabric030, Fabric036, Fabric061 (couette, matelas, plaid, sellerie, linge), Carpet016 (tapis, moquette auto), Tiles107 (faïence, carrelage), Metal032 (inox, tambours), Concrete034 (pneus). Pages : https://ambientcg.com/view?id=<nom>.
+
+- Sources brutes conservées hors du dépôt : `Documents/PleinSud_sources/polyhaven/`, `ambientcg/` (liste et URL dans `_downloads.txt`).
+- Polices Windows (Arial, Bahnschrift, Impact, Consolas) utilisées uniquement pour dessiner les images 2D ; aucune police n'est distribuée.

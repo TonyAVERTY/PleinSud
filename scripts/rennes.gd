@@ -166,15 +166,19 @@ func _montpellier() -> void:
 	w.box(w, Vector3(ox + 14.0, 1.05, 0.0), Vector3(0.1, 0.18, 0.06), Color(0.15, 0.15, 0.18), false)
 	w.spots["mtp_photo"] = {"point": Vector3(ox + 14.0, 1.0, 0.0), "dot": 0.85}
 	# voiture de Yanis
-	var cr := Node3D.new()
-	cr.position = Vector3(ox + 4.0, 0, 12.0)
-	w.add_child(cr)
-	w.box(cr, Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), Color(0.85, 0.3, 0.25))
-	w.box(cr, Vector3(-0.2, 1.15, 0), Vector3(2.0, 0.6, 1.5), Color(0.75, 0.25, 0.2), false)
-	w.box(cr, Vector3(-0.2, 1.15, 0), Vector3(1.9, 0.45, 1.52), Color(0.5, 0.72, 0.85), false, 0.1, 0.5)
-	for wx in [-1.2, 1.2]:
-		for wz in [-0.85, 0.85]:
-			w.cyl(cr, Vector3(wx, 0.3, wz), 0.3, 0.2, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
+	var cr: Node3D = w.vehicle(w, "res://assets/props/voiture.glb", Vector3(ox + 4.0, 0, 12.0), 0.0, Color(0.55, 0.12, 0.08))
+	if cr != null:
+		w.solid_box(Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), cr)
+	else:
+		cr = Node3D.new()
+		cr.position = Vector3(ox + 4.0, 0, 12.0)
+		w.add_child(cr)
+		w.box(cr, Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), Color(0.85, 0.3, 0.25))
+		w.box(cr, Vector3(-0.2, 1.15, 0), Vector3(2.0, 0.6, 1.5), Color(0.75, 0.25, 0.2), false)
+		w.box(cr, Vector3(-0.2, 1.15, 0), Vector3(1.9, 0.45, 1.52), Color(0.5, 0.72, 0.85), false, 0.1, 0.5)
+		for wx in [-1.2, 1.2]:
+			for wz in [-0.85, 0.85]:
+				w.cyl(cr, Vector3(wx, 0.3, wz), 0.3, 0.2, Color(0.05, 0.05, 0.06), 0.0, Vector3(PI / 2.0, 0, 0))
 	w.spots["mtp_car"] = {"point": Vector3(ox + 4.0, 1.0, 12.0), "dot": 0.85}
 	# balcon : deux chaises (fin 2)
 	w.box(w, Vector3(ox - 20.0, 0.1, -13.0), Vector3(6.0, 0.2, 4.0), Color(0.5, 0.42, 0.34), true)
@@ -300,6 +304,26 @@ func set_car(zone: String) -> void:
 
 
 func _van(zone: String, ox: float, lx: float, lz: float, yaw: float) -> void:
+	var mv: Node3D = w.vehicle(w, "res://assets/props/fourgon.glb", Vector3(ox + lx, 0, lz), yaw)
+	if mv != null:
+		# fourgon modélisé : collision de la caisse, gyrophares = matériaux allumés/éteints en alternance
+		w.solid_box(Vector3(0, 1.15, 0), Vector3(5.0, 2.1, 1.96), mv)
+		var pair: Array = []
+		for nm in ["Gyro_rouge", "Gyro_bleu"]:
+			var g := mv.find_child(nm, true, false) as MeshInstance3D
+			if g != null:
+				var on := g.mesh.surface_get_material(0).duplicate() as StandardMaterial3D
+				on.emission_enabled = true
+				on.emission_energy_multiplier = 4.0
+				var off := on.duplicate() as StandardMaterial3D
+				off.emission_energy_multiplier = 0.15
+				g.set_meta("on", on)
+				g.set_meta("off", off)
+				pair.append(g)
+		vans[zone] = mv
+		if pair.size() == 2:
+			van_lights.append(pair)
+		return
 	var v := Node3D.new()
 	v.position = Vector3(ox + lx, 0, lz)
 	v.rotation.y = yaw
@@ -320,6 +344,13 @@ func _van(zone: String, ox: float, lx: float, lz: float, yaw: float) -> void:
 
 func _player_car(zone: String, ox: float) -> void:
 	var p: Vector3 = Transit.PARKING[zone]
+	var mc: Node3D = w.vehicle(w, "res://assets/props/voiture.glb", Vector3(ox + p.x, 0, p.z))
+	if mc != null:
+		# collision inchangée (caisse jusqu'à 0,9 m) : le point d'interaction à 1 m reste visible par-dessus
+		w.solid_box(Vector3(0, 0.55, 0), Vector3(4.0, 0.7, 1.7), mc)
+		cars[zone] = mc
+		w.spots["car_" + zone] = {"point": Vector3(ox + p.x, 1.0, p.z), "dot": 0.85}
+		return
 	var c := Node3D.new()
 	c.position = Vector3(ox + p.x, 0, p.z)
 	w.add_child(c)
@@ -339,8 +370,12 @@ func update(delta: float, minutes: float) -> void:
 	_t += delta
 	for pair in van_lights:
 		var on := int(_t * 4.0) % 2 == 0
-		pair[0].visible = on
-		pair[1].visible = not on
+		if (pair[0] as Node).has_meta("on"):
+			(pair[0] as MeshInstance3D).material_override = pair[0].get_meta("on" if on else "off")
+			(pair[1] as MeshInstance3D).material_override = pair[1].get_meta("off" if on else "on")
+		else:
+			pair[0].visible = on
+			pair[1].visible = not on
 	for p in patrol:
 		if hostile.has(p["key"]) or bool(p.get("hold", false)):
 			continue            # en colère, ou le joueur est sur son chemin : l'agent s'arrête au lieu de le pousser
