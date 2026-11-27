@@ -5,6 +5,7 @@ const Style := preload("res://scripts/style.gd")
 const WorldScript := preload("res://scripts/world.gd")
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const AutotestScript := preload("res://scripts/autotest.gd")
+const Chargement := preload("res://scripts/chargement.gd")
 const GAME_SCENE := "res://scenes/main.tscn"
 
 var current := "main"
@@ -39,9 +40,13 @@ func _ready() -> void:
 	SaveManager.current_data = {}
 
 	# fond : la vraie rue de Kerdalu, de nuit, avec une caméra qui dérive lentement
-	world = WorldScript.new()
-	add_child(world)
-	world.build()
+	world = Chargement.take_world()   # déjà construit par l'écran de chargement
+	if world == null:
+		world = WorldScript.new()
+		add_child(world)
+		world.build()
+	else:
+		add_child(world)
 	cam = Camera3D.new()
 	cam.fov = 62.0
 	add_child(cam)
@@ -416,7 +421,7 @@ func _start(slot: int, data: Dictionary) -> void:
 	SaveManager.active_slot = slot
 	SaveManager.current_data = data
 	GameSettings.save_now()
-	get_tree().change_scene_to_file(GAME_SCENE)
+	Chargement.go(get_tree(), GAME_SCENE)
 
 
 func request_delete(slot: int) -> void:

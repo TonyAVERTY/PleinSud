@@ -13,6 +13,7 @@ const Balance := preload("res://scripts/balance.gd")
 const Transit := preload("res://scripts/transit.gd")
 const Variants := preload("res://scripts/variants.gd")
 const YanisCalls := preload("res://scripts/yanis_calls.gd")
+const Chargement := preload("res://scripts/chargement.gd")
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -219,9 +220,13 @@ func _ready() -> void:
 			if info["status"] == "ok":
 				SaveManager.active_slot = n
 				SaveManager.current_data = info["data"]
-	world = WorldScript.new()
-	add_child(world)
-	world.build()
+	world = Chargement.take_world()   # déjà construit par l'écran de chargement
+	if world == null:
+		world = WorldScript.new()
+		add_child(world)
+		world.build()
+	else:
+		add_child(world)
 	_build_police_rings()
 	player = PlayerScript.new()
 	add_child(player)
@@ -503,13 +508,13 @@ func restart_slot() -> void:
 		if err == "":
 			SaveManager.current_data = d
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	Chargement.go(get_tree(), "res://scenes/main.tscn")
 
 
 func go_to_menu() -> void:
 	get_tree().paused = false
 	SaveManager.active_slot = 0
-	get_tree().change_scene_to_file(MENU_SCENE)
+	Chargement.go(get_tree(), MENU_SCENE)
 
 
 # ---------- entrées ----------
@@ -1931,7 +1936,7 @@ func resume_before_departure() -> void:
 		if info["status"] == "ok":
 			SaveManager.current_data = info["data"]
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	Chargement.go(get_tree(), "res://scenes/main.tscn")
 
 
 func _door_use() -> String:
