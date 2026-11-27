@@ -24,6 +24,45 @@ const PAIRS := {
 }
 
 const PRODUCT := "Weed"            # nom du produit affiché partout
+
+# ---- Prix : seule source de vérité (téléphone, stock, commandes, vente, banque). Euros entiers par unité vendue.
+const CLASSIC_ID := "classic"       # la Weed « nature » (graine classique)
+const PRICE_CLASSIC := 10           # 1 u = 10 €, 3 u = 30 €
+const SALE_PRICES := {"comete": 15, "mouette": 13, "orage": 17, "phare": 14}              # variétés pures
+const CROSS_PRICES := {"White Widow": 16, "AK-47": 14, "Amnesia Haze": 15, "Girl Scout Cookies": 18, "Gorilla Glue": 14, "Wedding Cake": 17}
+const SEED_CLASSIC := 6             # achat d'une graine classique (le prix de vente de la récolte est distinct)
+
+
+static func seed_price(id: String) -> int:
+	if id == CLASSIC_ID:
+		return SEED_CLASSIC
+	return int(INGREDIENTS[id]["cost"]) if INGREDIENTS.has(id) else 0
+
+
+static func seed_name(id: String) -> String:
+	return "Weed classique" if id == CLASSIC_ID else str(INGREDIENTS[id]["name"])
+
+
+static func sale_price_of(id: String) -> int:
+	return PRICE_CLASSIC if id == CLASSIC_ID else int(SALE_PRICES.get(id, PRICE_CLASSIC))
+
+
+static func unit_price(ings: Array, _quality := 0) -> int:
+	# Prix de vente d'une unité d'un lot : identique partout. Weed classique (aucune graine variée) : 10 €.
+	if ings.is_empty():
+		return PRICE_CLASSIC
+	if ings.size() == 1:
+		return sale_price_of(str(ings[0]))
+	var sorted: Array = ings.duplicate()
+	sorted.sort()
+	if sorted.size() == 2:
+		var key := "%s+%s" % [sorted[0], sorted[1]]
+		if PAIRS.has(key):
+			return int(CROSS_PRICES.get(str(PAIRS[key]["name"]), PRICE_CLASSIC))
+	var total := 0
+	for i in sorted:
+		total += sale_price_of(str(i))
+	return int(round(float(total) / float(sorted.size())))
 const BASE_QUALITY := 60
 const CARE_BONUS := 10          # par arrosage
 const MAX_CARE := 3

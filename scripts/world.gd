@@ -5,8 +5,9 @@ const Transit := preload("res://scripts/transit.gd")
 # Décor de Kerdalu (quartier breton fictif) : granite, ardoise, pluie fine, lampadaires au sodium.
 # Studio au centre, arrêt de bus à gauche, laverie Ker Écume en face à droite.
 
-const NPC_NAMES := {"nora": "Nora", "theo": "Théo"}
-const NPC_TINTS := {"nora": Color(0.85, 0.35, 0.55), "theo": Color(0.3, 0.55, 0.85)}
+const NPC_NAMES := {"nora": "Nora", "theo": "Théo", "lena": "Léna", "yoann": "Yoann", "sam": "Sam", "ruben": "Ruben"}
+const NPC_MODELS := {"lena": "crowd_1", "yoann": "crowd_4", "sam": "crowd_6", "ruben": "crowd_2"}
+const NPC_TINTS := {"nora": Color(0.85, 0.35, 0.55), "theo": Color(0.3, 0.55, 0.85), "lena": Color(0.9, 0.55, 0.3), "yoann": Color(0.4, 0.7, 0.5), "sam": Color(0.7, 0.45, 0.8), "ruben": Color(0.55, 0.6, 0.3)}
 const SLATE := Color(0.20, 0.22, 0.27)
 const GRANITE := Color(0.50, 0.52, 0.56)
 const SODIUM := Color(1.0, 0.75, 0.35)
@@ -393,6 +394,18 @@ func build_steps() -> Array:
 		GameSettings.video_changed.connect(apply_quality)
 		apply_quality())
 	return steps
+
+
+const REFERRAL_SPOTS := {"lena": Vector3(606.0, 0.0, 5.0), "yoann": Vector3(207.0, 0.0, 5.0), "sam": Vector3(396.0, 0.0, 3.0), "ruben": Vector3(15.0, 0.0, 6.2)}
+
+
+func ensure_referral(key: String) -> void:
+	# Un client recommandé n'apparaît dans le quartier qu'une fois son contact reçu (pas de silhouette fantôme avant).
+	if npcs.has(key) or not REFERRAL_SPOTS.has(key):
+		return
+	npcs[key] = _make_npc(key, REFERRAL_SPOTS[key])
+	npc_home[key] = npcs[key].position
+	_npc_bodies_to_layer2()
 
 
 func _npc_bodies_to_layer2() -> void:
@@ -1199,7 +1212,8 @@ func _window_rail(x: float, y: float, face_z: float, normal: float, kind: String
 func _shopfront(x: float, face_z: float, normal: float, type: String, sname: String, st: Dictionary) -> void:
 	# Devanture : intérieur modélisé (premiers mètres), menuiserie, vitrage, enseigne lisible, store pour les métiers de bouche.
 	var yaw := 0.0 if normal > 0.0 else PI
-	var kit := model(self, "res://assets/props/boutique_%s.glb" % type, Vector3(x, 0.0, face_z - normal * 0.1), yaw, 32.0)
+	var model_type := "epicerie" if type == "graines" else type          # la graineterie réutilise l'intérieur de l'épicerie (étagères)
+	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.0, face_z - normal * 0.1), yaw, 32.0)
 	if kit != null:
 		for c in kit.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil
@@ -1228,6 +1242,14 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, face_z + normal * 0.2), Vector3(0.05, 0.05, 0.4), Color(0.2, 0.2, 0.2), false)
 		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.08, 0.5, 0.16), Color(0.1, 0.85, 0.35), false, 1.5)
 		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.08, 0.16, 0.5), Color(0.1, 0.85, 0.35), false, 1.5)
+	if type == "graines":
+		# vendeur derrière son comptoir (visible à travers la vitre) ; on interagit depuis le trottoir, devant la porte
+		var seller := Node3D.new()
+		seller.position = Vector3(x + 0.1, 0.0, face_z - normal * 1.45)
+		seller.rotation.y = 0.0 if normal > 0.0 else PI
+		add_child(seller)
+		attach_person_model(seller, "crowd_2", "")
+		spots["graineterie"] = {"point": Vector3(x, 1.25, face_z + normal * 0.85), "dot": 0.85}
 	# lumière de la vitrine sur le trottoir (de nuit)
 	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1617,7 +1639,7 @@ func attach_person_model(n: Node3D, kind: String, key := "") -> bool:
 	m.name = "Modele"
 	m.rotation.y = PI
 	n.add_child(m)
-	var light := kind.begins_with("crowd_")
+	var light := kind.begins_with("crowd_") and key == ""
 	if light:
 		for c in m.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).visibility_range_end = 55.0
@@ -1688,7 +1710,7 @@ func _make_npc(key: String, pos: Vector3) -> Node3D:
 	add_child(n)
 	var skin := Color(0.86, 0.68, 0.56)
 	var tag := ""
-	var kind: String = {"laverie": "loic", "arret": "inconnu"}.get(key, key)
+	var kind: String = {"laverie": "loic", "arret": "inconnu"}.get(key, NPC_MODELS.get(key, key))
 	var has_model := attach_person_model(n, kind, key)
 	if has_model:
 		tag = {"laverie": "Loïc", "arret": "Inconnu", "malo": "Malo"}.get(key, str(NPC_NAMES.get(key, key)))

@@ -14,10 +14,12 @@ const YANIS_FRIENDSHIP_LOSS := 2      # coût relationnel si Yanis doit dépanne
 const START_MINUTES := 7.0 * 60.0 + 30.0
 
 # première récolte déjà prête dans le studio, puis cultures suivantes
-const FIRST_HARVEST := 10             # unités
-const REPLANT_COST := 20              # engrais / terreau
+const FIRST_HARVEST := 24             # unités (à 10 € l'unité, la première récolte pèse dans le loyer)
+const REPLANT_COST := 0               # la graine est le seul coût d'une culture (plus de terreau)
+const SEED_SHOP_ZONE := "republique"   # quartier de la boutique de graines (le message au pot en tient compte)
+const START_CLASSIC_SEEDS := 2        # graines classiques en poche au départ (deux cultures)
 const GROW_MINUTES := 2.0 * 1440.0    # 2 jours de jeu
-const HARVEST_YIELD := 8
+const HARVEST_YIELD := 16
 
 # demandes quotidiennes de la rue : client -> quantité, prix unitaire
 const CLIENTS := {
@@ -41,11 +43,25 @@ const CUSTOMERS := {
 		"sat": 50, "trust": 40, "dep": 10},
 	"malo": {"name": "Malo", "qty": 2, "unit": 25, "quality_min": 55, "patience": 5, "likes": ["phare"], "dislikes": ["comete"], "fan": false, "hater": true,
 		"sat": 55, "trust": 50, "dep": 8},
-	"nora": {"name": "Nora", "zone": "republique", "act": 3, "qty": 3, "unit": 45, "quality_min": 65, "patience": 60, "likes": ["comete"], "dislikes": [],
+	"nora": {"name": "Nora", "zone": "republique", "act": 1, "qty": 3, "unit": 45, "quality_min": 65, "patience": 60, "likes": ["comete"], "dislikes": [],
 		"fan": true, "hater": false, "sat": 50, "trust": 45, "dep": 8},
-	"theo": {"name": "Théo", "zone": "cdg", "act": 3, "qty": 4, "unit": 50, "quality_min": 70, "patience": 45, "likes": ["orage"], "dislikes": ["mouette"],
+	"theo": {"name": "Théo", "zone": "cdg", "act": 1, "qty": 4, "unit": 50, "quality_min": 70, "patience": 45, "likes": ["orage"], "dislikes": ["mouette"],
 		"fan": false, "hater": true, "sat": 50, "trust": 45, "dep": 8},
+	# --- clients recommandés (bouche-à-oreille) : absents au départ, ils arrivent par recommandation d'un client servi
+	"lena": {"name": "Léna", "zone": "sainte_anne", "act": 1, "qty": 2, "unit": 30, "quality_min": 55, "patience": 60, "likes": ["mouette"], "dislikes": [],
+		"fan": true, "hater": false, "sat": 50, "trust": 40, "dep": 6,
+		"referral": {"from": ["nora", "laverie"], "after": 2, "min_day": 3}},
+	"yoann": {"name": "Yoann", "zone": "cdg", "act": 1, "qty": 3, "unit": 30, "quality_min": 60, "patience": 50, "likes": ["orage"], "dislikes": [],
+		"fan": false, "hater": false, "sat": 50, "trust": 40, "dep": 6,
+		"referral": {"from": ["theo", "arret"], "after": 2, "min_day": 4}},
+	"sam": {"name": "Sam", "zone": "republique", "act": 1, "qty": 3, "unit": 30, "quality_min": 60, "patience": 50, "likes": ["comete"], "dislikes": [],
+		"fan": true, "hater": false, "sat": 50, "trust": 40, "dep": 6,
+		"referral": {"from": ["laverie", "malo", "nora"], "after": 3, "min_day": 5}},
+	"ruben": {"name": "Ruben", "zone": "gares", "act": 1, "qty": 4, "unit": 30, "quality_min": 65, "patience": 40, "likes": ["phare"], "dislikes": [],
+		"fan": false, "hater": false, "sat": 50, "trust": 40, "dep": 6,
+		"referral": {"from": ["lena", "yoann", "sam"], "after": 2, "min_day": 7}},
 }
+const REFERRAL_MAX_PER_DAY := 1       # arrivées échelonnées : au plus un nouveau client recommandé par jour
 const MALO_FIRST_DAY := 2
 const MALO_PERIOD := 2                # il commande un jour sur deux
 const MALO_AFFAIR_DAY := 14           # jour où il passe une grosse commande (acte 2)

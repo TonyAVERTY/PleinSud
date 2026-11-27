@@ -5,6 +5,8 @@ extends RefCounted
 const B := preload("res://scripts/balance.gd")
 const V := preload("res://scripts/variants.gd")
 
+var contacts: Dictionary = {}                  # clients recommandés déjà connus : clé -> {"from": parrain, "day": jour}
+var classic_seeds := B.START_CLASSIC_SEEDS    # graines de Weed classique (les variétés sont dans `ingredients`)
 var money_c := B.START_MONEY * 100     # solde en centimes : seule représentation exacte pour comparer le seuil
 var overdraft_breached := false        # vrai dès que le solde passe strictement sous le découvert maximal
 var debt_end := {}                     # bilan de la fin « abandon » ({"day", "balance_c"}), vide tant que la partie continue
@@ -337,9 +339,69 @@ func give_back(parts: Array, day: int) -> void:
 
 # ---------- demandes et habitués ----------
 
+func is_referral(k: String) -> bool:
+	return B.CUSTOMERS[k].has("referral")
+
+
+func is_known(k: String) -> bool:
+	# client de départ, ou client recommandé dont le contact a été reçu
+	return not is_referral(k) or contacts.has(k)
+
+
+func known_customers() -> Array:
+	var out: Array = []
+	for k in B.CUSTOMERS:
+		if is_known(k):
+			out.append(k)
+	return out
+
+
+func known_state() -> Dictionary:
+	var out := {}
+	for k in known_customers():
+		out[k] = customers[k]
+	return out
+
+
+func _referral_ready(k: String, day: int) -> String:
+	# Renvoie le parrain (premier client servi assez souvent), ou "" : plusieurs chemins possibles.
+	var r: Dictionary = B.CUSTOMERS[k]["referral"]
+	if day < int(r["min_day"]):
+		return ""
+	for f in r["from"]:
+		if is_known(f) and customers.has(f) and int(customers[f]["deliveries"]) >= int(r["after"]) and customers[f]["left"] != "respected":
+			return str(f)
+	return ""
+
+
+func _referrals_day(day: int, ev: Array) -> void:
+	var added := 0
+	for k in B.CUSTOMERS:
+		if added >= B.REFERRAL_MAX_PER_DAY:
+			break
+		if not is_referral(k) or contacts.has(k):
+			continue
+		var f := _referral_ready(k, day)
+		if f == "":
+			continue
+		contacts[k] = {"from": f, "day": day}
+		added += 1
+		var cfg: Dictionary = B.CUSTOMERS[k]
+		var from_name: String = B.CUSTOMERS[f]["name"]
+		add_notif("reco_%s" % k, cfg["name"], cfg["name"],
+			"Salut, c'est %s. %s m'a donné ton numéro. Il paraît que ta weed vaut le détour. Je suis %s, je passe commande quand tu veux." % [cfg["name"], from_name, _place_of(k)])
+		ev.append("%s t'a recommandé : %s a ton numéro." % [from_name, cfg["name"]])
+
+
+func _place_of(k: String) -> String:
+	return {"sainte_anne": "place Sainte-Anne", "cdg": "esplanade Charles-de-Gaulle", "republique": "sur les quais de République", "gares": "près de la gare"}.get(str(B.CUSTOMERS[k].get("zone", "")), "dans le coin")
+
+
 func _make_demands(day: int) -> void:
 	demands = {}
 	for k in B.CUSTOMERS:
+		if not is_known(k):
+			continue
 		var st: Dictionary = customers[k]
 		if st["left"] == "respected":
 			continue
@@ -349,9 +411,9 @@ func _make_demands(day: int) -> void:
 		if int(c.get("act", 1)) > act:
 			continue
 		var extra := int(float(st["dep"]) / 60.0)
-		var qm: float = float(B.ACT_QTY_MULT[clampi(act - 1, 0, 3)])
-		var pm: float = float(B.ACT_PRICE_MULT[clampi(act - 1, 0, 3)])
-		demands[k] = {"qty": int(round(float(int(c["qty"]) + extra) * qm)), "unit": int(round(float(c["unit"]) * pm)), "state": "new", "accepted_at": 0.0,
+		# À 10 € l'unité, la progression passe par les volumes : les anciens multiplicateurs de prix par acte deviennent des quantités.
+		var qm: float = float(B.ACT_QTY_MULT[clampi(act - 1, 0, 3)]) * float(B.ACT_PRICE_MULT[clampi(act - 1, 0, 3)])
+		demands[k] = {"qty": int(round(float(int(c["qty"]) + extra) * qm)), "unit": V.PRICE_CLASSIC, "state": "new", "accepted_at": 0.0,
 			"special": "", "deadline": 0.0, "min_quality": 0}
 	_malo_demand(day)
 
@@ -369,7 +431,7 @@ func _malo_demand(day: int) -> void:
 	if act >= 2 and day >= B.MALO_AFFAIR_DAY and not bool(malo["order_made"]):
 		malo["order_made"] = true
 		malo["order_day"] = day
-		demands["malo"] = {"qty": B.MALO_ORDER_QTY, "unit": B.MALO_ORDER_UNIT, "state": "new", "accepted_at": 0.0, "special": "malo_order",
+		demands["malo"] = {"qty": B.MALO_ORDER_QTY, "unit": V.PRICE_CLASSIC, "state": "new", "accepted_at": 0.0, "special": "malo_order",
 			"deadline": abs_time(day, B.MALO_DEADLINE_HOUR * 60.0), "min_quality": B.MALO_MIN_QUALITY}
 		add_notif("malo_commande_%d" % day, "Malo", "Malo",
 			"Grosse commande de weed aujourd'hui : %d unités, qualité %d ou plus, livrées avant %d h. Je note l'heure." % [B.MALO_ORDER_QTY, B.MALO_MIN_QUALITY, B.MALO_DEADLINE_HOUR])
@@ -378,11 +440,11 @@ func _malo_demand(day: int) -> void:
 	var regular: bool = day >= B.MALO_FIRST_DAY and (day - B.MALO_FIRST_DAY) % B.MALO_PERIOD == 0
 	if regular and (not bool(malo["order_made"]) or bool(malo["resolved"])):
 		var c: Dictionary = B.CUSTOMERS["malo"]
-		demands["malo"] = {"qty": int(c["qty"]), "unit": int(c["unit"]), "state": "new", "accepted_at": 0.0, "special": "",
+		demands["malo"] = {"qty": int(c["qty"]), "unit": V.PRICE_CLASSIC, "state": "new", "accepted_at": 0.0, "special": "",
 			"deadline": 0.0, "min_quality": 0}
 		if int(m["deliveries"]) == 0:
 			add_notif("malo_premier", "Malo", "Malo",
-				"Bonjour. On m'a donné ton numéro. Parvis de la gare, %d unités de weed, %d € l'unité. Je note tout, ne le prends pas mal." % [c["qty"], c["unit"]])
+				"Bonjour. On m'a donné ton numéro. Parvis de la gare, %d unités de weed, au prix habituel. Je note tout, ne le prends pas mal." % [c["qty"]])
 
 
 func has_decision_any(ids: Array) -> bool:
@@ -474,6 +536,27 @@ func _review(id: String, ev: Array, stars: int, wait: int, q: int, ings: Array) 
 	return " ".join(parts)
 
 
+func lot_for_quote() -> Dictionary:
+	# Le lot qui partirait en premier : le lot prioritaire, sinon le plus ancien.
+	for l in lots:
+		if int(l["id"]) == selected_lot:
+			return l
+	return lots[0] if not lots.is_empty() else {}
+
+
+func quote_unit() -> int:
+	var l := lot_for_quote()
+	return V.unit_price(l["ings"]) if not l.is_empty() else V.PRICE_CLASSIC
+
+
+func refresh_quotes() -> void:
+	# Le prix annoncé d'une commande est celui du lot qui partirait : il est donc toujours le prix réellement encaissé.
+	var q := quote_unit()
+	for k in demands:
+		if int(demands[k]["unit"]) > 0:
+			demands[k]["unit"] = q
+
+
 func complete(k: String, now: float, day: int, prefer_lot := -1) -> Dictionary:
 	# Livraison. Retourne {} si la demande n'est pas acceptée (verrou anti-doublon), sinon le détail.
 	if not demands.has(k) or demands[k]["state"] != "accepted":
@@ -542,8 +625,9 @@ func complete(k: String, now: float, day: int, prefer_lot := -1) -> Dictionary:
 	if st["reviews"].size() > 5:
 		st["reviews"].pop_front()
 	var gain := 0
-	for p in parts:
-		gain += int(round(float(dm["unit"]) * float(p["qty"]) * V.price_mult(p["ings"], int(p["quality"]))))
+	if int(dm["unit"]) > 0:          # unit == 0 : réparation de Malo, aucun paiement
+		for p in parts:
+			gain += V.unit_price(p["ings"], int(p["quality"])) * int(p["qty"])
 	money += gain
 	earned_today += gain
 	var res := {"ok": true, "gain": gain, "stars": stars, "review": text, "events": ev, "quality": q, "ings": ings,
@@ -744,6 +828,7 @@ func new_day(day: int) -> Array:
 			var nm2: String = B.CUSTOMERS[k]["name"]
 			add_notif("rancune_%s" % k, nm2, nm2, "J'ai dit non et tu as continué. Je m'en souviendrai.")
 	_malo_tick(day)
+	_referrals_day(day, ev)
 	_expire_promises(day, ev)
 	_nourrices_day(day, ev)
 	_make_demands(day)
@@ -809,13 +894,51 @@ func plant_cost(ings: Array) -> int:
 	return c
 
 
-func plant(now: float, ings: Array = []) -> bool:
-	if pot["state"] != "empty" or not can_pay(B.REPLANT_COST):
+func seed_count(id: String) -> int:
+	return classic_seeds if id == V.CLASSIC_ID else int(ingredients.get(id, 0))
+
+
+func has_any_seed() -> bool:
+	if classic_seeds > 0:
+		return true
+	for i in ingredients:
+		if int(ingredients[i]) > 0:
+			return true
+	return false
+
+
+func buy_seed(id: String) -> bool:
+	# Achat d'une graine : le prix d'achat (V.seed_price) n'a rien à voir avec le prix de vente de la récolte.
+	var cost := V.seed_price(id)
+	if cost <= 0 or not can_pay(cost):
 		return false
-	for i in ings:
-		if int(ingredients.get(i, 0)) < 1:
+	money -= cost
+	if id == V.CLASSIC_ID:
+		classic_seeds += 1
+	else:
+		ingredients[id] = int(ingredients.get(id, 0)) + 1
+	return true
+
+
+func plant(now: float, ings: Array = []) -> bool:
+	# Une seule graine par variété plantée (deux pour un croisement), consommée seulement si la plantation réussit.
+	if pot["state"] != "empty":
+		return false
+	if ings.is_empty():
+		if classic_seeds < 1:
 			return false
+	else:
+		var need := {}
+		for i in ings:
+			need[i] = int(need.get(i, 0)) + 1
+		for i in need:
+			if int(ingredients.get(i, 0)) < int(need[i]):
+				return false
+	if not can_pay(B.REPLANT_COST):
+		return false
 	money -= B.REPLANT_COST
+	if ings.is_empty():
+		classic_seeds -= 1
 	for i in ings:
 		ingredients[i] = int(ingredients[i]) - 1
 	pot = {"state": "growing", "yield": B.HARVEST_YIELD, "ready_at": now + B.GROW_MINUTES, "ingredients": ings.duplicate(), "care": 0, "care_day": 0}
@@ -1339,7 +1462,7 @@ func daily_all_done(day: int) -> bool:
 
 func to_dict() -> Dictionary:
 	return {
-		"money": money, "money_c": money_c, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
+		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
 		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
@@ -1366,6 +1489,13 @@ func _merge(dst: Dictionary, src: Variant) -> void:
 func from_dict(d: Dictionary) -> void:
 	# Valeurs par défaut pour les anciennes sauvegardes (clés absentes).
 	money_c = int(d["money_c"]) if d.has("money_c") else int(d.get("money", B.START_MONEY)) * 100
+	classic_seeds = int(d.get("classic_seeds", B.START_CLASSIC_SEEDS))
+	contacts = {}
+	var ct: Variant = d.get("contacts", {})
+	if typeof(ct) == TYPE_DICTIONARY:
+		for k in ct:
+			if B.CUSTOMERS.has(k) and typeof(ct[k]) == TYPE_DICTIONARY:
+				contacts[k] = {"from": str(ct[k].get("from", "")), "day": int(ct[k].get("day", 0))}
 	debt_end = (d.get("debt_end", {}) as Dictionary).duplicate()
 	overdraft_breached = false
 	act = clampi(int(d.get("act", 1)), 1, 4)
@@ -1387,7 +1517,7 @@ func from_dict(d: Dictionary) -> void:
 	if typeof(dm) == TYPE_DICTIONARY:
 		for k in dm:
 			var e: Variant = dm[k]
-			if typeof(e) == TYPE_DICTIONARY and B.CUSTOMERS.has(k) and str(e.get("state", "new")) in ["new", "accepted", "done", "interrupted"]:
+			if typeof(e) == TYPE_DICTIONARY and B.CUSTOMERS.has(k) and (not B.CUSTOMERS[k].has("referral") or contacts.has(k)) and str(e.get("state", "new")) in ["new", "accepted", "done", "interrupted"]:
 				demands[k] = {"qty": int(e.get("qty", 2)), "unit": int(e.get("unit", 0)), "state": str(e["state"]),
 					"accepted_at": float(e.get("accepted_at", 0.0)), "special": str(e.get("special", "")),
 					"deadline": float(e.get("deadline", 0.0)), "min_quality": int(e.get("min_quality", 0))}

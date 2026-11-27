@@ -115,6 +115,58 @@ var offers := {
 		"angry": "Théo serre les poings et fonce sur toi !",
 		"knife": "",
 	},
+	"lena": {
+		"name": "Léna",
+		"place": "place Sainte-Anne",
+		"portrait": "res://assets/portraits/lena.jpg",
+		"letter": "L",
+		"color": Color(0.9, 0.55, 0.3),
+		"ask": "Léna, on m'a parlé de toi. Place Sainte-Anne, deux unités de weed, rien de compliqué.",
+		"reply": "Merci, c'est exactement ce qu'on m'avait dit de toi.",
+		"talk": "Léna : « Je t'attendais. »",
+		"hit": "Léna : « Hé, doucement ! »",
+		"angry": "Léna crie et te saute dessus !",
+		"knife": "",
+	},
+	"yoann": {
+		"name": "Yoann",
+		"place": "sur l'esplanade Charles-de-Gaulle",
+		"portrait": "res://assets/portraits/yoann.jpg",
+		"letter": "Y",
+		"color": Color(0.4, 0.7, 0.5),
+		"ask": "Yoann. Esplanade, côté fontaine. Trois unités de weed pour ce week-end.",
+		"reply": "Nickel. Je passerai le mot, promis.",
+		"talk": "Yoann : « Salut, ça roule ? »",
+		"hit": "Yoann : « Eh, c'est quoi ton problème ? »",
+		"angry": "Yoann s'énerve et fonce sur toi !",
+		"knife": "",
+	},
+	"sam": {
+		"name": "Sam",
+		"place": "sur les quais de République",
+		"portrait": "res://assets/portraits/sam.jpg",
+		"letter": "S",
+		"color": Color(0.7, 0.45, 0.8),
+		"ask": "Sam. Quais de République, trois unités. On m'a dit que tu étais fiable.",
+		"reply": "Parfait, tu as ma confiance. À bientôt.",
+		"talk": "Sam : « Pile à l'heure. »",
+		"hit": "Sam : « Eh, qu'est-ce qui te prend ? »",
+		"angry": "Sam hurle et se jette sur toi !",
+		"knife": "",
+	},
+	"ruben": {
+		"name": "Ruben",
+		"place": "au parvis de la gare",
+		"portrait": "res://assets/portraits/ruben.jpg",
+		"letter": "R",
+		"color": Color(0.55, 0.6, 0.3),
+		"ask": "Ruben. Parvis de la gare, quatre unités de weed, qualité correcte si possible.",
+		"reply": "Reçu, merci. Tu as de la clientèle qui te recommande, ça se voit.",
+		"talk": "Ruben : « Alors, c'est toi ? »",
+		"hit": "Ruben : « Calme-toi ! »",
+		"angry": "Ruben serre les poings et fonce sur toi !",
+		"knife": "",
+	},
 	"malo": {
 		"name": "Malo",
 		"place": "au parvis de la gare",
@@ -239,6 +291,7 @@ func _ready() -> void:
 	ui.notif_choice.connect(answer_choice)
 	ui.lot_selected.connect(select_lot)
 	ui.ingredient_bought.connect(buy_ingredient)
+	ui.map_requested.connect(func(z: String): open_map(z))
 	ui.dialog_choice.connect(choose_dialog)
 	ui.purchase_requested.connect(buy)
 	ui.card_choice.connect(_on_card)
@@ -282,6 +335,7 @@ func _ready() -> void:
 # ---------- état, sauvegarde ----------
 
 func _state() -> Dictionary:
+	camp.refresh_quotes()
 	return {
 		"money": camp.money, "stock": stock, "health": health, "day": day, "finished": finished, "act": camp.act,
 		"accepted": camp.accepted_key(), "demands": camp.demands, "notifs": camp.notifs, "unread": camp.unread(),
@@ -289,8 +343,8 @@ func _state() -> Dictionary:
 		"rent_status": camp.rent_status, "days_left": camp.days_left(day), "pot": camp.pot,
 		"yanis_debt": camp.yanis_debt, "can_call": camp.yanis_called_day != day,
 		"objective": _objective(), "goal_line": _goal_line(),
-		"lots": camp.lots, "ingredients": camp.ingredients, "selected_lot": camp.selected_lot,
-		"customers": camp.customers, "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
+		"lots": camp.lots, "ingredients": camp.ingredients, "classic_seeds": camp.classic_seeds, "seed_shop_zone": Balance.SEED_SHOP_ZONE, "selected_lot": camp.selected_lot,
+		"customers": camp.known_state(), "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
 		"pending": camp.pending_choices(),
 		"daily": _daily_view(), "daily_done": camp.daily_all_done(day),
 		"car": camp.owns_car, "crypto": camp.has_crypto, "police": int(camp.police["level"]),
@@ -398,6 +452,7 @@ func _apply_save(d: Dictionary) -> void:
 	camp = Campaign.new()
 	if typeof(d.get("camp")) == TYPE_DICTIONARY:
 		camp.from_dict(d["camp"])
+	_sync_referrals()
 	if d.has("inventory") and typeof(d["inventory"]) == TYPE_ARRAY:
 		inventory.from_array(d["inventory"], int(d.get("selected", 0)))
 	else:
@@ -881,11 +936,20 @@ func ride(opt: Dictionary) -> bool:
 	return true
 
 
+func _sync_referrals() -> void:
+	# les clients recommandés apparaissent dans leur quartier dès que leur contact est connu
+	if world == null:
+		return
+	for k in camp.contacts:
+		world.ensure_referral(str(k))
+
+
 func _advance_day() -> void:
 	# Nouveau jour : échéances (loyer), nouvelles demandes. Jamais appliqué deux fois pour un même jour.
 	day += 1
 	var before := camp.money
 	var ev := camp.new_day(day)
+	_sync_referrals()
 	if not ev.is_empty():
 		ui.toast(" ".join(ev), 7.0)
 		GameSettings.play_sfx("nope")
@@ -2213,6 +2277,10 @@ const IDLE_PROFILES := {
 	"ines": [["g_phone", "phone", 12.0, 26.0], ["g_shrug", "", 20.0, 36.0]],
 	"nino": [["g_shrug", "", 12.0, 24.0], ["g_cross_arms", "", 14.0, 28.0]],
 	"mtp_malo": [["g_notebook", "notebook", 12.0, 24.0]],
+	"lena": [["g_phone", "phone", 10.0, 24.0], ["g_shrug", "", 16.0, 30.0]],
+	"yoann": [["g_cross_arms", "", 10.0, 22.0], ["g_phone", "phone", 14.0, 28.0]],
+	"sam": [["g_phone", "phone", 12.0, 26.0], ["g_cross_arms", "", 16.0, 30.0]],
+	"ruben": [["g_cross_arms", "", 12.0, 24.0], ["g_shrug", "", 18.0, 32.0]],
 }
 const GREETERS := ["yanis", "ines", "nino", "nora", "theo", "laverie"]
 
@@ -2437,6 +2505,10 @@ func _do(action: String) -> void:
 		"malo_refund", "malo_meet", "malo_promise", "malo_ignore":
 			var r := camp.malo_choice(a, day)
 			ui.toast(str(r["text"]), 6.0)
+		"map":
+			call_deferred("open_map", arg)
+		"seed_buy":
+			_buy_seed(arg)
 		"buy_confirm":
 			var cb := _pending_purchase
 			_pending_purchase = Callable()
@@ -2592,15 +2664,69 @@ func _friend_help(who: String) -> void:
 	GameSettings.play_sfx("sale")
 
 
+func seed_shop_zone_name() -> String:
+	return Transit.station_name(Balance.SEED_SHOP_ZONE)
+
+
 func _plant_menu() -> void:
-	var now := Campaign.abs_time(day, minutes)
-	var ch: Array = [{"label": "Weed nature (−%s)" % Campaign.fmt(Balance.REPLANT_COST), "do": "plant_go:"}]
+	if not camp.has_any_seed():
+		open_dialog("Bac de culture", "Tu n'as plus de graines. Passe à la boutique de graines à %s pour en acheter." % seed_shop_zone_name(),
+			[{"label": "Voir sur la carte", "do": "map:" + str(Balance.SEED_SHOP_ZONE)}, {"label": "Fermer", "do": "close"}])
+		return
+	var ch: Array = []
+	if camp.classic_seeds > 0:
+		ch.append({"label": "Weed classique (×%d) · vente %s l'unité" % [camp.classic_seeds, Campaign.fmt(Variants.PRICE_CLASSIC)], "do": "plant_go:"})
 	for i in Variants.INGREDIENTS:
 		if int(camp.ingredients.get(i, 0)) > 0:
-			ch.append({"label": "Avec %s (×%d) : %s" % [Variants.INGREDIENTS[i]["name"], camp.ingredients[i], Variants.INGREDIENTS[i]["effect"]], "do": "plant_one:" + i})
+			ch.append({"label": "%s (×%d) · vente %s l'unité : %s" % [Variants.INGREDIENTS[i]["name"], camp.ingredients[i], Campaign.fmt(Variants.sale_price_of(i)), Variants.INGREDIENTS[i]["effect"]], "do": "plant_one:" + i})
 	ch.append({"label": "Pas maintenant.", "do": "close"})
-	open_dialog("Bac de culture", "Replanter coûte %s de terreau. Choisis une variété de graines pour changer le lot. Prête dans %d jours." % [Campaign.fmt(Balance.REPLANT_COST), int(Balance.GROW_MINUTES / 1440.0)], ch)
-	var _unused := now
+	open_dialog("Bac de culture", "Choisis la graine à planter (une seule graine est consommée). Prête dans %d jours." % int(Balance.GROW_MINUTES / 1440.0), ch)
+
+
+# ---------- boutique de graines ----------
+
+func _seed_shop() -> void:
+	var ch: Array = []
+	for id in [Variants.CLASSIC_ID] + Variants.INGREDIENTS.keys():
+		ch.append({"label": "%s : graine %s · récolte vendue %s l'unité (en poche : %d)" % [Variants.seed_name(id), Campaign.fmt(Variants.seed_price(id)), Campaign.fmt(Variants.sale_price_of(id)), camp.seed_count(id)],
+			"do": "seed_buy:" + id})
+	ch.append({"label": "Voir sur la carte", "do": "map:" + str(Balance.SEED_SHOP_ZONE)})
+	ch.append({"label": "Partir.", "do": "close"})
+	open_dialog("Graineterie des Quais", "Le vendeur : « Quelle variété ? Le prix de la graine n'est pas celui de la récolte. » Solde : %s." % Campaign.fmt_cents(camp.money_c), ch)
+
+
+func _buy_seed(id: String) -> void:
+	confirm_purchase("Graineterie des Quais", "Une graine : %s" % Variants.seed_name(id), Variants.seed_price(id), func(): _buy_seed_now(id))
+
+
+func _buy_seed_now(id: String) -> void:
+	var before := camp.money
+	if camp.buy_seed(id):
+		money_changed.emit(camp.money, camp.money - before)
+		ui.toast("Graine achetée : %s (−%s)." % [Variants.seed_name(id), Campaign.fmt(before - camp.money)], 3.0)
+		GameSettings.play_sfx("click")
+	else:
+		ui.toast("Achat impossible.", 2.5)
+		GameSettings.play_sfx("nope")
+	_refresh()
+	_seed_shop.call_deferred()
+
+
+# ---------- carte ----------
+
+func open_map(highlight := "") -> void:
+	if metro_open or busy:
+		return
+	if dialog_open:
+		_close_dialog()
+	if phone_open:
+		phone_open = false
+		ui.show_phone(false)
+	metro_open = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	var marks := {str(Balance.SEED_SHOP_ZONE): [{"text": "Graines", "color": Color(0.55, 0.85, 0.45)}]}
+	ui.show_map(zone, marks, highlight)
 
 
 func _plant_second(first: String) -> void:
@@ -2621,7 +2747,7 @@ func _plant_go(csv: String) -> void:
 			ings.append(x)
 	var now := Campaign.abs_time(day, minutes)
 	if camp.plant(now, ings):
-		ui.toast("Tu replantes %s (−%s). %s" % [Variants.name_of(ings), Campaign.fmt(Balance.REPLANT_COST), Variants.describe(ings)], 7.0)
+		ui.toast("Tu plantes %s. %s" % [Variants.name_of(ings), Variants.describe(ings)], 7.0)
 		GameSettings.play_sfx("click")
 		_sync_world()
 	else:
@@ -2791,6 +2917,9 @@ func _use_spot(id: String) -> String:
 		"laptop":
 			open_phone_tab("bank")
 			return "laptop"
+		"graineterie":
+			_seed_shop()
+			return "graineterie"
 		"pot":
 			var now := Campaign.abs_time(day, minutes)
 			if camp.pot_ready(now):
@@ -2992,12 +3121,14 @@ func _interaction_now() -> Array:
 					return ["interact", "Ouvrir les rideaux" if camp.curtains_closed else "Fermer les rideaux"]
 				"laptop":
 					return ["interact", "Consulter tes comptes"]
+				"graineterie":
+					return ["interact", "Boutique de graines"]
 				"pot":
 					var now := Campaign.abs_time(day, minutes)
 					if camp.pot_ready(now):
 						return ["interact", "Récolter (%d unités)" % int(camp.pot["yield"])]
 					if camp.pot["state"] == "empty":
-						return ["interact", "Replanter (−%s)" % Campaign.fmt(Balance.REPLANT_COST)]
+						return ["interact", "Planter une graine"]
 					var left := int(ceil((float(camp.pot["ready_at"]) - now) / 60.0))
 					if int(camp.pot["care_day"]) != day and int(camp.pot["care"]) < Variants.MAX_CARE:
 						return ["interact", "Arroser (encore %d h)" % left]

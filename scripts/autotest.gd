@@ -169,6 +169,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_shots(game)
 		"decouvert":
 			await _test_overdraft(game)
+		"graines":
+			await _test_seeds(game)
+		"economie":
+			await _test_economy(game)
 		"fenetre_bureau":
 			await _shots_desk_window(game)
 		"porte_verrou":
@@ -284,6 +288,188 @@ func _shots_desk_window(game: Node) -> void:
 	print("  vues enregistrées")
 
 
+func _sim_day(c, day: int) -> int:
+	# Joueur « appliqué » : récolte et replante le matin, puis livre tout ce que le stock permet. Retourne les unités vendues.
+	var now := Campaign.abs_time(day, 480.0)
+	var sold := 0
+	if c.pot_ready(now):
+		var h: Dictionary = c.harvest(now)
+		if not h.is_empty():
+			c.add_lot(h["ings"], int(h["quality"]), int(h["qty"]), day)
+		c.plant(now, [])
+	for k in c.demands.keys():
+		var dm: Dictionary = c.demands[k]
+		if dm["state"] != "new" or int(dm["unit"]) <= 0 or c.total_qty() < int(dm["qty"]):
+			continue
+		c.accept(k, now)
+		var r: Dictionary = c.complete(k, now + 60.0, day)
+		if not r.is_empty():
+			sold += int(dm["qty"])
+	return sold
+
+
+func _test_economy(game: Node) -> void:
+	# Clientèle de départ, recommandations, et atteignabilité du premier loyer (430 €) à 10 € l'unité.
+	await _frames(5)
+	var Bal := Campaign.B
+	var c = Campaign.new()
+	game.debt_end_enabled = false
+	var start: Array = c.known_customers()
+	start.sort()
+	_check(start == ["arret", "laverie", "malo", "nora", "theo"], "5 clients au départ : %s" % str(start))
+	for k in ["lena", "yoann", "sam", "ruben"]:
+		_check(not c.is_known(k) and not c.demands.has(k), "client recommandé « %s » inconnu au départ" % k)
+	_check(Bal.RENT == 430 and Bal.RENT_FIRST_DAY == 5 and c.money == -50, "loyer 430 € conservé, solde de départ −50 €")
+	# jours 1 à 5, puis l'échéance (début du jour 6)
+	var sold_total := 0
+	var per_day: Array = []
+	var contacts_by_day := {}
+	for day in range(1, 6):
+		var sd: int = _sim_day(c, day)
+		sold_total += sd
+		per_day.append("j%d:%du/%s" % [day, sd, Campaign.fmt(c.money)])
+		var evs: Array = c.new_day(day + 1) if day < 5 else []
+		contacts_by_day[day + 1] = c.contacts.size()
+	print("  simulation 5 jours : ", " ".join(per_day), " | vendu ", sold_total, " u")
+	var money_before: int = c.money
+	_check(money_before >= Bal.RENT, "le loyer est atteignable le jour 5 (solde %s, loyer %s)" % [Campaign.fmt(money_before), Campaign.fmt(Bal.RENT)])
+	c.new_day(6)
+	_check(c.rent_paid_count == 1 and c.rent_status == "pending", "loyer prélevé au jour 6, sans retard")
+	# recommandations : échelonnées (au plus 1 par jour), plusieurs chemins, contacts sauvegardés
+	var prev := 0
+	var stagger_ok := true
+	for d2 in contacts_by_day:
+		if int(contacts_by_day[d2]) - prev > Bal.REFERRAL_MAX_PER_DAY:
+			stagger_ok = false
+		prev = int(contacts_by_day[d2])
+	_check(stagger_ok, "arrivées échelonnées (≤ %d nouveau client recommandé par jour)" % Bal.REFERRAL_MAX_PER_DAY)
+	_check(c.contacts.size() >= 1, "au moins un client recommandé est arrivé en 5 jours (%s)" % str(c.contacts.keys()))
+	var has_sms := false
+	for n in c.notifs:
+		if str(n["id"]).begins_with("reco_"):
+			has_sms = true
+	_check(has_sms, "premier SMS du client recommandé reçu")
+	# plusieurs chemins : Léna peut venir de Nora ou de Loïc
+	var c2 = Campaign.new()
+	c2.customers["laverie"]["deliveries"] = 2
+	c2.new_day(3)
+	_check(c2.contacts.has("lena") and c2.contacts["lena"]["from"] == "laverie", "chemin n°2 : Loïc recommande Léna")
+	var c3 = Campaign.new()
+	c3.customers["nora"]["deliveries"] = 2
+	c3.new_day(3)
+	_check(c3.contacts.has("lena") and c3.contacts["lena"]["from"] == "nora", "chemin n°1 : Nora recommande Léna")
+	var c4 = Campaign.new()
+	c4.new_day(3)
+	_check(c4.contacts.is_empty(), "sans livraison, aucune recommandation")
+	# le client connu a une demande ; sauvegarde / rechargement / ancienne sauvegarde
+	c3.new_day(4)
+	_check(c3.demands.has("lena"), "Léna passe commande une fois connue")
+	var c5 = Campaign.new()
+	c5.from_dict(c3.to_dict())
+	_check(c5.contacts.has("lena") and c5.contacts["lena"]["from"] == "nora" and c5.is_known("lena"), "contacts et parrain sauvegardés")
+	var c6 = Campaign.new()
+	c6.from_dict({"money": 120})
+	_check(c6.contacts.is_empty() and c6.known_customers().size() == 5, "ancienne sauvegarde : 5 clients, aucun contact perdu ni inventé")
+	# monde : le client recommandé n'existe pas avant son contact, puis apparaît
+	_check(not game.world.npcs.has("lena") and not game.camp.is_known("lena"), "avant le contact : pas de silhouette de Léna dans la rue")
+	_check(not game._state()["customers"].has("lena"), "avant le contact : Léna absente de la liste des clients")
+	game.camp.contacts["lena"] = {"from": "nora", "day": 3}
+	game._sync_referrals()
+	_check(game.world.npcs.has("lena") and game.world.actor("lena") != null, "après le contact : Léna apparaît à Sainte-Anne")
+	_check(game._state()["customers"].has("lena"), "après le contact : Léna dans la liste des clients")
+
+
+func _test_seeds(game: Node) -> void:
+	# Prix centralisés, graines (classique + variétés), boutique de République, parcours graine → plant → lot → vente.
+	await _frames(5)
+	var c = game.camp
+	var V := Variants
+	game.debt_end_enabled = false
+	# 1. prix : 1 u = 10 €, 3 u = 30 € ; chaque variété a son tarif ; prix d'achat ≠ prix de vente
+	_check(V.unit_price([]) == 10 and V.unit_price([]) * 3 == 30, "Weed classique : 1 u = 10 €, 3 u = 30 €")
+	_check(V.unit_price(["mouette"]) == 13 and V.unit_price(["comete"]) == 15 and V.unit_price(["orage"]) == 17 and V.unit_price(["phare"]) == 14, "tarifs des variétés pures (13, 15, 17, 14 €)")
+	_check(V.unit_price(["comete", "mouette"]) == 15 and V.unit_price(["mouette", "phare"]) == 16, "croisements : Amnesia Haze 15 €, White Widow 16 €")
+	_check(V.seed_price("classic") == 6 and V.seed_price("mouette") != V.unit_price(["mouette"]), "prix d'achat de la graine distinct du prix de vente de la récolte")
+	# 2. ancien lot classique (sans variété, inventaire « brume ») : quantité conservée, bon prix
+	var old = c.get_script().new()
+	old.from_dict({"money": 50})
+	var inv_before: int = 5
+	old.reconcile(inv_before, 3)
+	_check(old.total_qty() == 5 and V.unit_price(old.lots[0]["ings"]) == 10 and old.quote_unit() == 10, "ancien stock « brume » ×5 : 5 unités classiques à 10 €")
+	# 3. pot libre sans graine : message exact + « Voir sur la carte »
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	c.classic_seeds = 0
+	c.ingredients = {}
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	game.interact()
+	_check(game.dialog_open and game.ui.dialog_text == "Tu n'as plus de graines. Passe à la boutique de graines à %s pour en acheter." % Transit.station_name(Balance.SEED_SHOP_ZONE), "sans graine : message demandé (quartier réel : %s)" % Transit.station_name(Balance.SEED_SHOP_ZONE))
+	_check(c.pot["state"] == "empty" and c.classic_seeds == 0, "rien n'est consommé sans graine")
+	var labels: Array = []
+	for b in game.ui.dialog_buttons:
+		labels.append(b.text)
+	_check(labels.has("Voir sur la carte"), "bouton « Voir sur la carte » proposé")
+	game.choose_dialog(labels.find("Voir sur la carte"))
+	await _frames(4)
+	_check(game.metro_open and game.ui.metro_panel.visible, "la carte s'ouvre")
+	game.close_metro()
+	await _frames(2)
+	# 4. boutique : point d'interaction, confirmation, annulation, double validation
+	var sp: Dictionary = game.world.spots["graineterie"]
+	game.player.global_position = Vector3(sp["point"].x + 400.0 * 0.0, 0.05, sp["point"].z - 1.0)
+	_check(game.world.spots.has("graineterie"), "la boutique de graines existe (spot « graineterie »)")
+	c.money = 100
+	game._seed_shop()
+	_check(game.dialog_open and "Graineterie" in game.ui.dialog_speaker, "boutique : menu des variétés")
+	game.choose_dialog(0)
+	_check(game.dialog_open and "Solde après achat" in game.ui.dialog_text and "Prix : 6 €" in game.ui.dialog_text, "confirmation : prix et solde après achat")
+	game.choose_dialog(1)
+	_check(c.classic_seeds == 0 and c.money == 100, "annuler : rien n'est acheté")
+	game._seed_shop()
+	game.choose_dialog(0)
+	game.choose_dialog(0)
+	await _frames(3)
+	_check(c.classic_seeds == 1 and c.money == 94, "acheter : une seule graine, −6 € (graines %d, solde %d)" % [c.classic_seeds, c.money])
+	game.choose_dialog(0) if game.dialog_open else null
+	game._close_dialog() if game.dialog_open else null
+	game._pending_purchase = Callable()
+	# une variété : graine achetée → plante → lot récolté → vente au tarif de la variété
+	game._buy_seed_now("mouette")
+	await _frames(3)
+	game._close_dialog() if game.dialog_open else null
+	_check(c.ingredients.get("mouette", 0) == 1 and c.money == 94 - V.seed_price("mouette"), "graine Blue Dream achetée (%d €)" % V.seed_price("mouette"))
+	_check(c.plant(0.0, ["mouette"]) and c.ingredients.get("mouette", 0) == 0 and c.classic_seeds == 1, "planter une variété consomme une graine de cette variété (pas la classique)")
+	_check(not c.plant(0.0, ["mouette"]), "planter deux fois : refusé, rien de plus consommé")
+	var h: Dictionary = c.harvest(Campaign.abs_time(10, 600.0))
+	_check(h["ings"] == ["mouette"] and int(h["qty"]) == Balance.HARVEST_YIELD, "récolte : le lot garde l'identité de la variété (%s)" % V.name_of(h["ings"]))
+	c.lots = []
+	c.add_lot(h["ings"], int(h["quality"]), 3, 10)
+	c.selected_lot = c.lots[0]["id"]
+	_check(c.quote_unit() == 13, "prix annoncé : 13 €/u (celui du lot qui part en premier)")
+	c.demands["laverie"] = {"qty": 3, "unit": 10, "state": "accepted", "accepted_at": 0.0, "special": "", "deadline": 0.0, "min_quality": 0}
+	c.refresh_quotes()
+	_check(int(c.demands["laverie"]["unit"]) == 13, "la commande annonce 13 € l'unité avant la vente")
+	var m0: int = c.money
+	var res: Dictionary = c.complete("laverie", 0.0, 10)
+	_check(int(res.get("gain", 0)) == 39 and c.money == m0 + 39, "vente de 3 × Blue Dream = 39 € (annoncé = crédité)")
+	# la Weed classique : exactement 30 € pour 3 unités
+	c.lots = []
+	c.add_lot([], 60, 3, 10)
+	c.selected_lot = c.lots[0]["id"]
+	c.demands["laverie"] = {"qty": 3, "unit": 10, "state": "accepted", "accepted_at": 0.0, "special": "", "deadline": 0.0, "min_quality": 0}
+	var m1: int = c.money
+	var res2: Dictionary = c.complete("laverie", 0.0, 11)
+	_check(int(res2.get("gain", 0)) == 30 and c.money == m1 + 30, "3 unités classiques rapportent exactement 30 €")
+	# sauvegarde : graines conservées
+	var d: Dictionary = c.to_dict()
+	var c2 = c.get_script().new()
+	c2.from_dict(d)
+	_check(c2.classic_seeds == c.classic_seeds, "les graines classiques sont sauvegardées")
+	var c3 = c.get_script().new()
+	c3.from_dict({"money": 10})
+	_check(c3.classic_seeds == Balance.START_CLASSIC_SEEDS, "ancienne sauvegarde : graines de départ accordées")
+
+
 func _test_overdraft(game: Node) -> void:
 	# Découvert maximal −200,00 € : la partie continue jusqu'à −200,00 € inclus, finit strictement en dessous.
 	await _frames(5)
@@ -304,7 +490,8 @@ func _test_overdraft(game: Node) -> void:
 	# les achats ne sont pas refusés à cause d'un solde négatif (replantage à −50 €)
 	c.set_cents(-5000)
 	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
-	_check(c.plant(0.0, []) and c.money_c == -7000, "replanter à −50 € est possible (−20 € → −70 €)")
+	var seeds0: int = c.classic_seeds
+	_check(c.plant(0.0, []) and c.money_c == -5000 and c.classic_seeds == seeds0 - 1, "planter à −50 € est possible (le solde négatif n'empêche rien), une graine consommée")
 	# juste sous −200 € (−200,01 €) : fin de partie
 	c.set_cents(-20001)
 	await _frames(4)
@@ -909,18 +1096,18 @@ func _test_intro(game: Node) -> void:
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(3)
 	_check(game.interaction_text.begins_with("Récolter"), "HUD : « %s »" % game.interaction_text)
-	_check(game.interact() == "harvest" and game.inventory.count("brume") == 10, "première récolte : 10 unités de Weed")
+	_check(game.interact() == "harvest" and game.inventory.count("brume") == Balance.FIRST_HARVEST, "première récolte : %d unités de Weed" % Balance.FIRST_HARVEST)
 	_check(game.camp.pot["state"] == "empty", "bac vide après récolte")
 	await _frames(2)
-	_check(game.interaction_text.begins_with("Replanter"), "HUD : « %s »" % game.interaction_text)
+	_check(game.interaction_text.begins_with("Planter"), "HUD : « %s »" % game.interaction_text)
 	_check(game.interact() == "plantmenu" and game.dialog_open, "replanter à −50 € : possible (le découvert le permet)")
 	game.choose_dialog(1) if game._dialog["choices"].size() > 1 else game._close_dialog()
 	c.money = 60
 	var m0: int = c.money
 	_check(game.interact() == "plantmenu" and game.dialog_open, "replanter : choix de l'ingrédient")
 	game.choose_dialog(0)
-	_check(not game.dialog_open and c.money == m0 - 20, "replanter coûte 20 € (le solde baisse)")
-	_check(c.goal_remaining() == 390, "objectif recalculé depuis le solde réel : 390 € (dépenses comprises)")
+	_check(not game.dialog_open and c.money == m0 and c.classic_seeds == Balance.START_CLASSIC_SEEDS - 1 and c.pot["state"] == "growing", "planter consomme une seule graine classique, sans autre frais")
+	_check(c.goal_remaining() == Balance.RENT - c.money, "objectif recalculé depuis le solde réel : %d €" % c.goal_remaining())
 	_check(c.pot_ready(Campaign.abs_time(1, 450.0)) == false and c.pot_ready(Campaign.abs_time(3, 460.0)), "croissance : prête après 2 jours")
 	game.minutes = 12.0 * 60.0
 	# appel à Yanis, une fois par jour
@@ -1066,7 +1253,7 @@ func _test_inventory(game: Node) -> void:
 	_check(not game.try_sell() and game.camp.demands["laverie"]["state"] == "accepted" and game.credits == m0, "sans Brume : vente refusée, aucun gain")
 	_check(game.interact() == "nosale" and "weed" in game.interaction_text, "HUD : « il te faut de la Brume »")
 	inv.add("brume", 2)
-	_check(game.try_sell() and game.credits == m0 + 60, "avec Brume : vente conclue")
+	_check(game.try_sell() and game.credits == m0 + 2 * Variants.PRICE_CLASSIC, "avec Brume : vente conclue (2 u × 10 € = 20 €)")
 	_check(inv.count("brume") == 0 and inv.is_empty(0), "la Brume est consommée de l'inventaire")
 	_check(inv.add("brume", 100) == 20 and inv.count("brume") == 80, "inventaire plein : 20 unités refusées sur 100")
 
@@ -1170,7 +1357,7 @@ func _test_survival(game: Node) -> void:
 	game.camp.read_notif("yanis_balcon")
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(3)
-	_check(game.interact() == "harvest" and inv.count("brume") == 10, "la Brume se récolte dans le bac du studio")
+	_check(game.interact() == "harvest" and inv.count("brume") == Balance.FIRST_HARVEST, "la Brume se récolte dans le bac du studio")
 	_check(game.player.held_id == "brume", "l'objet récolté est tenu en main")
 	var kp: Dictionary = game.world.pickups["cles_table"]
 	_look_at_point(game, kp["node"].global_position + kp["offset"], 1.0)
@@ -1590,7 +1777,7 @@ func _test_acte2_game(game: Node) -> void:
 	# récolte : lot avec identité, inventaire synchronisé
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(3)
-	_check(game.interact() == "harvest" and game.inventory.count("brume") == 10 and c.lots.size() == 1 and int(c.lots[0]["quality"]) == 60, "récolte : un lot de 10 (qualité 60) dans l'inventaire")
+	_check(game.interact() == "harvest" and game.inventory.count("brume") == Balance.FIRST_HARVEST and c.lots.size() == 1 and int(c.lots[0]["quality"]) == 60, "récolte : un lot de %d (qualité 60) dans l'inventaire" % Balance.FIRST_HARVEST)
 	# plantation avec deux ingrédients
 	c.money = 200
 	c.ingredients = {"comete": 1, "mouette": 1}
@@ -1599,7 +1786,7 @@ func _test_acte2_game(game: Node) -> void:
 	game.choose_dialog(1)
 	_check(game.dialog_open and "second" in game.ui.dialog_text.to_lower(), "second ingrédient proposé")
 	game.choose_dialog(1)
-	_check(not game.dialog_open and c.pot["ingredients"].size() == 2 and c.money == 180, "mélange planté : %s" % V.name_of(c.pot["ingredients"]))
+	_check(not game.dialog_open and c.pot["ingredients"].size() == 2 and c.money == 200 and c.ingredients.get("comete", 0) == 0 and c.ingredients.get("mouette", 0) == 0, "mélange planté (une graine de chaque, sans autre frais) : %s" % V.name_of(c.pot["ingredients"]))
 	await _frames(2)
 	_check(game.interaction_text.begins_with("Arroser") and game.interact() == "water" and int(c.pot["care"]) == 1, "arrosage")
 	# livraison d'un lot Comète + Mouette : effets
@@ -1615,7 +1802,7 @@ func _test_acte2_game(game: Node) -> void:
 	var m0: int = c.money
 	_check(game.try_sell(), "livraison avec le lot prioritaire")
 	var res_gain: int = c.money - m0
-	_check(res_gain > 60, "le lot « %s » rapporte plus que la nature (+%d €)" % [V.name_of(["comete", "mouette"]), res_gain])
+	_check(res_gain == 2 * Variants.unit_price(["comete", "mouette"]) and res_gain > 2 * Variants.PRICE_CLASSIC, "le lot « %s » rapporte plus que la nature (+%d €)" % [V.name_of(["comete", "mouette"]), res_gain])
 	var now: float = Campaign.abs_time(game.day, game.minutes)
 	_check(c.fx_active("comete", now) and c.fx_active("mouette", now), "effets audiovisuels activés (étoiles, mouette)")
 	game._update_fx()
@@ -1762,7 +1949,7 @@ func _test_acte3(game: Node) -> void:
 	_check(a.act == 2, "jour 19 : toujours l'acte 2")
 	a.new_day(20)
 	_check(a.act == 3 and a.notifs.any(func(n): return n["id"] == "acte3_loic"), "jour 20 : acte 3 « Ça commence à faire du bruit »")
-	_check(a.demands.has("nora") and a.demands.has("theo") and int(a.demands["nora"]["qty"]) > 3 and int(a.demands["theo"]["unit"]) > 50, "le réseau s'étend : Nora et Théo, quantités et prix en hausse")
+	_check(a.demands.has("nora") and a.demands.has("theo") and int(a.demands["nora"]["qty"]) > 3 and int(a.demands["theo"]["qty"]) > 3 and int(a.demands["nora"]["unit"]) == Variants.PRICE_CLASSIC, "le réseau s'étend : Nora et Théo, quantités en hausse (prix de liste inchangé)")
 	# ---- achats
 	_check(a.can_buy("car"), "voiture : achat possible même avec un petit solde (le découvert est la limite, pas le solde)")
 	a.money = 5000
@@ -1920,7 +2107,7 @@ func _test_acte3_game(game: Node) -> void:
 	game._update_zone()
 	await _frames(3)
 	var mm: int = c.money
-	_check(game.try_sell() and c.money - mm >= 3 * 68, "vente à Nora, quartier République (+%d €)" % (c.money - mm))
+	_check(game.try_sell() and c.money - mm >= 3 * Variants.PRICE_CLASSIC, "vente à Nora, quartier République (+%d €)" % (c.money - mm))
 	game.player.global_position = Vector3(0, 0.05, 3.0)
 	game._update_zone()
 	# palier 1 : incident public pendant une vente
@@ -2052,9 +2239,9 @@ func _test_weed(game: Node) -> void:
 	_collect_labels(game.ui.phone_body, titles)
 	for t in titles:
 		descs.append(t)
-	_check("Weed ×6" in titles, "Téléphone → Stock : carte « Weed ×6 »")
+	_check(titles.any(func(t): return str(t).begins_with("Weed ×6 · ")) and titles.any(func(t): return "10 € l'unité" in str(t)), "Téléphone → Stock : carte « Weed ×6 · 10 € l'unité »")
 	_check("Qualité 60/100 · récolté jour 1. Weed nature." in titles, "Téléphone → Stock : « Qualité 60/100 · récolté jour 1. Weed nature. »")
-	_check("Weed — Purple Haze ×2" in titles, "variété affichée : « Weed — Purple Haze ×2 »")
+	_check(titles.any(func(t): return str(t).begins_with("Weed — Purple Haze ×2 · ")), "variété affichée : « Weed — Purple Haze ×2 » avec son prix")
 	_check(not titles.any(func(t): return "Brume" in str(t)), "plus aucun « Brume » sur l'écran Stock")
 	game.toggle_phone()
 
@@ -2087,9 +2274,10 @@ func _test_journee(game: Node) -> void:
 	var h: Dictionary = a.harvest(0.0)
 	a.add_lot(h["ings"], int(h["quality"]), int(h["qty"]), 1)
 	_check(a.plant(C.abs_time(1, 600.0), []), "replantation")
-	for k in ["laverie", "arret"]:
-		a.accept(k, 600.0)
-		a.complete(k, 610.0, 1)
+	for k in a.demands.keys():
+		if a.demands[k]["state"] == "new" and int(a.demands[k]["unit"]) > 0:
+			a.accept(k, 600.0)
+			a.complete(k, 610.0, 1)
 	_check(not a.daily_all_done(1), "livraisons faites, il reste l'appel à Yanis")
 	a.yanis_called_day = 1
 	_check(a.daily_all_done(1) and a.daily_progress(1)[0] == a.daily_progress(1)[1], "tout est fait : plus rien à faire")
@@ -2482,7 +2670,7 @@ func _test_clicks(game: Node) -> void:
 	var r := b.get_global_rect()
 	print("bouton : ", b.text, " rect=", r, " visible=", b.is_visible_in_tree(), " fenêtre=", get_window().size)
 	await _real_click(r.get_center())
-	_check(not game.dialog_open and c.pot["state"] == "growing" and c.money == 60, "vrai clic sur « Weed nature » : plantation faite (état %s, argent %d)" % [c.pot["state"], c.money])
+	_check(not game.dialog_open and c.pot["state"] == "growing" and c.money == 80, "vrai clic sur « Weed nature » : plantation faite (état %s, argent %d)" % [c.pot["state"], c.money])
 	# Échap ferme un dialogue annulable
 	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
 	game.interact()
@@ -3007,7 +3195,7 @@ func _test_persist1(game: Node) -> void:
 	_check(game.credits == -50, "l'ancienne touche E ne fait plus rien")
 	await _tap(KEY_F)
 	await _wait_until(func(): return not game.sale_in_progress() and game.credits != -50, 300)
-	_check(game.credits == 10 and game.stock == 0, "la nouvelle touche F conclut la vente (−50 + 60 = 10 €)")
+	_check(game.credits == -30 and game.stock == 0, "la nouvelle touche F conclut la vente (−50 + 20 = −30 €)")
 	game.camp.money = 777
 	game.camp.rent_paid_count = 1
 	game.inventory.select(1)

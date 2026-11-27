@@ -18,7 +18,9 @@ signal metro_chosen(index: int)
 signal metro_closed
 signal notif_choice(nid: String, idx: int)
 signal lot_selected(id: int)
+const MapViewScript := preload("res://scripts/map_view.gd")
 signal ingredient_bought(id: String)
+signal map_requested(zone: String)
 signal dialog_choice(idx: int)
 signal purchase_requested(id: String)
 signal card_choice(idx: int)
@@ -780,6 +782,29 @@ func show_metro(station: String, options: Array, title := "") -> void:
 	_apply_visibility()
 
 
+func show_map(here: String, marks: Dictionary, highlight: String) -> void:
+	# Écran « Carte » : quartiers, lignes de métro, boutiques et position du joueur (réutilise le panneau du métro).
+	for c in metro_box.get_children():
+		metro_box.remove_child(c)
+		c.queue_free()
+	metro_buttons.clear()
+	metro_box.add_child(Style.title("Carte", Style.FS_TITLE, Style.TEXT))
+	var mv := MapViewScript.new()
+	mv.here = here
+	mv.marks = marks
+	mv.highlight = highlight
+	metro_box.add_child(mv)
+	var close := Button.new()
+	close.text = "Fermer la carte"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): metro_closed.emit())
+	metro_box.add_child(close)
+	metro_buttons.append(close)
+	metro_panel.visible = true
+	_phone_open = true
+	_apply_visibility()
+
+
 func hide_metro() -> void:
 	metro_panel.visible = false
 	_phone_open = false
@@ -1006,7 +1031,7 @@ func _stock_view(st: Dictionary) -> void:
 		var card := Style.panel(Style.BG_RAISED, Style.ACCENT if int(st["selected_lot"]) == int(l["id"]) else Style.BORDER, 12, Vector2(10, 8))
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 3)
-		v.add_child(Style.label("%s ×%d" % [Variants.name_of(l["ings"]), int(l["qty"])], Style.FS_SMALL, Style.TEXT))
+		v.add_child(Style.label("%s ×%d · %s l'unité" % [Variants.name_of(l["ings"]), int(l["qty"]), Campaign.fmt(Variants.unit_price(l["ings"]))], Style.FS_SMALL, Style.TEXT))
 		v.add_child(Style.wrap_label("Qualité %d/100 · récolté jour %d. %s" % [int(l["quality"]), int(l["day"]), Variants.describe(l["ings"])], Style.FS_CAPTION, Style.TEXT_2, 290))
 		var b := Button.new()
 		b.text = "Livrer en priorité" if int(st["selected_lot"]) != int(l["id"]) else "Lot prioritaire ✓"
@@ -1016,20 +1041,26 @@ func _stock_view(st: Dictionary) -> void:
 		v.add_child(b)
 		card.add_child(v)
 		phone_body.add_child(card)
-	phone_body.add_child(Style.label("Graines (variétés)", Style.FS_SMALL, Style.TEXT))
+	phone_body.add_child(Style.label("Graines", Style.FS_SMALL, Style.TEXT))
+	var crow := VBoxContainer.new()
+	crow.add_theme_constant_override("separation", 2)
+	crow.add_child(Style.label("Weed classique (×%d)" % int(st.get("classic_seeds", 0)), Style.FS_CAPTION, Style.TEXT))
+	crow.add_child(Style.wrap_label("Graine %s · la récolte se vend %s l'unité." % [Campaign.fmt(Variants.SEED_CLASSIC), Campaign.fmt(Variants.PRICE_CLASSIC)], Style.FS_CAPTION, Style.TEXT_2, 290))
+	phone_body.add_child(crow)
 	for i in Variants.INGREDIENTS:
 		var ing: Dictionary = Variants.INGREDIENTS[i]
 		var row := VBoxContainer.new()
 		row.add_theme_constant_override("separation", 2)
 		row.add_child(Style.label("%s (×%d)" % [ing["name"], int(st["ingredients"].get(i, 0))], Style.FS_CAPTION, Style.TEXT))
-		row.add_child(Style.wrap_label(ing["effect"], Style.FS_CAPTION, Style.TEXT_2, 290))
-		var bb := Button.new()
-		bb.text = "Commander (−%s)" % Campaign.fmt(int(ing["cost"]))
-		bb.focus_mode = Control.FOCUS_NONE
-		var iid: String = i
-		bb.pressed.connect(func(): ingredient_bought.emit(iid))
-		row.add_child(bb)
+		row.add_child(Style.wrap_label("Graine %s · vente %s l'unité. %s" % [Campaign.fmt(int(ing["cost"])), Campaign.fmt(Variants.sale_price_of(i)), ing["effect"]], Style.FS_CAPTION, Style.TEXT_2, 290))
 		phone_body.add_child(row)
+	var shop_zone: String = st.get("seed_shop_zone", "republique")
+	phone_body.add_child(Style.wrap_label("Les graines s'achètent à la boutique de %s." % Transit.station_name(shop_zone), Style.FS_CAPTION, Style.ACCENT, 300))
+	var mb := Button.new()
+	mb.text = "Voir sur la carte"
+	mb.focus_mode = Control.FOCUS_NONE
+	mb.pressed.connect(func(): map_requested.emit(shop_zone))
+	phone_body.add_child(mb)
 	var any := false
 	for site in st["nourrices"]:
 		var n: Dictionary = st["nourrices"][site]

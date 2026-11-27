@@ -693,7 +693,8 @@ func _republique() -> void:
 		rail.add_child(rcs)
 		w.add_child(rail)
 	w.facade_style = "republique"
-	w.shops_plan = [{"x": ox - 14.0, "type": "cafe", "name": "Café des Quais"}]
+	w.shops_plan = [{"x": ox - 14.0, "type": "cafe", "name": "Café des Quais"},
+		{"x": ox - 6.4, "type": "graines", "name": "Graineterie des Quais"}]
 	_facade(ox, -12.0, 26.0, -16.0, 1.0, 0, Color(0.55, 0.52, 0.5), 11.0, 3)
 	_facade(ox, 12.0, 22.0, -16.0, 1.0, 1, Color(0.72, 0.64, 0.5), 10.0, 4)
 	_facade(ox, -8.0, 30.0, 16.0, -1.0, 1, Color(0.62, 0.7, 0.66), 9.0, 7)
