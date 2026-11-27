@@ -1,22 +1,131 @@
 extends RefCounted
-# Identité visuelle commune (HUD, téléphone, menus) :
-# fond anthracite légèrement translucide, texte clair, une seule couleur d'accent (jaune sodium).
+# Système d'interface « Sodium » (Plein Sud v0.2) : seule porte d'entrée pour les couleurs, polices,
+# espacements et états de l'interface. Valeurs reprises de plein_sud_tokens.gd (base 1280×720).
+# Anthracite translucide, une seule lumière jaune, signalétique de quai.
 
-const BG := Color(0.105, 0.11, 0.125, 0.84)
-const BG_SOLID := Color(0.09, 0.095, 0.11, 1.0)
-const BG_RAISED := Color(0.16, 0.165, 0.185, 1.0)
-const BORDER := Color(0.30, 0.31, 0.34, 1.0)
-const TEXT := Color(0.93, 0.94, 0.96)
-const DIM := Color(0.66, 0.68, 0.73)
-const FAINT := Color(0.45, 0.46, 0.50)
-const ACCENT := Color(0.96, 0.72, 0.25)
-const ON_ACCENT := Color(0.10, 0.08, 0.03)
+# ---------- fonds ----------
+const BG_SOLID := Color("#17181C")          # menus, chargement, écrans plein cadre
+const BG_PANEL := Color("#1B1C20EB")        # panneau HUD à 92 %
+const BG_RAISED := Color("#292A2F")         # survol, cartes, champs
+const BG_SUNKEN := Color("#111215")         # piste de curseur, champ de saisie
+const SCRIM := Color("#0B0C0EA3")           # voile derrière une modale
+const BORDER := Color("#4D4F57")
+const BORDER_STRONG := Color("#6E717B")
+
+# ---------- texte ----------
+const TEXT := Color("#EDEFF5")
+const TEXT_2 := Color("#B4B8C4")            # secondaire
+const TEXT_3 := Color("#9398A4")            # discret, métadonnées (4,7:1 sur panneau)
+const TEXT_DISABLED := Color("#5E616B")
+const TEXT_OUTLINE := Color("#000000B8")    # contour du texte posé sur la 3D
+
+# ---------- accent sodium ----------
+const ACCENT := Color("#F5B840")            # action principale, focus, argent
+const ACCENT_HOVER := Color("#FFC85C")
+const ACCENT_PRESSED := Color("#D99A22")
+const ACCENT_TINT := Color("#F5B84024")     # survol des éléments secondaires
+const ON_ACCENT := Color("#1A1408")
+const FOCUS_GAP := Color("#0B0C0E")
+
+# ---------- signal ----------
+const ALERT := Color("#F47A6E")             # risque réel : police, dette, batterie. Jamais décoratif.
+const STAMINA := Color("#5FA8E8")
+const STAMINA_OUT := Color("#F0802F")
+
+# ---------- papier (documents dans le jeu) ----------
+const PAPER := Color("#EAE5D9")
+const PAPER_INK := Color("#23211D")
+const PAPER_INK_2 := Color("#5A554B")
+const PAPER_STAMP := Color("#A8352A")
+
+# ---------- ligne de métro (pastilles) ----------
+const LINE_A := Color(0.86, 0.16, 0.2)
+const LINE_B := Color(0.16, 0.66, 0.32)
+
+# ---------- anciens noms (gardés pour le code existant) ----------
+const BG := BG_PANEL
+const DIM := TEXT_2
+const FAINT := TEXT_3
+
+# ---------- typographie (px à 1280×720) ----------
+const FONT_SIGNAGE := "res://assets/fonts/BarlowCondensed-SemiBold.ttf"
+const FONT_SIGNAGE_BOLD := "res://assets/fonts/BarlowCondensed-Bold.ttf"
+const FONT_BODY := "res://assets/fonts/AtkinsonHyperlegible-Regular.ttf"
+const FONT_BODY_BOLD := "res://assets/fonts/AtkinsonHyperlegible-Bold.ttf"
+const FONT_MONO := "res://assets/fonts/IBMPlexMono-Medium.ttf"
+const FS_CAPTION := 15      # minimum absolu
+const FS_SMALL := 17
+const FS_BODY := 20
+const FS_LEAD := 24
+const FS_TITLE := 32
+const FS_DISPLAY := 44
+const FS_HERO := 64
+
+# ---------- espacements, rayons, bordures ----------
+const SP_4 := 4
+const SP_8 := 8
+const SP_12 := 12
+const SP_16 := 16
+const SP_24 := 24
+const SP_32 := 32
+const SP_48 := 48
+const SP_64 := 64
 const MARGIN := 24
+const R_NONE := 0
+const R_SM := 4
+const R_MD := 8
+const R_PILL := 999
+const BORDER_W := 1
+const FOCUS_GAP_W := 2
+const FOCUS_RING_W := 3
+const TARGET_H := 48        # hauteur minimale d'une cible
+const SHADOW_PANEL := Color(0, 0, 0, 0.45)
+const SHADOW_PANEL_SIZE := 16
+const SHADOW_PANEL_OFFSET := Vector2(0, 6)
+const TEXT_OUTLINE_SIZE := 4
+
+# ---------- mouvement (secondes) : TRANS_CUBIC + EASE_OUT, pas de rebond ----------
+const T_FAST := 0.12
+const T_BASE := 0.20
+const T_SLOW := 0.32
 
 static var _theme: Theme
+static var _fonts := {}
 
 
-static func box(bg: Color, border := Color(0, 0, 0, 0), radius := 8, bw := 1, pad := Vector2(14, 8)) -> StyleBoxFlat:
+# ---------- polices ----------
+
+static func font(path: String, spacing := 0) -> Font:
+	var key := "%s|%d" % [path, spacing]
+	if _fonts.has(key):
+		return _fonts[key]
+	var f: Font = load(path) as Font
+	if f == null:
+		f = ThemeDB.fallback_font
+	if spacing != 0:
+		var v := FontVariation.new()
+		v.base_font = f
+		v.spacing_glyph = spacing
+		f = v
+	_fonts[key] = f
+	return f
+
+
+static func signage_font() -> Font:
+	return font(FONT_SIGNAGE, 1)
+
+
+static func body_font(bold := false) -> Font:
+	return font(FONT_BODY_BOLD if bold else FONT_BODY)
+
+
+static func mono_font() -> Font:
+	return font(FONT_MONO)
+
+
+# ---------- boîtes ----------
+
+static func box(bg: Color, border := Color(0, 0, 0, 0), radius := R_MD, bw := BORDER_W, pad := Vector2(14, 8)) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.set_corner_radius_all(radius)
@@ -27,105 +136,226 @@ static func box(bg: Color, border := Color(0, 0, 0, 0), radius := 8, bw := 1, pa
 	s.content_margin_right = pad.x
 	s.content_margin_top = pad.y
 	s.content_margin_bottom = pad.y
+	s.anti_aliasing = true
 	return s
 
 
-static func focus_box(color := ACCENT) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.draw_center = false
-	s.set_corner_radius_all(9)
-	s.set_border_width_all(3)
-	s.border_color = color
-	s.set_expand_margin_all(2)
+static func panel_box(bg := BG_PANEL, border := BORDER, radius := R_MD, pad := Vector2(SP_24, SP_16)) -> StyleBoxFlat:
+	# panneau standard : 92 %, bordure 1 px, ombre portée
+	var s := box(bg, border, radius, BORDER_W, pad)
+	s.shadow_color = SHADOW_PANEL
+	s.shadow_size = SHADOW_PANEL_SIZE
+	s.shadow_offset = SHADOW_PANEL_OFFSET
 	return s
 
+
+static func focus_box(radius := R_MD) -> StyleBox:
+	# focus = double anneau : 2 px noir collé à l'élément, puis 3 px sodium
+	return RingBox.new(radius)
+
+
+class RingBox extends StyleBox:
+	var gap: StyleBoxFlat
+	var ring: StyleBoxFlat
+
+	func _init(radius := R_MD) -> void:
+		gap = StyleBoxFlat.new()
+		gap.draw_center = false
+		gap.set_border_width_all(FOCUS_GAP_W)
+		gap.border_color = FOCUS_GAP
+		gap.set_corner_radius_all(radius + FOCUS_GAP_W)
+		gap.set_expand_margin_all(FOCUS_GAP_W)
+		gap.anti_aliasing = true
+		ring = StyleBoxFlat.new()
+		ring.draw_center = false
+		ring.set_border_width_all(FOCUS_RING_W)
+		ring.border_color = ACCENT
+		ring.set_corner_radius_all(radius + FOCUS_GAP_W + FOCUS_RING_W)
+		ring.set_expand_margin_all(FOCUS_GAP_W + FOCUS_RING_W)
+		ring.anti_aliasing = true
+
+	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
+		ring.draw(to_canvas_item, rect)
+		gap.draw(to_canvas_item, rect)
+
+
+# ---------- thème ----------
 
 static func theme() -> Theme:
 	if _theme != null:
 		return _theme
 	var t := Theme.new()
-	t.default_font_size = 20
+	t.default_font = body_font()
+	t.default_font_size = FS_BODY
 
+	# bouton secondaire (défaut)
 	for type in ["Button", "OptionButton"]:
-		t.set_stylebox("normal", type, box(BG_RAISED, BORDER))
-		t.set_stylebox("hover", type, box(Color(0.22, 0.225, 0.25), ACCENT.darkened(0.3)))
-		t.set_stylebox("pressed", type, box(Color(0.27, 0.23, 0.13), ACCENT))
-		t.set_stylebox("disabled", type, box(Color(0.12, 0.125, 0.14, 0.85), Color(0.2, 0.21, 0.23)))
+		t.set_stylebox("normal", type, box(BG_RAISED, BORDER, R_MD, 1, Vector2(SP_16, SP_12)))
+		t.set_stylebox("hover", type, box(Color(0.2, 0.205, 0.225), BORDER_STRONG, R_MD, 1, Vector2(SP_16, SP_12)))
+		t.set_stylebox("pressed", type, box(BG_SUNKEN, BORDER_STRONG, R_MD, 1, Vector2(SP_16, SP_12)))
+		t.set_stylebox("disabled", type, box(Color(BG_RAISED, 0.5), Color(BORDER, 0.5), R_MD, 1, Vector2(SP_16, SP_12)))
 		t.set_stylebox("focus", type, focus_box())
 		t.set_color("font_color", type, TEXT)
-		t.set_color("font_hover_color", type, Color(1, 1, 1))
-		t.set_color("font_pressed_color", type, ACCENT)
-		t.set_color("font_hover_pressed_color", type, ACCENT)
+		t.set_color("font_hover_color", type, TEXT)
+		t.set_color("font_pressed_color", type, TEXT)
+		t.set_color("font_hover_pressed_color", type, TEXT)
 		t.set_color("font_focus_color", type, TEXT)
-		t.set_color("font_disabled_color", type, FAINT)
+		t.set_color("font_disabled_color", type, TEXT_DISABLED)
 
+	# bouton principal : un seul par écran
 	t.set_type_variation("AccentButton", "Button")
-	t.set_stylebox("normal", "AccentButton", box(ACCENT, ACCENT.lightened(0.2)))
-	t.set_stylebox("hover", "AccentButton", box(ACCENT.lightened(0.15), Color(1, 1, 1, 0.6)))
-	t.set_stylebox("pressed", "AccentButton", box(ACCENT.darkened(0.2), ACCENT))
-	t.set_stylebox("disabled", "AccentButton", box(Color(0.22, 0.2, 0.14), Color(0.3, 0.27, 0.17)))
-	t.set_stylebox("focus", "AccentButton", focus_box(TEXT))
+	t.set_stylebox("normal", "AccentButton", box(ACCENT, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
+	t.set_stylebox("hover", "AccentButton", box(ACCENT_HOVER, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
+	t.set_stylebox("pressed", "AccentButton", box(ACCENT_PRESSED, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
+	t.set_stylebox("disabled", "AccentButton", box(Color(ACCENT, 0.25), Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_16, SP_12)))
+	t.set_stylebox("focus", "AccentButton", focus_box())
+	t.set_font("font", "AccentButton", body_font(true))
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, "AccentButton", ON_ACCENT)
-	t.set_color("font_disabled_color", "AccentButton", FAINT)
+	t.set_color("font_disabled_color", "AccentButton", TEXT_DISABLED)
+
+	# ligne de menu : texte seul, survol teinté, focus = ligne pleine sodium + anneau
+	t.set_type_variation("MenuRow", "Button")
+	var row_pad := Vector2(SP_24, SP_12)
+	var row_empty := StyleBoxEmpty.new()
+	row_empty.content_margin_left = row_pad.x
+	row_empty.content_margin_right = row_pad.x
+	row_empty.content_margin_top = row_pad.y
+	row_empty.content_margin_bottom = row_pad.y
+	t.set_stylebox("normal", "MenuRow", row_empty)
+	t.set_stylebox("disabled", "MenuRow", row_empty)
+	t.set_stylebox("hover", "MenuRow", box(ACCENT_TINT, Color(0, 0, 0, 0), R_MD, 0, row_pad))
+	t.set_stylebox("pressed", "MenuRow", box(ACCENT_PRESSED, Color(0, 0, 0, 0), R_MD, 0, row_pad))
+	t.set_stylebox("hover_pressed", "MenuRow", box(ACCENT_PRESSED, Color(0, 0, 0, 0), R_MD, 0, row_pad))
+	t.set_stylebox("focus", "MenuRow", MenuRowFocus.new())
+	t.set_color("font_color", "MenuRow", TEXT)
+	t.set_color("font_hover_color", "MenuRow", TEXT)
+	t.set_color("font_pressed_color", "MenuRow", ON_ACCENT)
+	t.set_color("font_hover_pressed_color", "MenuRow", ON_ACCENT)
+	t.set_color("font_focus_color", "MenuRow", ON_ACCENT)
+	t.set_color("font_disabled_color", "MenuRow", TEXT_DISABLED)
+	t.set_font_size("font_size", "MenuRow", FS_LEAD)
 
 	for type in ["CheckBox", "CheckButton"]:
 		t.set_color("font_color", type, TEXT)
-		t.set_color("font_hover_color", type, Color(1, 1, 1))
+		t.set_color("font_hover_color", type, TEXT)
 		t.set_color("font_pressed_color", type, TEXT)
+		t.set_color("font_hover_pressed_color", type, TEXT)
 		t.set_color("font_focus_color", type, TEXT)
-		t.set_color("font_disabled_color", type, FAINT)
+		t.set_color("font_disabled_color", type, TEXT_DISABLED)
 		t.set_stylebox("focus", type, focus_box())
+		t.set_stylebox("hover", type, box(ACCENT_TINT, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_8, SP_4)))
+		t.set_stylebox("normal", type, box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_8, SP_4)))
+		t.set_stylebox("pressed", type, box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_8, SP_4)))
+		t.set_stylebox("hover_pressed", type, box(ACCENT_TINT, Color(0, 0, 0, 0), R_MD, 0, Vector2(SP_8, SP_4)))
 
 	t.set_color("font_color", "Label", TEXT)
 
-	t.set_stylebox("slider", "HSlider", box(BG_RAISED, BORDER, 3, 1, Vector2(0, 3)))
-	t.set_stylebox("grabber_area", "HSlider", box(ACCENT, Color(0, 0, 0, 0), 3, 0, Vector2(0, 3)))
-	t.set_stylebox("grabber_area_highlight", "HSlider", box(ACCENT.lightened(0.2), Color(0, 0, 0, 0), 3, 0, Vector2(0, 3)))
+	var track := box(BG_SUNKEN, BORDER, R_PILL, 1, Vector2(0, 3))
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", box(ACCENT, Color(0, 0, 0, 0), R_PILL, 0, Vector2(0, 3)))
+	t.set_stylebox("grabber_area_highlight", "HSlider", box(ACCENT_HOVER, Color(0, 0, 0, 0), R_PILL, 0, Vector2(0, 3)))
 	t.set_stylebox("focus", "HSlider", focus_box())
 
-	var sel := box(BG_RAISED, Color(0, 0, 0, 0), 6, 0, Vector2(18, 10))
+	# onglets : texte, l'onglet actif est souligné de sodium (comme une ligne de quai)
+	var tab_pad := Vector2(SP_16, SP_8)
+	var sel := box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), R_NONE, 0, tab_pad)
 	sel.border_width_bottom = 3
 	sel.border_color = ACCENT
 	t.set_stylebox("tab_selected", "TabContainer", sel)
-	t.set_stylebox("tab_unselected", "TabContainer", box(Color(0.12, 0.125, 0.14), Color(0, 0, 0, 0), 6, 0, Vector2(18, 10)))
-	t.set_stylebox("tab_hovered", "TabContainer", box(Color(0.19, 0.195, 0.22), Color(0, 0, 0, 0), 6, 0, Vector2(18, 10)))
-	t.set_stylebox("tab_focus", "TabContainer", focus_box())
-	t.set_stylebox("panel", "TabContainer", box(BG_SOLID, BORDER, 8, 1, Vector2(18, 16)))
+	t.set_stylebox("tab_unselected", "TabContainer", box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), R_NONE, 0, tab_pad))
+	t.set_stylebox("tab_hovered", "TabContainer", box(ACCENT_TINT, Color(0, 0, 0, 0), R_SM, 0, tab_pad))
+	t.set_stylebox("tab_focus", "TabContainer", focus_box(R_SM))
+	var tab_panel := box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), R_NONE, 0, Vector2(SP_8, SP_16))
+	tab_panel.border_width_top = 1
+	tab_panel.border_color = BORDER
+	t.set_stylebox("panel", "TabContainer", tab_panel)
+	t.set_font("font", "TabContainer", body_font(true))
+	t.set_font_size("font_size", "TabContainer", FS_LEAD)
 	t.set_color("font_selected_color", "TabContainer", TEXT)
-	t.set_color("font_unselected_color", "TabContainer", DIM)
-	t.set_color("font_hovered_color", "TabContainer", Color(1, 1, 1))
+	t.set_color("font_unselected_color", "TabContainer", TEXT_3)
+	t.set_color("font_hovered_color", "TabContainer", TEXT)
 
-	t.set_stylebox("normal", "LineEdit", box(Color(0.07, 0.075, 0.09), BORDER, 6, 1, Vector2(10, 8)))
-	t.set_stylebox("focus", "LineEdit", box(Color(0.07, 0.075, 0.09), ACCENT, 6, 2, Vector2(10, 8)))
-	t.set_stylebox("read_only", "LineEdit", box(Color(0.1, 0.1, 0.12), BORDER, 6, 1, Vector2(10, 8)))
+	t.set_stylebox("normal", "LineEdit", box(BG_SUNKEN, BORDER_STRONG, R_MD, 1, Vector2(SP_12, SP_8)))
+	t.set_stylebox("focus", "LineEdit", focus_box())
+	t.set_stylebox("read_only", "LineEdit", box(BG_SUNKEN, BORDER, R_MD, 1, Vector2(SP_12, SP_8)))
 	t.set_color("font_color", "LineEdit", TEXT)
 	t.set_color("caret_color", "LineEdit", ACCENT)
 	t.set_color("selection_color", "LineEdit", Color(ACCENT, 0.4))
-	t.set_color("font_placeholder_color", "LineEdit", FAINT)
+	t.set_color("font_placeholder_color", "LineEdit", TEXT_3)
 
-	t.set_stylebox("panel", "PopupMenu", box(BG_SOLID, BORDER, 6, 1, Vector2(6, 6)))
-	t.set_stylebox("hover", "PopupMenu", box(Color(ACCENT, 0.25), Color(0, 0, 0, 0), 4, 0, Vector2(6, 4)))
+	t.set_stylebox("panel", "PopupMenu", box(BG_SOLID, BORDER, R_MD, 1, Vector2(6, 6)))
+	t.set_stylebox("hover", "PopupMenu", box(ACCENT_TINT, Color(0, 0, 0, 0), R_SM, 0, Vector2(6, 4)))
 	t.set_color("font_color", "PopupMenu", TEXT)
-	t.set_color("font_hover_color", "PopupMenu", Color(1, 1, 1))
-	t.set_color("font_disabled_color", "PopupMenu", FAINT)
+	t.set_color("font_hover_color", "PopupMenu", TEXT)
+	t.set_color("font_disabled_color", "PopupMenu", TEXT_DISABLED)
 
-	t.set_stylebox("panel", "PanelContainer", box(BG_SOLID, BORDER, 10, 1, Vector2(16, 12)))
+	t.set_stylebox("panel", "PanelContainer", panel_box(BG_SOLID))
+	t.set_stylebox("panel", "TooltipPanel", box(BG_SOLID, BORDER, R_SM, 1, Vector2(SP_8, SP_4)))
+	t.set_stylebox("scroll", "VScrollBar", box(BG_SUNKEN, Color(0, 0, 0, 0), R_PILL, 0, Vector2(4, 0)))
+	t.set_stylebox("grabber", "VScrollBar", box(BORDER, Color(0, 0, 0, 0), R_PILL, 0, Vector2(4, 0)))
+	t.set_stylebox("grabber_highlight", "VScrollBar", box(BORDER_STRONG, Color(0, 0, 0, 0), R_PILL, 0, Vector2(4, 0)))
 	_theme = t
 	return t
 
 
-static func panel(bg := BG, border := Color(0.3, 0.31, 0.34, 0.6), radius := 10, pad := Vector2(16, 10)) -> PanelContainer:
+class MenuRowFocus extends StyleBox:
+	# ligne de menu focalisée : remplie de sodium, entourée du double anneau
+	var fill: StyleBoxFlat
+	var ring: StyleBox
+
+	func _init() -> void:
+		fill = StyleBoxFlat.new()
+		fill.bg_color = ACCENT
+		fill.set_corner_radius_all(R_MD)
+		fill.anti_aliasing = true
+		ring = RingBox.new(R_MD)
+
+	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
+		ring.draw(to_canvas_item, rect)
+		fill.draw(to_canvas_item, rect)
+
+
+# ---------- composants ----------
+
+static func panel(bg := BG_PANEL, border := BORDER, radius := R_MD, pad := Vector2(SP_16, SP_12)) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", box(bg, border, radius, 1, pad))
+	p.add_theme_stylebox_override("panel", panel_box(bg, border, radius, pad))
 	return p
 
 
 static func label(text: String, size: int, color := TEXT) -> Label:
+	# texte courant (Atkinson Hyperlegible), jamais sous 15 px
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", maxi(size, FS_CAPTION))
 	l.add_theme_color_override("font_color", color)
+	return l
+
+
+static func bold(text: String, size: int, color := TEXT) -> Label:
+	var l := label(text, size, color)
+	l.add_theme_font_override("font", body_font(true))
+	return l
+
+
+static func title(text: String, size := FS_TITLE, color := TEXT) -> Label:
+	# signalétique : Barlow Condensed en capitales, +1 px d'interlettre (24 px et plus)
+	var l := label(text.to_upper(), size, color)
+	l.add_theme_font_override("font", signage_font())
+	return l
+
+
+static func mono(text: String, size := FS_BODY, color := TEXT) -> Label:
+	# données : heures, montants, touches, références
+	var l := label(text, size, color)
+	l.add_theme_font_override("font", mono_font())
+	return l
+
+
+static func caption(text: String, color := TEXT_3) -> Label:
+	# légende en capitales mono (OBJECTIF, SOLDE…)
+	var l := mono(text.to_upper(), FS_CAPTION, color)
 	return l
 
 
@@ -134,3 +364,44 @@ static func wrap_label(text: String, size: int, color: Color, width: float) -> L
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(width, 0)
 	return l
+
+
+static func outline(l: Label, size := TEXT_OUTLINE_SIZE) -> Label:
+	# obligatoire pour tout texte posé directement sur la 3D
+	l.add_theme_color_override("font_outline_color", TEXT_OUTLINE)
+	l.add_theme_constant_override("outline_size", size)
+	return l
+
+
+static func keycap(text: String, size := FS_CAPTION) -> PanelContainer:
+	# invite de touche : capuchon clair, texte mono sombre
+	var p := PanelContainer.new()
+	var s := box(TEXT, Color(0, 0, 0, 0), R_SM, 0, Vector2(SP_8, 2))
+	s.border_width_bottom = 3
+	s.border_color = TEXT_3
+	p.add_theme_stylebox_override("panel", s)
+	var l := mono(text, size, ON_ACCENT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+
+static func hint(key: String, text: String, color := TEXT_2) -> HBoxContainer:
+	# invite « [touche] action »
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", SP_8)
+	h.add_child(keycap(key))
+	h.add_child(label(text, FS_SMALL, color))
+	return h
+
+
+static func tween_in(c: Control, slide := 8.0) -> void:
+	# apparition d'un panneau : glisse de 8 px et fondu, comme une enseigne qui s'allume
+	var to := c.position
+	c.position = to + Vector2(0, slide)
+	c.modulate.a = 0.0
+	var tw := c.create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "position", to, T_BASE)
+	tw.tween_property(c, "modulate:a", 1.0, T_BASE)
