@@ -206,3 +206,7 @@
 ## 2026-11-27 — Endurance du sprint
 - Le sprint consomme une jauge : 4 s d'effort continu, 0,8 s de pause puis 5 s pour tout récupérer ; épuisée, elle doit regagner 30 % avant de relancer le sprint. Petite barre fine au-dessus de la barre d'objets : bleue, orange quand on est épuisé, invisible quand elle est pleine.
 - Vitesses : police 3,2 m/s (3,5 armée), joueur 4,2 en marche et 6,8 en sprint : on distance toujours les agents, et à pied seulement de justesse (la poursuite se joue sur l'endurance). Test `sprint` étendu, mode `jauge` pour les captures.
+
+## 2026-11-27 — Cercle de vision des policiers
+- Un cercle au sol suit chaque patrouilleur (rayon 9 m = `ARREST_SIGHT`, la distance à laquelle il repère de la weed en main). Ambre en temps normal, rouge quand tu tiens de la weed ; caché quand l'agent te poursuit déjà. Test `cercles`.
+- Ce cercle ne montre pas le guet par les fenêtres du studio (règle séparée : façade, volets et rideaux).

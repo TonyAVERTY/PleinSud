@@ -154,7 +154,46 @@ func run(game: Node, mode: String) -> void:
 			await _test_sprint(game)
 		"jauge":
 			await _shots_stamina(game)
+		"cercles":
+			await _test_rings(game)
 	_finish(mode)
+
+
+func _test_rings(game: Node) -> void:
+	# Cercle de vision des policiers : à la portée réelle de repérage, qui suit l'agent, rouge avec de la weed en main.
+	_size_from_args()
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	await _frames(5)
+	var c1: Node3D = game.world.actor("police_1")
+	var ring: Dictionary = game._rings.get("police_1", {})
+	_check(not ring.is_empty() and ring["root"].get_parent() == c1, "cercle de vision attaché au policier")
+	_check(is_equal_approx((ring["root"].get_child(0).mesh as CylinderMesh).top_radius, game.ARREST_SIGHT), "rayon = portée de repérage (%.0f m)" % game.ARREST_SIGHT)
+	game.player.global_position = Vector3(c1.global_position.x + 4.0, 0.05, 5.0)
+	await _frames(5)
+	_check(ring["root"].visible and ring["root"].is_visible_in_tree(), "cercle visible en patrouille")
+	_check((ring["edge"] as StandardMaterial3D).albedo_color.g > 0.6, "ambre quand tu n'as pas de weed en main")
+	game.inventory.add("brume", 2)
+	game.inventory.select(0)
+	game._refresh()
+	await _frames(5)
+	_check(game.player.held_id == "brume" and (ring["edge"] as StandardMaterial3D).albedo_color.g < 0.4, "rouge quand tu tiens de la weed")
+	if dir != "":
+		var tq: Vector3 = c1.global_position - game.player.look_origin()
+		game.player.global_position = c1.global_position + Vector3(-7.0, 7.0, 7.0)
+		var look: Vector3 = c1.global_position - game.player.look_origin()
+		game.player.rotation.y = atan2(-look.x, -look.z)
+		game.player.set_pitch(atan2(look.y, Vector2(look.x, look.z).length()))
+		await _frames(20)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/cercle_police.png" % dir)
+	game._calm_all()
+	game._anger("police_1", false, false, true)
+	await _frames(3)
+	_check(not ring["root"].visible, "cercle caché quand l'agent te poursuit déjà")
+	game._calm_all()
 
 
 func _shots_stamina(game: Node) -> void:

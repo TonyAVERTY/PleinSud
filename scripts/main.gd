@@ -161,6 +161,7 @@ var _card_cb: Callable = Callable()
 var epi := {}
 var _events_timer := 0.0
 var _sight_t := 0.0
+var _rings := {}                # clé de policier -> {"root", "disc", "edge"} : cercle de vision au sol
 var _yc := {}
 var _arrest_cd := 0.0
 var _spy_t := 0.0
@@ -216,6 +217,7 @@ func _ready() -> void:
 	world = WorldScript.new()
 	add_child(world)
 	world.build()
+	_build_police_rings()
 	player = PlayerScript.new()
 	add_child(player)
 	player.position = world.spawn
@@ -1121,6 +1123,68 @@ func _check_arrest(delta: float) -> void:
 			_anger(key, false, false, true)
 		GameSettings.play_sfx("siren")
 		ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
+
+
+func _build_police_rings() -> void:
+	# Cercle au sol autour de chaque patrouilleur : distance à laquelle il repère de la weed en main (ARREST_SIGHT).
+	for key in ["police_1", "police_2"]:
+		var cop: Node3D = world.actor(key)
+		if cop == null:
+			continue
+		var root := Node3D.new()
+		root.name = "VisionPolice"
+		root.position = Vector3(0, 0.085, 0)
+		cop.add_child(root)
+		var disc := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = ARREST_SIGHT
+		cm.bottom_radius = ARREST_SIGHT
+		cm.height = 0.004
+		cm.radial_segments = 64
+		cm.rings = 1
+		disc.mesh = cm
+		var dm := _ring_material(0.10)
+		disc.material_override = dm
+		root.add_child(disc)
+		var edge := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = ARREST_SIGHT - 0.09
+		tm.outer_radius = ARREST_SIGHT
+		tm.rings = 64
+		tm.ring_segments = 3
+		edge.mesh = tm
+		edge.scale = Vector3(1.0, 0.02, 1.0)
+		var em := _ring_material(0.55)
+		edge.material_override = em
+		root.add_child(edge)
+		for mi in [disc, edge]:
+			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rings[key] = {"root": root, "disc": dm, "edge": em, "a_disc": 0.10, "a_edge": 0.55}
+
+
+func _ring_material(alpha: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1.0, 0.75, 0.2, alpha)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.render_priority = 1
+	return m
+
+
+func _update_police_rings() -> void:
+	# Ambre tant que tout va bien ; rouge quand tu tiens de la weed en main (c'est ce qui te fait repérer).
+	var danger: bool = player.held_id == "brume" and inventory.count("brume") > 0
+	for key in _rings:
+		var r: Dictionary = _rings[key]
+		var cop: Node3D = world.actor(key)
+		var root: Node3D = r["root"]
+		root.visible = cop != null and cop.is_visible_in_tree() and not npc_ai.has(key) and not epilogue
+		if not root.visible:
+			continue
+		var col := Color(1.0, 0.2, 0.15) if danger else Color(1.0, 0.75, 0.2)
+		(r["disc"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.11 if danger else 0.06)
+		(r["edge"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.65 if danger else 0.4)
 
 
 func _check_window_spy(delta: float) -> void:
@@ -2729,6 +2793,7 @@ func _process(delta: float) -> void:
 	_update_fx()
 	_check_arrest(delta)
 	_check_window_spy(delta)
+	_update_police_rings()
 	_events_timer -= delta
 	if _events_timer <= 0.0:
 		_events_timer = 0.5
