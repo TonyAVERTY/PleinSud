@@ -235,3 +235,18 @@
 ## 2026-11-27 — Rechargement des armes de police
 - Chaque agent armé a un chargeur de 8 balles (`COP_MAG`), vidé un tir à la fois ; à vide, il recharge 2,6 s (`COP_RELOAD_S`) : il reste sur place, ne tire pas, joue l'animation de rechargement (clip `Pistol_Reload` de la bibliothèque CC0, ajouté à `anims.glb`), cri « Je recharge ! Couvre-moi ! » et bruit de culasse. Calmé, il retrouve un chargeur plein. Chaque agent a son propre chargeur : l'autre peut continuer à tirer pendant ce temps.
 - Test `tirs` étendu (8 balles, aucun tir pendant le rechargement, reprise du tir) ; 35 modes verts.
+
+## 2026-11-27 — Écran de chargement et image de démarrage
+- Brief validé : `docs/CADRAGE_ECRAN_CHARGEMENT.md` (titre affiché : PLEIN SUD, le nom du jeu). Branche `feat/ecran-chargement`, partie de `main`.
+- Image de démarrage : `assets/ui/demarrage.png` remplace le logo Godot (`application/boot_splash/*`, même fond que l'écran de chargement). Elle est générée à partir de l'écran lui-même par `tools/capture_demarrage.gd` (fenêtre réelle, rendu 1920x1080).
+- Nouvelle scène de départ `scenes/chargement.tscn` (`scripts/chargement.gd`) : nuit, pluie, lampadaire au sodium, silhouettes de toits ; la progression suit la ligne a (Gares → Charles-de-Gaulle → République → Sainte-Anne, puis pointillés vers Montpellier), une phrase d'ambiance change toutes les 4,5 s.
+  1. modèles et scène suivante chargés en arrière-plan (`ResourceLoader.load_threaded_request`), gardés en mémoire pour toute la session (les images restent lues par `World.load_tex`) ;
+  2. décor construit une étape par image : `World.build_steps()` (15 étapes, dont un quartier par étape via `Rennes.build_step`) ; `build()` enchaîne les mêmes étapes, donc lancer `main.tscn` directement (tests) ne change pas ;
+  3. au premier lancement, une caméra passe dans chaque quartier (5 vues par quartier) derrière l'écran pour compiler les shaders, puis le quartier des Gares est réaffiché ;
+  4. le décor prêt est repris par le menu ou la partie (`Chargement.take_world()`), l'écran reste quelques images par-dessus la nouvelle scène puis s'efface en fondu.
+- Le même écran sert pour menu → partie, partie → menu, « Rejouer » et la reprise avant le départ (plus de `reload_current_scene` ni de deuxième construction en direct).
+- Mesures (machine de test, headless, donc processeur seul) : lancement complet ~2,3 s, étape la plus longue 55 ms (avant : un seul blocage d'environ 2,4 s) ; menu → partie ~1 s, étape la plus longue 52 ms.
+- Test : `--test-chargement` (lancement, menu, nouvelle partie, retour au menu), ajouté à la copie de `runfull.sh` utilisée pour cette branche. Le test menu1 vérifie maintenant que la scène de départ est l'écran de chargement.
+- Non vérifié : rendu sur GTX 1050 ; temps réel de compilation des shaders (impossible en headless) ; un PNJ ou objet caché pendant le préchauffage peut encore provoquer une petite saccade à sa première apparition.
+- Pas changé : `config/name` vaut toujours « Kerdalu - Brume (prototype) » (titre de la fenêtre) et le menu affiche encore « KERDALU ». Renommer `config/name` déplacerait le dossier des sauvegardes : à traiter à part.
+- Fusion avec `feat/refonte-graphique-2` : conflit probable sur `World.build()` (devenu `build_steps()`), à résoudre à la main en gardant les nouveaux appels de la refonte dans la bonne étape.
