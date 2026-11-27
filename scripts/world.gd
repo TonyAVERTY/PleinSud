@@ -191,28 +191,47 @@ func _pick(arr: Array) -> Color:
 # ---------- construction ----------
 
 func build() -> void:
-	rng.seed = 35
-	_environment()
-	_ground()
-	_buildings()
-	_studio()
-	_street_props()
-	_laverie()
-	_bus_stop()
-	_rain()
-	rennes = Rennes.new()
-	rennes.build(self)
-	npcs["laverie"] = _make_npc("laverie", Vector3(10.2, 0.0, 7.5))
-	npcs["arret"] = _make_npc("arret", Vector3(-11.6, 0.0, 1.2))
-	npcs["malo"] = _make_npc("malo", Vector3(19.4, 0.0, 6.8))
-	for k in npcs:
-		npc_home[k] = npcs[k].position
-	_npc_bodies_to_layer2()
-	merge_static(self)
-	for z in rennes.roots:
-		merge_static(rennes.roots[z])
-	GameSettings.video_changed.connect(apply_quality)
-	apply_quality()
+	for step in build_steps():
+		step.call()
+
+
+func build_steps() -> Array:
+	# Étapes de construction, dans l'ordre : build() les enchaîne d'un coup, l'écran de chargement
+	# en exécute une par image pour garder l'affichage fluide.
+	var steps: Array = []
+	steps.append(func():
+		rng.seed = 35
+		_environment()
+		_ground()
+		_buildings())
+	steps.append(func():
+		_studio()
+		_street_props()
+		_laverie()
+		_bus_stop()
+		_rain()
+		rennes = Rennes.new())
+	for i in Rennes.STEP_COUNT:
+		steps.append(func(): rennes.build_step(self, i))
+	steps.append(func():
+		npcs["laverie"] = _make_npc("laverie", Vector3(10.2, 0.0, 7.5))
+		npcs["arret"] = _make_npc("arret", Vector3(-11.6, 0.0, 1.2))
+		npcs["malo"] = _make_npc("malo", Vector3(19.4, 0.0, 6.8))
+		for k in npcs:
+			npc_home[k] = npcs[k].position
+		_npc_bodies_to_layer2()
+		merge_static(self))
+	for zid in Transit.ZONES:
+		steps.append(func():
+			if rennes.roots.has(zid):
+				merge_static(rennes.roots[zid]))
+	steps.append(func():
+		for z in rennes.roots:
+			if not Transit.ZONES.has(z):
+				merge_static(rennes.roots[z])
+		GameSettings.video_changed.connect(apply_quality)
+		apply_quality())
+	return steps
 
 
 func _npc_bodies_to_layer2() -> void:
