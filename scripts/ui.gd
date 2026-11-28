@@ -61,6 +61,8 @@ var _notice_key: Label
 var _toast_panel: PanelContainer
 var _toast_label: Label
 var _fps_panel: PanelContainer
+var _save_panel: PanelContainer
+var _save_time := 0.0
 var _hearts: Control
 var _bar_panel: Control
 var _stam_root: Control
@@ -487,6 +489,17 @@ func _build_hud() -> void:
 	hud_root.add_child(_fps_panel)
 	_anchor(_fps_panel, 0, 1, m, -m, end, begin)
 
+	# « Partie sauvegardée » (bas droite, discret)
+	_save_panel = _bare_panel()
+	var sv := HBoxContainer.new()
+	sv.add_theme_constant_override("separation", _s(6))
+	sv.add_child(Style.outline(Style.icon("save", _s(Style.FS_SMALL), Style.TEXT_2)))
+	sv.add_child(Style.outline(Style.label("Partie sauvegardée", _s(Style.FS_SMALL), Style.TEXT_2)))
+	_save_panel.add_child(sv)
+	hud_root.add_child(_save_panel)
+	_anchor(_save_panel, 1, 1, -m, -m, begin, begin)
+	_save_panel.visible = _save_time > 0.0
+
 	_refresh_hud_values()
 
 
@@ -616,6 +629,8 @@ func _apply_visibility() -> void:
 	if _name_label != null:
 		_name_label.visible = target_name != "" and not _phone_open
 	_fps_panel.visible = GameSettings.show_fps
+	if _save_panel != null:
+		_save_panel.visible = _save_time > 0.0 and not _phone_open
 	if _bar_panel != null:
 		_bar_panel.visible = not ((dialog_panel != null and dialog_panel.visible) or (phone != null and phone.visible) or (fitting_panel != null and fitting_panel.visible))
 
@@ -664,6 +679,10 @@ func _process(delta: float) -> void:
 	if _fps_timer <= 0.0 and _fps_label != null:
 		_fps_timer = 0.25
 		_update_fps()
+	if _save_time > 0.0:
+		_save_time -= delta
+		if _save_time <= 0.0:
+			_apply_visibility()
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		if _toast_time <= 0.0:
@@ -674,6 +693,15 @@ func _process(delta: float) -> void:
 		_notice_time -= delta
 		if _notice_time <= 0.0:
 			_apply_visibility()
+
+
+func show_saved(seconds := 2.5) -> void:
+	_save_time = seconds
+	_apply_visibility()
+
+
+func save_indicator_visible() -> bool:
+	return _save_panel != null and _save_panel.visible
 
 
 func toast(text: String, seconds := 6.0) -> void:

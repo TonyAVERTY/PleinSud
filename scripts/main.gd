@@ -1797,6 +1797,16 @@ func sleep() -> String:
 	return "sleep"
 
 
+func ask_sleep() -> String:
+	# Le lit demande confirmation : ouvrir ce menu ou répondre « Pas maintenant » n'écrit rien.
+	if not _is_night() and not camp.daily_all_done(day):
+		_rest_menu()
+		return "toosoon"
+	open_dialog("Dormir", "Te coucher et dormir jusqu'à demain 07:00 ? La partie sera sauvegardée au réveil.",
+		[{"label": "Dormir.", "do": "sleep_go"}, {"label": "Pas maintenant.", "do": "close"}])
+	return "sleep_ask"
+
+
 func _rest_menu() -> void:
 	# Pas sommeil : on peut quand même attendre, pour ne jamais rester bloqué (plante qui pousse, rendez-vous, nuit).
 	var ch: Array = [{"label": "Attendre 1 heure.", "do": "rest:60"}]
@@ -1826,18 +1836,55 @@ func _rest(mins: float) -> void:
 	ui.toast("Le temps a passé. Il est %02d:%02d." % [int(minutes) / 60, int(minutes) % 60], 4.0)
 
 
+const WAKE_POS := RESPAWN_POS        # à côté du lit, face à la pièce
+var last_wake_save := ""             # "ok", "fail", "skip" (pas d'emplacement, épilogue, fin de partie)
+
+
 func _sleep_sequence() -> void:
+	# Ordre : fin du sommeil → conséquences de la nuit (une seule fois) → joueur au réveil → écriture → confirmation.
 	busy = true
 	player.controls_enabled = false
 	await ui.fade_to(1.0, 0.8)
-	_wake_up("Tu as bien dormi. 07:00. Vie restaurée.")
+	_wake_up("Tu as bien dormi. 07:00. Vie restaurée.")      # passe le jour une seule fois (loyer, messages, demandes, plante)
+	_place_at_wake()
 	_refresh()
 	clock_changed.emit(day, minutes)
+	_check_debt_end()          # une fin déclenchée par la nuit s'enregistre elle-même : c'est cet état final qui est écrit
+	await get_tree().physics_frame
 	await get_tree().create_timer(0.4).timeout
 	await ui.fade_to(0.0, 0.8)
 	busy = false
+	if finished:
+		last_wake_save = "skip"
+		slept.emit()
+		return
 	player.controls_enabled = true
+	_set_mouse(true)
+	_wake_save()
 	slept.emit()
+
+
+func _place_at_wake() -> void:
+	player.global_position = find_free_position(WAKE_POS)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = PI / 2.0
+	player.set_pitch(0.0)
+
+
+func _wake_save() -> void:
+	if SaveManager.active_slot < 1 or epilogue:
+		last_wake_save = "skip"
+		return
+	var err := save_game()
+	if err == "":
+		last_wake_save = "ok"
+		ui.show_saved()
+		return
+	last_wake_save = "fail"
+	GameSettings.play_sfx("nope")
+	open_dialog("Sauvegarde", "La sauvegarde du réveil a échoué : %s
+Ta sauvegarde précédente est intacte." % err,
+		[{"label": "Réessayer.", "do": "wake_save"}, {"label": "Continuer sans sauvegarder.", "do": "close"}])
 
 
 func pickup(id: String) -> String:
@@ -2419,7 +2466,7 @@ func _promise_due(id: String) -> int:
 func open_dialog(speaker: String, text: String, choices: Array, cancel := true) -> void:
 	if dialog_open:
 		return
-	_dialog = {"choices": choices, "cancel": cancel}
+	_dialog = {"speaker": speaker, "choices": choices, "cancel": cancel}
 	dialog_open = true
 	_face_speaker(speaker)
 	player.controls_enabled = false
@@ -2618,6 +2665,10 @@ func _do(action: String) -> void:
 	match a:
 		"close":
 			pass
+		"sleep_go":
+			_sleep_sequence()
+		"wake_save":
+			_wake_save()
 		"yc":
 			if arg == "pick":
 				_yc_pick(int(arg2))
@@ -3216,7 +3267,7 @@ func _use_spot(id: String) -> String:
 		return "bus"
 	match id:
 		"bed":
-			return sleep()
+			return ask_sleep()
 		"shutters", "shutters_f1", "shutters_f2":
 			if camp.shutters_open:
 				camp.shutters_open = false

@@ -121,6 +121,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_settings(game)
 		"persist1":
 			await _test_persist1(game)
+		"reveil1":
+			await _test_reveil1(game)
+		"reveil2":
+			await _test_reveil2(game)
 		"persist2":
 			await _test_persist2(game)
 		"jump":
@@ -2666,7 +2670,9 @@ func _test_survival(game: Node) -> void:
 	await _frames(3)
 	_check(game.interaction_text == "Dormir", "de nuit : [E] Dormir")
 	var d1: int = game.day
-	_check(game.interact() == "sleep" and game.busy, "E : le sommeil commence")
+	_check(game.interact() == "sleep_ask" and game.dialog_open and not game.busy, "E : le lit demande confirmation")
+	game.choose_dialog(0)
+	_check(game.busy, "« Dormir. » : le sommeil commence")
 	_check(await _wait_signal(game.slept), "la nuit passe")
 	_check(game.day == d1 + 1 and is_equal_approx(game.minutes, 420.0) and game.health == 10.0, "jour %d, 07:00, vie restaurée" % game.day)
 	_check(game.world.night < 0.05 and game.world.moon.light_energy > 0.9, "le jour se lève : lumière du jour")
@@ -3558,7 +3564,8 @@ func _test_journee(game: Node) -> void:
 	await _frames(3)
 	_check(game.interaction_text == "Dormir", "le lit est disponible avant 20 h : « %s »" % game.interaction_text)
 	var d1: int = game.day
-	_check(game.interact() == "sleep", "on peut dormir dès que la journée est finie")
+	_check(game.interact() == "sleep_ask", "on peut dormir dès que la journée est finie")
+	game.choose_dialog(0)
 	_check(await _wait_signal(game.slept) and game.day == d1 + 1, "le lendemain commence avec de nouveaux objectifs (%d)" % g.daily["tasks"].size())
 	_check(int(g.daily["day"]) == game.day and g.daily["tasks"].size() >= 2, "nouvelle liste du jour")
 
@@ -3945,12 +3952,14 @@ func _test_jours(game: Node) -> void:
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	game.interact()
+	game.choose_dialog(0)
 	await _wait_signal(game.slept)
 	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 23 h : jour 11, 07:00")
 	game.minutes = 2.0 * 60.0
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	game.interact()
+	game.choose_dialog(0)
 	await _wait_signal(game.slept)
 	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 02 h (déjà après minuit) : on reste au jour 11, 07:00")
 	_check(game.ui._day_text == "Jour 11", "le HUD affiche « %s »" % game.ui._day_text)
@@ -4421,6 +4430,130 @@ func _test_persist1(game: Node) -> void:
 	GameSettings.set_invert_y(true)
 	GameSettings.set_crosshair(false)
 	_check(GameSettings.save_now() == OK, "réglages écrits")
+
+
+const REVEIL_SLOT := 3
+const REVEIL_EXPECT := "user://_test_reveil.json"
+const REVEIL_BACKUP := "user://_test_reveil_slot3.json"
+
+
+func _slot_text(n: int) -> String:
+	var f := FileAccess.open(SaveManager.slot_path(n), FileAccess.READ)
+	if f == null:
+		return ""
+	var t := f.get_as_text()
+	f.close()
+	return t
+
+
+func _go_to_bed(game: Node) -> String:
+	game.minutes = 23.0 * 60.0
+	game.world.set_time(game.minutes)
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	return game.interact()
+
+
+func _dialog_pick(game: Node, label: String) -> void:
+	var labels: Array = game._dialog["choices"].map(func(c): return c["label"])
+	_check(labels.has(label), "choix « %s » proposé" % label)
+	game.choose_dialog(labels.find(label))
+
+
+func _test_reveil1(game: Node) -> void:
+	# Sauvegarde automatique au réveil : confirmation, annulation sans écriture, échec puis nouvel essai, conséquences de la nuit.
+	# l'emplacement 3 sert à d'autres tests (persist2) : on le met de côté et reveil2 le remet en place
+	var sp0 := SaveManager.slot_path(REVEIL_SLOT)
+	if FileAccess.file_exists(REVEIL_BACKUP):
+		DirAccess.remove_absolute(REVEIL_BACKUP)
+	if FileAccess.file_exists(sp0):
+		DirAccess.copy_absolute(sp0, REVEIL_BACKUP)
+	SaveManager.delete_slot(REVEIL_SLOT)
+	var d0 := SaveManager.new_data("Réveil")
+	d0["fresh"] = false
+	_check(SaveManager.write_slot(REVEIL_SLOT, d0) == "", "emplacement 3 créé")
+	SaveManager.active_slot = REVEIL_SLOT
+	SaveManager.current_data = d0
+	_check(game.save_game() == "", "première sauvegarde (soir du jour 1)")
+	var before := _slot_text(REVEIL_SLOT)
+	# 1. ouvrir le menu du lit puis annuler : rien n'est écrit
+	_check(await _go_to_bed(game) == "sleep_ask" and game.dialog_open, "le lit demande confirmation")
+	_check(_slot_text(REVEIL_SLOT) == before, "ouvrir le menu du lit n'écrit rien")
+	_dialog_pick(game, "Pas maintenant.")
+	await _frames(3)
+	_check(not game.busy and game.day == 1 and _slot_text(REVEIL_SLOT) == before, "« Pas maintenant » : pas de nuit, fichier inchangé")
+	# 2. nuit avec loyer : conséquences appliquées une fois ; écriture en échec
+	game.camp.money = 600
+	game.camp.rent_due_day = 1
+	game.camp.rent_status = "pending"
+	var paid0: int = game.camp.rent_paid_count
+	var notifs0: int = game.camp.notifs.size()
+	SaveManager.simulate_error = "Disque plein (test)."
+	await _go_to_bed(game)
+	_dialog_pick(game, "Dormir.")
+	_check(await _wait_signal(game.slept, 10.0), "la nuit passe")
+	_check(game.day == 2 and is_equal_approx(game.minutes, 420.0), "réveil : jour 2, 07:00")
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - game.WAKE_POS.x, gp.z - game.WAKE_POS.z).length() < 0.8, "le joueur est à côté du lit (%.2f, %.2f)" % [gp.x, gp.z])
+	_check(game.camp.rent_paid_count == paid0 + 1 and game.camp.money == 170, "loyer prélevé une seule fois (600 − 430 = %d)" % game.camp.money)
+	_check(game.camp.notifs.size() > notifs0, "messages de la nuit reçus")
+	_check(game.last_wake_save == "fail" and game.dialog_open and game._dialog["speaker"] == "Sauvegarde", "échec d'écriture : message et choix")
+	_check(_slot_text(REVEIL_SLOT) == before, "échec : la sauvegarde précédente est intacte")
+	_check(not game.ui.save_indicator_visible(), "échec : pas d'icône « Partie sauvegardée »")
+	# 3. réessayer
+	SaveManager.simulate_error = ""
+	_dialog_pick(game, "Réessayer.")
+	await _frames(2)
+	_check(game.last_wake_save == "ok" and game.ui.save_indicator_visible(), "« Réessayer » : écrit, « Partie sauvegardée » affiché")
+	_check(game.camp.rent_paid_count == paid0 + 1, "réessayer ne rejoue pas la nuit")
+	var saved: Dictionary = SaveManager.read_slot(REVEIL_SLOT)["data"]
+	_check(int(saved["day"]) == 2 and is_equal_approx(float(saved["minutes"]), 420.0), "fichier : jour 2, 07:00")
+	_check(int(saved["camp"]["rent_paid_count"]) == paid0 + 1 and saved["camp"]["notifs"].size() == game.camp.notifs.size(), "fichier : loyer et messages de la nuit")
+	_check(game.player.controls_enabled and not game.busy, "contrôles disponibles au réveil")
+	await _wait_until(func(): return not game.ui.save_indicator_visible(), 600)
+	_check(not game.ui.save_indicator_visible(), "l'icône disparaît")
+	# 4. nuit normale : écrit du premier coup
+	await _go_to_bed(game)
+	_dialog_pick(game, "Dormir.")
+	await _wait_signal(game.slept, 10.0)
+	_check(game.last_wake_save == "ok" and game.day == 3 and not game.dialog_open, "nuit suivante : sauvegardé directement (jour 3)")
+	var sp := SaveManager.slot_path(REVEIL_SLOT)
+	_check(not FileAccess.file_exists(sp + ".bak") and not FileAccess.file_exists(sp + ".tmp"), "aucun fichier temporaire laissé")
+	var p: Vector3 = game.player.global_position
+	var ex := {"day": game.day, "minutes": game.minutes, "pos": [p.x, p.y, p.z], "yaw": game.player.rotation.y,
+		"money_c": game.camp.money_c, "rent": game.camp.rent_paid_count, "notifs": game.camp.notifs.size()}
+	var f := FileAccess.open(REVEIL_EXPECT, FileAccess.WRITE)
+	f.store_string(JSON.stringify(ex))
+	f.close()
+
+
+func _test_reveil2(game: Node) -> void:
+	# Relance juste après le réveil : on retrouve exactement ce réveil. Puis fin de partie causée par la nuit.
+	var ex: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REVEIL_EXPECT))
+	_check(SaveManager.active_slot == REVEIL_SLOT, "emplacement 3 chargé")
+	await _frames(4)
+	_check(game.day == int(ex["day"]) and absf(game.minutes - float(ex["minutes"])) < 1.0, "même jour et même heure (jour %d, %02d:%02d)" % [game.day, int(game.minutes) / 60, int(game.minutes) % 60])
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - float(ex["pos"][0]), gp.z - float(ex["pos"][2])).length() < 0.05 and absf(game.player.rotation.y - float(ex["yaw"])) < 0.01, "même place à côté du lit, même orientation")
+	_check(game.camp.money_c == int(ex["money_c"]) and game.camp.rent_paid_count == int(ex["rent"]) and game.camp.notifs.size() == int(ex["notifs"]), "argent, loyer et messages identiques")
+	_check(game.player.controls_enabled and not game.busy and not game.finished, "contrôles disponibles")
+	# fin de partie déclenchée par la nuit (convocation manquée, amende sous −200 €) : c'est l'état final qui est enregistré
+	game.debt_end_enabled = true
+	game.camp.money = -150
+	game.camp.police["level"] = 3
+	game.camp.police["summon_status"] = "pending"
+	game.camp.police["summon_day"] = game.day
+	await _go_to_bed(game)
+	_dialog_pick(game, "Dormir.")
+	await _wait_signal(game.slept, 10.0)
+	_check(game.finished and not game.camp.debt_end.is_empty(), "la nuit provoque la fin « Abandon »")
+	var saved: Dictionary = SaveManager.read_slot(REVEIL_SLOT)["data"]
+	_check(not saved["camp"].get("debt_end", {}).is_empty() and int(saved["day"]) == game.day, "le fichier contient l'état final (fin enregistrée, jour %d)" % int(saved["day"]))
+	_check(game.last_wake_save == "skip", "pas de seconde écriture par-dessus la fin")
+	SaveManager.delete_slot(REVEIL_SLOT)
+	if FileAccess.file_exists(REVEIL_BACKUP):
+		DirAccess.rename_absolute(REVEIL_BACKUP, SaveManager.slot_path(REVEIL_SLOT))
+	_check(SaveManager.active_slot == REVEIL_SLOT, "emplacement 3 rendu aux autres tests")
 
 
 func _test_persist2(game: Node) -> void:
