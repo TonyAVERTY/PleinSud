@@ -42,6 +42,10 @@ var dz_left := 0.2
 var dz_right := 0.15
 var kind := KEYBOARD                  # périphérique réellement utilisé pour les glyphes
 var test_pad_name := ""               # tests : nom de manette simulé
+var vibration := true                 # retour de vibration (coups, tirs, mort)
+var vibration_level := 1.0            # intensité 0 à 1
+var last_rumble := {}                 # dernier retour demandé (tests et diagnostic)
+var rumble_count := 0
 var test_combo := false               # tests : Retour + Menu maintenus
 var _added: Array = []                # événements ajoutés par ce module : [action, event]
 var _cooldown := 0.0
@@ -66,6 +70,8 @@ func _defaults() -> void:
 	invert_y = false
 	dz_left = 0.2
 	dz_right = 0.15
+	vibration = true
+	vibration_level = 1.0
 
 
 # ---------- actions de l'Input Map ----------
@@ -115,6 +121,9 @@ func apply() -> void:
 	start.device = -1
 	start.button_index = JOY_BUTTON_START
 	_add("pause", start)
+	for a in ACTIONS:
+		if str(bindings[a["id"]]["k"]) == "a":
+			InputMap.action_set_deadzone(a["id"], 0.5)      # gâchette : moitié de course avant de compter
 	for act in MOVE_AXES:
 		InputMap.action_set_deadzone(act, dz_left)
 	for act in LOOK_AXES:
@@ -225,6 +234,8 @@ func write_to(c: ConfigFile) -> void:
 	c.set_value("gamepad", "invert_y", invert_y)
 	c.set_value("gamepad", "dz_left", dz_left)
 	c.set_value("gamepad", "dz_right", dz_right)
+	c.set_value("gamepad", "vibration", vibration)
+	c.set_value("gamepad", "vibration_level", vibration_level)
 
 
 func _load() -> void:
@@ -249,6 +260,8 @@ func _load() -> void:
 	invert_y = bool(c.get_value("gamepad", "invert_y", false))
 	dz_left = clampf(float(c.get_value("gamepad", "dz_left", 0.2)), 0.05, 0.5)
 	dz_right = clampf(float(c.get_value("gamepad", "dz_right", 0.15)), 0.05, 0.5)
+	vibration = bool(c.get_value("gamepad", "vibration", true))
+	vibration_level = clampf(float(c.get_value("gamepad", "vibration_level", 1.0)), 0.0, 1.0)
 
 
 func set_look_sens(v: float) -> void:
@@ -268,6 +281,47 @@ func set_deadzone(left: bool, v: float) -> void:
 		dz_right = clampf(v, 0.05, 0.5)
 	apply()
 	save_soon()
+
+
+# ---------- vibration ----------
+
+func set_vibration(on: bool) -> void:
+	vibration = on
+	if not on:
+		stop_rumble()
+	save_soon()
+
+
+func set_vibration_level(v: float) -> void:
+	vibration_level = clampf(v, 0.0, 1.0)
+	save_soon()
+
+
+func rumble(strong: float, weak: float, seconds: float) -> bool:
+	# Fait vibrer la manette utilisée (moteur lourd « strong », léger « weak »). Sans effet au clavier ou si désactivé.
+	if not vibration or vibration_level <= 0.0 or not pad_active():
+		return false
+	var s := clampf(strong * vibration_level, 0.0, 1.0)
+	var w := clampf(weak * vibration_level, 0.0, 1.0)
+	last_rumble = {"strong": s, "weak": w, "seconds": seconds}
+	rumble_count += 1
+	for d in pads():
+		Input.start_joy_vibration(int(d), w, s, seconds)
+	return true
+
+
+func stop_rumble() -> void:
+	for d in pads():
+		Input.stop_joy_vibration(int(d))
+
+
+func rumble_hit(amount: float, shot: bool) -> void:
+	# Tir reçu : coup sec et lourd. Autre dégât : proportionnel (un demi-cœur léger, un couteau ou plus nettement plus fort).
+	if shot:
+		rumble(1.0, 0.7, 0.4)
+	else:
+		var k := clampf(amount / 2.0, 0.25, 1.0)
+		rumble(0.9 * k, 0.5 * k, 0.15 + 0.2 * k)
 
 
 # ---------- périphérique actif, type de manette, branchement à chaud ----------

@@ -544,6 +544,33 @@ func _test_pad(game: Node) -> void:
 	Input.parse_input_event(_jb(JOY_BUTTON_B, false))
 	await _frames(30)
 	_check(not p.crouching, "B relâché : debout")
+	# ---- 3b. frapper à la gâchette droite (axe) : un coup par enfoncement
+	var a0: int = game.attack_count
+	Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 1.0))
+	await _frames(2)
+	_check(game.attack_count == a0 + 1 and p.punch_t >= 0.0, "RT enfoncée : le joueur frappe")
+	for i in range(5):
+		Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 1.0))
+		await _frames(1)
+	_check(game.attack_count == a0 + 1, "RT maintenue : un seul coup, pas de rafale")
+	Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+	await _frames(2)
+	Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 0.3))
+	await _frames(2)
+	_check(game.attack_count == a0 + 1, "RT à peine effleurée (sous la zone morte) : aucun coup")
+	Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+	await _frames(2)
+	Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 1.0))
+	await _frames(2)
+	_check(game.attack_count == a0 + 2, "RT relâchée puis renfoncée : nouveau coup")
+	Input.parse_input_event(_ja(JOY_AXIS_TRIGGER_RIGHT, 0.0))
+	await _frames(3)
+	# bouton réattribué à « Frapper » : fonctionne aussi
+	Pad.assign("attack", {"k": "b", "i": JOY_BUTTON_RIGHT_SHOULDER})
+	var a1: int = game.attack_count
+	await _padtap(JOY_BUTTON_RIGHT_SHOULDER)
+	_check(game.attack_count == a1 + 1, "« Frapper » réattribué à RB : coup porté")
+	Pad.reset_pad()
 	var sel0: int = game.inventory.selected
 	await _padtap(JOY_BUTTON_RIGHT_SHOULDER)
 	var sel1: int = game.inventory.selected
@@ -725,6 +752,60 @@ func _test_pad(game: Node) -> void:
 	_check(game.pause_menu.settings_panel.tabs.current_tab == t0, "LB : onglet précédent")
 	game.close_pause()
 	await _frames(3)
+	# ---- 11. vibration : tir reçu, perte de vie, réglages
+	Pad.test_pad_name = "Xbox Wireless Controller"
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	Pad.reset_pad()
+	game.health = game.MAX_HEALTH
+	var n0: int = Pad.rumble_count
+	game.damage(0.5, "laverie")
+	_check(Pad.rumble_count == n0 + 1 and Pad.last_rumble["strong"] > 0.0 and Pad.last_rumble["seconds"] < 0.3, "perte de vie (coup) : vibration courte (%s)" % str(Pad.last_rumble))
+	var light: float = Pad.last_rumble["strong"]
+	game.damage(2.0, "laverie")
+	_check(Pad.last_rumble["strong"] > light, "un coup plus dur vibre plus fort")
+	game.health = game.MAX_HEALTH
+	game.damage(game.GUN_DAMAGE, "police_1", true)
+	_check(Pad.rumble_count == n0 + 3 and Pad.last_rumble["strong"] >= 0.99 and Pad.last_rumble["weak"] >= 0.6 and Pad.last_rumble["seconds"] >= 0.35, "tir reçu : vibration forte et longue (%s)" % str(Pad.last_rumble))
+	Pad.set_vibration_level(0.5)
+	game.health = game.MAX_HEALTH
+	game.damage(game.GUN_DAMAGE, "police_1", true)
+	_check(absf(Pad.last_rumble["strong"] - 0.5) < 0.01, "intensité réglée à 50 % : moteur lourd à 0,5")
+	Pad.set_vibration_level(1.0)
+	Pad.set_vibration(false)
+	game.health = game.MAX_HEALTH
+	var n1: int = Pad.rumble_count
+	game.damage(game.GUN_DAMAGE, "police_1", true)
+	_check(Pad.rumble_count == n1, "vibration désactivée : aucun retour")
+	Pad.set_vibration(true)
+	await get_tree().create_timer(0.5).timeout
+	var kz := InputEventKey.new()
+	kz.keycode = KEY_Z
+	kz.pressed = true
+	Input.parse_input_event(kz)
+	await _frames(3)
+	game.health = game.MAX_HEALTH
+	var n2: int = Pad.rumble_count
+	game.damage(game.GUN_DAMAGE, "police_1", true)
+	_check(Pad.rumble_count == n2, "joué au clavier : pas de vibration")
+	GameSettings.save_now()
+	Pad.vibration = true
+	Pad.set_vibration(false)
+	Pad.set_vibration_level(0.3)
+	GameSettings.save_now()
+	Pad._defaults()
+	Pad._load()
+	_check(not Pad.vibration and absf(Pad.vibration_level - 0.3) < 0.01, "réglages de vibration sauvegardés")
+	var spv = game.pause_menu.settings_panel
+	_check(spv.ctl.has("pad_vib") and spv.ctl.has("pad_vibl"), "onglet Manette : case et curseur de vibration")
+	Pad.reset_pad()
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	game.health = 0.5
+	var n3: int = Pad.rumble_count
+	game.damage(1.0, "police_1", true)
+	_check(Pad.rumble_count >= n3 + 2 and Pad.last_rumble["seconds"] >= 0.9, "mort : longue secousse")
+	await _frames(5)
 	Pad.test_pad_name = ""
 	Pad.reset_pad()
 

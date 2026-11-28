@@ -635,7 +635,13 @@ func _input(event: InputEvent) -> void:
 				open_pause()
 	elif event is InputEventJoypadButton and event.pressed and event.is_action_pressed("attack"):
 		if _can_act():
+			attack()                      # « Frapper » réattribué à un bouton
+	elif event is InputEventJoypadMotion and event.is_action("attack"):
+		# Gâchette (RT par défaut) : c'est un axe, pas un bouton. Un coup à chaque enfoncement, pas en continu.
+		var down: bool = event.is_action_pressed("attack")
+		if down and not _attack_pad_down and _can_act():
 			attack()
+		_attack_pad_down = down
 	elif event.is_action_pressed("slot_prev") or event.is_action_pressed("slot_next"):
 		if not event.is_echo() and _can_act():
 			cycle_slot(-1 if event.is_action_pressed("slot_prev") else 1)
@@ -668,6 +674,7 @@ func _input(event: InputEvent) -> void:
 func open_pause() -> void:
 	if pause_open or finished or busy:
 		return
+	Pad.stop_rumble()
 	pause_open = true
 	player.controls_enabled = false
 	_set_mouse(false)
@@ -1034,6 +1041,8 @@ const LOS_TOLERANCE := 0.5      # le rayon s'arrête 50 cm avant la cible (sa pr
 const HYSTERESIS_DOT := 0.03    # un élément déjà visé le reste un peu plus longtemps (pas de clignotement au bord)
 var _prev_target := ""
 var _target_name := ""
+var _attack_pad_down := false
+var attack_count := 0
 var _prev_thing := ""
 
 
@@ -1139,6 +1148,7 @@ func attack() -> String:
 	# Clic gauche : coup de poing sur n'importe qui. Retourne "hit" ou "miss".
 	if not _can_act():
 		return ""
+	attack_count += 1
 	player.punch()
 	var k := _look_target(HIT_DIST)
 	if k == "":
@@ -1334,7 +1344,7 @@ func _update_npcs(delta: float) -> void:
 					if key.begins_with("police"):
 						_alert_cops(key)
 					if _fire_clear(n):
-						damage(GUN_DAMAGE, key)
+						damage(GUN_DAMAGE, key, true)
 					var left: int = int(_cop_ammo.get(key, COP_MAG)) - 1
 					_cop_ammo[key] = left
 					if left <= 0:
@@ -1710,14 +1720,16 @@ func _search(_key: String) -> void:
 		[{"label": "Te laisser fouiller.", "do": "search_go"}], false)
 
 
-func damage(amount: float, _source := "") -> void:
+func damage(amount: float, _source := "", shot := false) -> void:
 	if finished or dying or amount <= 0.0:
 		return
 	health = maxf(0.0, health - amount)
 	health_changed.emit(health)
 	ui.flash_damage()
 	GameSettings.play_sfx("hurt")
+	Pad.rumble_hit(amount, shot)
 	if health <= 0.0:
+		Pad.rumble(1.0, 1.0, 0.9)       # mort : longue secousse
 		_die()
 
 

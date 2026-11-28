@@ -328,6 +328,7 @@ var pad_buttons := {}
 var pad_capturing := ""
 var pad_capture_t := 0.0
 var pad_status: Label
+var _pad_syncing := false
 var pad_info: Label
 const PAD_CAPTURE_SECONDS := 8.0
 
@@ -352,6 +353,13 @@ func _build_pad_tab() -> void:
 	_row(t, "Axe vertical", inv)
 	_slider(t, "Zone morte du stick gauche", "pad_dzl", 0.05, 0.5, 0.01, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float): Pad.set_deadzone(true, v))
 	_slider(t, "Zone morte du stick droit", "pad_dzr", 0.05, 0.5, 0.01, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float): Pad.set_deadzone(false, v))
+	var vib := _check("Vibration (tirs reçus, coups, mort)", func(v: bool): Pad.set_vibration(v))
+	ctl["pad_vib"] = vib
+	_row(t, "Vibration", vib)
+	_slider(t, "Intensité de la vibration", "pad_vibl", 0.0, 1.0, 0.05, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float):
+		Pad.set_vibration_level(v)
+		if v > 0.0 and not _pad_syncing:
+			Pad.rumble(0.6, 0.4, 0.2))       # petit essai à chaque réglage
 	pad_status = Style.label("", Style.FS_SMALL, Style.TEXT_2)
 	t.add_child(pad_status)
 	var reset := Button.new()
@@ -429,6 +437,10 @@ func _sync_pad() -> void:
 		var b: Button = pad_buttons[id]
 		b.text = "Appuie sur un bouton…" if pad_capturing == id else Pad.binding_text(Pad.bindings[id])
 	if ctl.has("pad_sens"):
+		_pad_syncing = true
+		_set_slider("pad_vibl", Pad.vibration_level)
+		(ctl["pad_vib"] as CheckBox).set_pressed_no_signal(Pad.vibration)
+		_pad_syncing = false
 		_set_slider("pad_sens", Pad.look_sens)
 		(ctl["pad_invert"] as CheckBox).set_pressed_no_signal(Pad.invert_y)
 		_set_slider("pad_dzl", Pad.dz_left)
