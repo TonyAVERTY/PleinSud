@@ -1337,7 +1337,7 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		return
 	var yaw := 0.0 if normal > 0.0 else PI
 	var model_type := "epicerie" if type == "graines" else type          # la graineterie réutilise l'intérieur de l'épicerie (étagères)
-	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.0, face_z - normal * 0.1), yaw, 32.0)
+	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.01, face_z - normal * 0.1), yaw, 32.0)   # 1 cm au-dessus du trottoir : sols et plafonds sans scintillement
 	if kit != null:
 		for c in kit.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil
@@ -1442,7 +1442,7 @@ func _studio() -> void:
 		box(door_pivot, Vector3(1.0, 1.1, 0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
 	spots["door"] = {"point": Vector3(0, 1.1, -1.1), "dot": 0.8}
 	add_poi("studio", "gares", "Studio", "Chez toi : lit, bac de culture, ordinateur", "home", Vector3(0, 0, -0.85), Rect2(-3.2, -7.0, 6.4, 5.9))
-	box(self, Vector3(0, 3.3, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))
+	box(self, Vector3(0, 3.31, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))      # 1 cm au-dessus du plafond modélisé
 	box(self, Vector3(0, 5.45, -4.05), Vector3(6.4, 4.1, 6.1), Color.WHITE, true, 0.0, 1.0, surf(0, Color(0.52, 0.54, 0.58), 0.9, 0.95, 0.4))
 	var roof := MeshInstance3D.new()
 	var pm := PrismMesh.new()
@@ -1604,14 +1604,15 @@ func _laverie() -> void:
 	else:
 		# Bâtiment creusé : la salle (x 5,8-16,7, z 9,25-16,75, plafond 3,1 m) se voit par la vitrine et la porte vitrée.
 		inside.name = "LaverieInterieur"
-		box(self, Vector3(11.25, 4.8, 13.0), Vector3(11.5, 3.4, 8.0), Color.WHITE, true, 0.0, 1.0, lav)          # étages
-		box(self, Vector3(11.25, 1.55, 16.9), Vector3(11.5, 3.1, 0.3), Color.WHITE, true, 0.0, 1.0, lav)         # fond
-		box(self, Vector3(5.65, 1.55, 13.0), Vector3(0.3, 3.1, 8.0), Color.WHITE, true, 0.0, 1.0, lav)           # côtés
-		box(self, Vector3(16.85, 1.55, 13.0), Vector3(0.3, 3.1, 8.0), Color.WHITE, true, 0.0, 1.0, lav)
+		# coque décalée de 2 cm au-delà des murs du modèle : deux faces au même endroit scintillent en rayures (z-fighting)
+		box(self, Vector3(11.25, 4.81, 13.0), Vector3(11.5, 3.38, 8.0), Color.WHITE, true, 0.0, 1.0, lav)        # étages
+		box(self, Vector3(11.25, 1.55, 16.92), Vector3(11.5, 3.1, 0.3), Color.WHITE, true, 0.0, 1.0, lav)         # fond
+		box(self, Vector3(5.63, 1.55, 13.0), Vector3(0.3, 3.1, 8.0), Color.WHITE, true, 0.0, 1.0, lav)           # côtés
+		box(self, Vector3(16.87, 1.55, 13.0), Vector3(0.3, 3.1, 8.0), Color.WHITE, true, 0.0, 1.0, lav)
 		var fz := 9.12
 		for seg in [[6.1, 1.2, 0.0, 3.1], [14.025, 0.65, 0.0, 3.1], [16.325, 1.35, 0.0, 3.1], [10.2, 7.0, 0.0, 0.7],
 				[10.2, 7.0, 2.45, 3.1], [15.0, 1.3, 2.3, 3.1]]:
-			box(self, Vector3(seg[0], (seg[2] + seg[3]) * 0.5, fz), Vector3(seg[1], seg[3] - seg[2], 0.26), Color.WHITE, true, 0.0, 1.0, lav)
+			box(self, Vector3(seg[0], (seg[2] + seg[3]) * 0.5, fz), Vector3(seg[1], seg[3] - seg[2], 0.22), Color.WHITE, true, 0.0, 1.0, lav)
 		solid_box(Vector3(10.2, 1.575, 9.1), Vector3(7.0, 1.75, 0.06))        # vitrine
 		_laverie_inside(inside)
 		omni(Vector3(9.0, 2.6, 12.5), Color(0.92, 0.97, 1.0), 1.3, 9.0).set_meta("day", true)
