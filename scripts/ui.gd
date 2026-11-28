@@ -1744,6 +1744,32 @@ func _gauge(label: String, value: float, color: Color) -> Control:
 
 
 func _daily_view(st: Dictionary) -> void:
+	# mission de découverte en cours : même étape que le repère de la carte
+	for m in st.get("missions", []):
+		if m["done"]:
+			continue
+		var card := Style.panel(Style.BG_RAISED, Style.ACCENT, Style.R_MD, Vector2(Style.SP_12, Style.SP_8))
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 4)
+		var ch := HBoxContainer.new()
+		ch.add_theme_constant_override("separation", 6)
+		ch.add_child(Style.icon("map-pin", Style.FS_SMALL, Style.ACCENT))
+		ch.add_child(Style.caption("Mission · étape %d/%d" % [int(m["step"]) + 1, int(m["steps"])], Style.ACCENT))
+		cv.add_child(ch)
+		cv.add_child(Style.bold(str(m["title"]), Style.FS_BODY, Style.TEXT))
+		cv.add_child(Style.wrap_label(str(m["text"]), Style.FS_CAPTION, Style.TEXT, 280))
+		var fb := Button.new()
+		fb.text = "Repère suivi sur la carte" if m["followed"] else "Suivre sur la carte"
+		fb.disabled = bool(m["followed"])
+		fb.focus_mode = Control.FOCUS_NONE
+		var poi: String = m["poi"]
+		fb.pressed.connect(func(): map_follow.emit(poi))
+		cv.add_child(fb)
+		card.add_child(cv)
+		phone_body.add_child(card)
+	for m in st.get("missions", []):
+		if m["done"]:
+			phone_body.add_child(Style.wrap_label("✓  Mission terminée : %s" % m["title"], Style.FS_CAPTION, Style.TEXT_2, 300))
 	var tasks: Array = st["daily"]
 	var done := 0
 	for t in tasks:

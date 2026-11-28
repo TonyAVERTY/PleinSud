@@ -127,8 +127,14 @@ func run(game: Node, mode: String) -> void:
 			await _test_carte(game)
 		"carte2":
 			await _test_carte2(game)
+		"missions":
+			await _test_missions(game)
+		"missions2":
+			await _test_missions2(game)
 		"shots_carte":
 			await _shots_carte(game)
+		"shots_commerces":
+			await _shots_commerces(game)
 		"reveil2":
 			await _test_reveil2(game)
 		"persist2":
@@ -3884,6 +3890,9 @@ func _test_clicks(game: Node) -> void:
 	game._refresh()
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(4)
+	# fenêtre réelle, souris capturée : un mouvement de la souris pendant le test tourne la vue ; on vise juste avant d'agir
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await get_tree().physics_frame
 	_check(game.interact() == "plantmenu" and game.dialog_open, "dialogue de plantation ouvert")
 	await _frames(3)
 	var b: Button = game.ui.dialog_buttons[0]
@@ -4734,6 +4743,234 @@ func _test_carte2(game: Node) -> void:
 		DirAccess.rename_absolute(CARTE_BACKUP, SaveManager.slot_path(CARTE_SLOT))
 
 
+const MISSION_SLOT := 3
+const MISSION_BACKUP := "user://_test_missions_slot3.json"
+
+
+func _face_from(game: Node, from: Vector3, target: Vector3) -> void:
+	var p = game.player
+	p.global_position = Vector3(from.x, 0.05, from.z)
+	p.velocity = Vector3.ZERO
+	var to: Vector3 = target - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _walk_path(game: Node, pts: PackedVector3Array, max_frames := 1500) -> bool:
+	# Marche réelle (physique, capsule du joueur) en suivant les points du tracé : touche Avancer maintenue,
+	# cap tourné vers le point suivant. Retourne true si le dernier point est atteint.
+	var p = game.player
+	var i := 1
+	_key(KEY_Z, true)
+	for f in range(max_frames):
+		if i >= pts.size():
+			break
+		var tgt: Vector3 = pts[i]
+		var d := Vector2(tgt.x - p.global_position.x, tgt.z - p.global_position.z)
+		if d.length() < 0.35:
+			i += 1
+			continue
+		p.rotation.y = atan2(-d.x, -d.y)
+		await get_tree().physics_frame
+	_key(KEY_Z, false)
+	await _frames(2)
+	return i >= pts.size()
+
+
+func _read_all(game: Node) -> void:
+	for n in game.camp.notifs:
+		game.camp.read_notif(n["id"])
+
+
+func _test_missions(game: Node) -> void:
+	# Parcours : laverie (Gares, sans transport) puis graineterie (République, métro) jusqu'à l'échantillon ; sauvegarde.
+	var sp0 := SaveManager.slot_path(MISSION_SLOT)
+	if FileAccess.file_exists(MISSION_BACKUP):
+		DirAccess.remove_absolute(MISSION_BACKUP)
+	if FileAccess.file_exists(sp0):
+		DirAccess.copy_absolute(sp0, MISSION_BACKUP)
+	SaveManager.delete_slot(MISSION_SLOT)
+	var d0 := SaveManager.new_data("Missions")
+	d0["fresh"] = false
+	SaveManager.write_slot(MISSION_SLOT, d0)
+	SaveManager.active_slot = MISSION_SLOT
+	SaveManager.current_data = d0
+	var c = game.camp
+	_check(c.money == -50 and c.missions.is_empty(), "départ : −50 €, aucune mission")
+	# 1. la première mission arrive quand l'introduction est lue (téléphone refermé)
+	_read_all(game)
+	game.toggle_phone()
+	game.toggle_phone()
+	await _frames(3)
+	_check(c.mission_active() == "laverie" and c.map_target == "laverie", "mission « Première lessive » proposée, repère sur la laverie")
+	_check(c.notifs.any(func(n): return n["id"] == "mission_laverie"), "message de Maryse reçu")
+	var mv: Array = game._missions_view()
+	_check(mv.size() == 1 and mv[0]["followed"] and "centrale" in mv[0]["text"], "téléphone : même étape que la carte (%s)" % mv[0]["text"])
+	_check("Mission : " in game.map_guidance(), "carte : « %s »" % game.map_guidance().replace("\n", " / "))
+	# 2. le chemin vers la laverie passe par la porte
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	var pl = game.map_plan("gares")
+	game.player.global_position = Vector3(12.5, 0.05, 5.5)        # sur le trottoir, au-delà de Loïc (les PNJ ne sont pas sur le plan)
+	var cen: Vector3 = game.world.spots["laverie_centrale"]["point"]
+	var path: PackedVector3Array = pl.path(game.player.global_position, Vector3(cen.x, 0, cen.z))
+	var through_door := false
+	for q in path:
+		if absf(q.x - 15.0) < 0.8 and absf(q.z - 9.1) < 0.6:
+			through_door = true
+	_check(path.size() >= 2 and through_door, "itinéraire praticable jusqu'à la centrale, par la porte de la laverie (%d points)" % path.size())
+	game.player.set_pitch(0.0)
+	await _walk_path(game, path)
+	_check(game._inside_poi("laverie"), "en marchant, on entre dans la laverie par la porte (%.1f, %.1f)" % [game.player.global_position.x, game.player.global_position.z])
+	# 3. devant la façade : rien ne se valide
+	_face_from(game, Vector3(15.6, 0, 8.3), cen)
+	await _frames(3)
+	var r0: String = game.interact()
+	_check(not game.dialog_open and c.missions["laverie"]["step"] == 0 and c.money == -50, "devant la façade : la centrale ne répond pas (%s)" % r0)
+	# 4. à l'intérieur : payer une machine, puis parler à Maryse
+	_face_from(game, Vector3(15.0, 0, 10.4), cen)
+	await _frames(3)
+	_check(game._inside_poi("laverie"), "le joueur est entré dans la laverie")
+	game._route_t = -1.0
+	var rp: PackedVector3Array = game.map_route_points()
+	_check(rp.size() >= 1 and Vector2(rp[rp.size() - 1].x - cen.x, rp[rp.size() - 1].z - cen.z).length() < 0.1, "à l'intérieur, le repère mène à la centrale")
+	_check(game.interaction_text == "Payer une machine (3 €)", "invite : « %s »" % game.interaction_text)
+	game.interact()
+	_check(game.dialog_open, "confirmation d'achat (3 €)")
+	_dialog_pick(game, "Acheter")
+	await _frames(2)
+	_check(c.money == -53 and c.missions["laverie"]["step"] == 1, "machine payée (−3 €), étape suivante")
+	var mar: Vector3 = game.world.spots["laverie_gerante"]["point"]
+	_face_from(game, Vector3(14.3, 0, 10.6), mar)
+	await _frames(3)
+	_check(game.interaction_text == "Parler à Maryse", "invite : « %s »" % game.interaction_text)
+	game.interact()
+	await _frames(2)
+	_check(c.missions["laverie"]["state"] == "done" and c.money == -50 and c.map_target == "", "Maryse rembourse la machine : mission terminée (solde %d €)" % c.money)
+	game._close_dialog()
+	game.interact()
+	await _frames(2)
+	_check(c.money == -50, "lui reparler ne redonne rien")
+	game._close_dialog()
+	_check(c.mission_active() == "", "pas de nouvelle mission le jour même")
+	# 5. le lendemain : graineterie, quartier encore grisé → station à prendre
+	game._advance_day()
+	await _frames(2)
+	_check(c.mission_active() == "graineterie" and c.map_target == "graineterie", "jour 2 : mission « Un échantillon aux Quais », repère sur la graineterie")
+	_check(not c.map_discovered.has("republique") and "ligne a direction Sainte-Anne jusqu'à République" in game.map_guidance(), "quartier grisé : la station est indiquée d'abord")
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	var rec: int = game._recommended_ride(game.metro_options)
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	_check(game.zone == "republique" and c.money == -52, "métro jusqu'à République (−2 €)")
+	await _wait_until(func(): return game.map_plan("republique") != null, 30)
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	var gpoi: Dictionary = game.world.poi("graineterie")
+	var gpath: PackedVector3Array = game.map_plan("republique").path(game.player.global_position, Vector3(gs.x, 0, gs.z))
+	var enters := false
+	for q in gpath:
+		if (gpoi["inside"] as Rect2).has_point(Vector2(q.x, q.z)):
+			enters = true
+	_check(gpath.size() >= 2 and enters, "itinéraire praticable jusqu'au comptoir, à l'intérieur de la graineterie")
+	var keep_pos: Vector3 = game.player.global_position
+	await _walk_path(game, gpath)
+	_check(game._inside_poi("graineterie"), "en marchant depuis le métro, on entre dans la graineterie (%.1f, %.1f)" % [game.player.global_position.x, game.player.global_position.z])
+	game.player.global_position = keep_pos
+	# devant la vitrine : pas d'échantillon
+	_face_from(game, Vector3(gs.x - 0.6, 0, -15.3), gs)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 0 and c.missions["graineterie"]["step"] == 0, "depuis le trottoir : pas d'échantillon")
+	if game.dialog_open:
+		game._close_dialog()
+	# au comptoir
+	var inside_pos := Vector3(gs.x + 0.2, 0, gs.z + 1.1)
+	_face_from(game, inside_pos, gs)
+	await _frames(3)
+	_check(game._inside_poi("graineterie") and game.interaction_text == "Demander l'échantillon", "au comptoir : « %s »" % game.interaction_text)
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 1 and c.missions["graineterie"]["step"] == 1 and c.map_target == "studio", "échantillon de Blue Dream reçu, repère sur le studio")
+	game._close_dialog()
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 1 and game.dialog_open and "Quelle variété" in game.ui.dialog_text, "au deuxième passage : la boutique normale, pas de second échantillon")
+	game._close_dialog()
+	_check("métro" in game.map_guidance() and "Gares" in game.map_guidance(), "retour : « %s »" % game.map_guidance().replace("\n", " / "))
+	_check(game.save_game() == "", "sauvegarde au milieu de la mission")
+
+
+func _test_missions2(game: Node) -> void:
+	# Relance : étape et repère restaurés, récompenses non rejouées ; fin de la graineterie puis Fil & Aiguille.
+	var c = game.camp
+	await _frames(4)
+	_check(c.missions["laverie"]["state"] == "done" and c.mission_active() == "graineterie" and int(c.missions["graineterie"]["step"]) == 1, "missions restaurées (laverie faite, graineterie étape 2)")
+	_check(c.map_target == "studio" and int(c.ingredients.get("mouette", 0)) == 1, "repère (studio) et échantillon restaurés")
+	var mv: Array = game._missions_view()
+	_check(mv[1]["text"].begins_with("Rentre au studio") and mv[1]["followed"], "téléphone et carte sur la même étape")
+	# re-passer au comptoir ne redonne pas l'échantillon
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	_face_from(game, Vector3(gs.x + 0.2, 0, gs.z + 1.1), gs)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 1, "pas de second échantillon après rechargement")
+	game._close_dialog()
+	# retour au studio, bac de culture
+	game.open_metro("republique")
+	var back := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "gares":
+			back = i
+	game.ride(game.metro_options[back])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	var labels: Array = game._dialog["choices"].map(func(ch): return str(ch["label"]))
+	_check(c.missions["graineterie"]["state"] == "done" and labels.any(func(l): return l.begins_with("Blue Dream")), "bac ouvert : Blue Dream dans la liste, mission terminée")
+	game._close_dialog()
+	# le lendemain : Fil & Aiguille
+	game._advance_day()
+	await _frames(2)
+	_check(c.mission_active() == "vetements" and c.map_target == "vetements", "mission « Un essayage à Sainte-Anne » proposée")
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	var rec: int = game._recommended_ride(game.metro_options)
+	_check(rec >= 0 and game.metro_options[rec]["dest"] == "sainte_anne", "métro conseillé : Sainte-Anne")
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	# la vendeuse avant l'essai : conversation normale
+	var vs: Vector3 = game.world.spots["vetements"]["point"]
+	_face_from(game, Vector3(vs.x, 0, vs.z + 1.3), vs)
+	await _frames(3)
+	_check(game.interaction_text == "Parler à la vendeuse", "avant l'essai : « %s »" % game.interaction_text)
+	_check(game.enter_fitting(), "cabine ouverte")
+	await _frames(2)
+	game.fitting_select("mariniere")
+	await _frames(2)
+	_check(int(c.missions["vetements"]["step"]) == 1, "essai d'un vêtement : étape validée")
+	game.fitting_cancel()
+	await _frames(3)
+	_face_from(game, Vector3(vs.x, 0, vs.z + 1.3), vs)
+	await _frames(3)
+	_check(game.interaction_text == "Te montrer à la vendeuse", "invite : « %s »" % game.interaction_text)
+	game.interact()
+	await _frames(2)
+	_check(c.missions["vetements"]["state"] == "done" and c.owns_clothing("tshirt_blanc"), "la vendeuse valide la découverte et offre le T-shirt")
+	game._close_dialog()
+	_check(game._missions_view().all(func(m): return m["done"]), "les trois missions sont terminées")
+	SaveManager.delete_slot(MISSION_SLOT)
+	if FileAccess.file_exists(MISSION_BACKUP):
+		DirAccess.rename_absolute(MISSION_BACKUP, SaveManager.slot_path(MISSION_SLOT))
+
+
 func _test_persist2(game: Node) -> void:
 	_check(SaveManager.active_slot == 2 and SaveManager.current_data["name"] == "Beta", "bon emplacement chargé (Beta)")
 	_check(game.camp.demands["laverie"]["state"] == "done" and game.stock == 0 and game.credits == 777, "vente terminée et argent restaurés")
@@ -5257,6 +5494,54 @@ func _shots_carte(game: Node) -> void:
 	await _shot("carte_agrandie_republique_itineraire")
 	game.close_map_full()
 	print("  captures de la carte enregistrées")
+
+
+func _shots_commerces(game: Node) -> void:
+	# Captures des commerces visitables et des missions : --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var c = game.camp
+	_read_all(game)
+	game.toggle_phone()
+	game.toggle_phone()
+	await _frames(10)
+	# laverie : façade, porte, intérieur
+	_face_from(game, Vector3(13.0, 0, 4.5), Vector3(15.0, 1.4, 9.2))
+	await _frames(40)
+	await _shot("laverie_facade_porte")
+	_face_from(game, Vector3(14.6, 0, 9.9), Vector3(16.0, 1.3, 11.2))
+	await _frames(30)
+	await _shot("laverie_interieur_maryse")
+	_face_from(game, Vector3(14.2, 0, 10.2), Vector3(8.0, 1.0, 15.5))
+	await _frames(30)
+	await _shot("laverie_interieur_machines")
+	game.open_phone_tab("daily")
+	await _frames(20)
+	await _shot("telephone_mission")
+	game.toggle_phone()
+	# graineterie
+	c.missions["laverie"] = {"state": "done", "step": 2, "day": 1, "done_day": 1}
+	c.mission_offer("graineterie", 2)
+	game.mission_sync()
+	c.money = 100
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	game.ride(game.metro_options[game._recommended_ride(game.metro_options)])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(30)
+	await _shot("graineterie_arrivee_minicarte")
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	var door: Vector3 = game.world.poi("graineterie")["door"]
+	_face_from(game, Vector3(door.x - 0.5, 0, door.z + 4.0), Vector3(door.x - 0.4, 1.6, door.z - 1.0))
+	await _frames(30)
+	await _shot("graineterie_facade_porte")
+	_face_from(game, Vector3(door.x - 0.3, 0, door.z - 1.0), gs)
+	await _frames(30)
+	await _shot("graineterie_interieur_comptoir")
+	print("  captures des commerces enregistrées")
 
 
 func _size_from_args() -> void:

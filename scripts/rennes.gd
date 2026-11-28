@@ -753,7 +753,7 @@ func _boutique_vetements(ox: float) -> void:
 	w.box(w, Vector3(cx + hw, h * 0.5, cz), Vector3(0.2, h, hd * 2.0), wall)
 	var zs := cz + hd
 	var door_l := cx - 1.9          # porte : 1,4 m de large
-	w.add_poi("vetements", "sainte_anne", "Fil & Aiguille", "Vêtements et cabine d'essayage", "shop", Vector3(cx - 1.2, 0, cz + hd + 0.3))
+	w.add_poi("vetements", "sainte_anne", "Fil & Aiguille", "Vêtements et cabine d'essayage", "shop", Vector3(cx - 1.2, 0, cz + hd + 0.3), Rect2(cx - hw, cz - hd, hw * 2.0, hd * 2.0))
 	var door_r := cx - 0.5
 	for seg in [[cx - hw, door_l], [door_r, cx + hw]]:
 		var x0: float = seg[0]

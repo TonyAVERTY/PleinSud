@@ -7,11 +7,11 @@ const MINUTES_PER_STOP := 3           # durée de jeu par station
 
 # zones jouables : origine dans le monde, rectangle marchable (local), arrivée depuis le métro
 const ZONES := {
-	"gares": {"name": "Gares", "origin": Vector3(0, 0, 0), "rect": Rect2(-24, -7, 48, 16),
+	"gares": {"name": "Gares", "origin": Vector3(0, 0, 0), "rect": Rect2(-24, -7, 48, 24),
 		"arrive": Vector3(15.6, 0.05, 3.2), "yaw": PI},
 	"cdg": {"name": "Charles-de-Gaulle", "origin": Vector3(200, 0, 0), "rect": Rect2(-26, -18, 52, 36),
 		"arrive": Vector3(-18.0, 0.05, 9.2), "yaw": -PI / 2.0},
-	"republique": {"name": "République", "origin": Vector3(400, 0, 0), "rect": Rect2(-26, -18, 52, 36),
+	"republique": {"name": "République", "origin": Vector3(400, 0, 0), "rect": Rect2(-26, -23, 52, 41),
 		"arrive": Vector3(18.0, 0.05, 11.5), "yaw": PI / 2.0},
 	"sainte_anne": {"name": "Sainte-Anne", "origin": Vector3(600, 0, 0), "rect": Rect2(-26, -18, 52, 36),
 		"arrive": Vector3(0.0, 0.05, 11.0), "yaw": 0.0},

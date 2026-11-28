@@ -15,6 +15,7 @@ const Variants := preload("res://scripts/variants.gd")
 const YanisCalls := preload("res://scripts/yanis_calls.gd")
 const Chargement := preload("res://scripts/chargement.gd")
 const MapPlan := preload("res://scripts/map_plan.gd")
+const Missions := preload("res://scripts/missions.gd")
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -333,6 +334,8 @@ func _ready() -> void:
 		ui.notify_message()
 	_update_zone()
 	_discover(zone, false)
+	mission_sync()
+	_missions_check.call_deferred()
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
 	for a in OS.get_cmdline_user_args():
@@ -356,13 +359,26 @@ func _state() -> Dictionary:
 		"lots": camp.lots, "ingredients": camp.ingredients, "classic_seeds": camp.classic_seeds, "seed_shop_zone": Balance.SEED_SHOP_ZONE, "selected_lot": camp.selected_lot,
 		"customers": camp.known_state(), "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
 		"pending": camp.pending_choices(),
-		"daily": _daily_view(), "daily_done": camp.daily_all_done(day),
+		"daily": _daily_view(), "daily_done": camp.daily_all_done(day), "missions": _missions_view(),
 		"car": camp.owns_car, "crypto": camp.has_crypto, "police": int(camp.police["level"]),
 		"car_price": Balance.CAR_PRICE, "phone_price": Balance.PHONE_PRICE,
 		"can_buy_car": camp.can_buy("car"), "can_buy_phone": camp.can_buy("phone"),
 		"police_log": camp.police["log"], "summon_day": int(camp.police["summon_day"]),
 		"summon_status": str(camp.police["summon_status"]), "decisions": camp.decisions,
 	}
+
+
+func _missions_view() -> Array:
+	var out: Array = []
+	for id in Missions.ORDER:
+		if not camp.missions.has(id):
+			continue
+		var m: Dictionary = camp.missions[id]
+		var steps := Missions.steps_of(id)
+		var st := camp.mission_step(id)
+		out.append({"id": id, "title": Missions.title_of(id), "done": m["state"] == "done", "step": int(m["step"]), "steps": steps.size(),
+			"text": str(st.get("text", "")), "poi": str(st.get("poi", "")), "followed": camp.map_target == str(st.get("poi", "-"))})
+	return out
 
 
 func _daily_view() -> Array:
@@ -731,6 +747,7 @@ func toggle_phone() -> void:
 		ui.show_phone(false)
 		player.controls_enabled = true
 		_set_mouse(true)
+		_missions_check.call_deferred()
 	else:
 		phone_open = true
 		ui.show_phone(true)
@@ -1037,6 +1054,7 @@ func _advance_day() -> void:
 	var before := camp.money
 	var ev := camp.new_day(day)
 	_sync_referrals()
+	mission_sync()
 	if not ev.is_empty():
 		ui.toast(" ".join(ev), 7.0)
 		GameSettings.play_sfx("nope")
@@ -2996,6 +3014,8 @@ func fitting_select(id: String) -> void:
 	_fit_worn[_fit_slot] = id
 	player.apply_outfit(_fit_worn)
 	GameSettings.play_sfx("click")
+	if id != str(_fit_entry.get(_fit_slot, "")) and camp.mission_at("cabine") != "":
+		_mission_done_step("vetements", "Essayé : %s. Montre-toi maintenant à la vendeuse." % Wardrobe.ITEMS[id]["name"])
 	_fit_refresh()
 
 
@@ -3183,6 +3203,9 @@ func _route_dest() -> Vector3:
 	if t.is_empty():
 		return Vector3.INF
 	if t["zone"] == zone:
+		var sp := _mission_spot_point(str(t["id"]))
+		if sp != Vector3.INF and _inside_poi(str(t["id"])):
+			return sp
 		return t["door"]
 	var m: Dictionary = world.poi("metro_" + zone)
 	return m["door"] if not m.is_empty() else Vector3.INF
@@ -3215,6 +3238,17 @@ func map_guidance() -> String:
 	if t.is_empty():
 		return ""
 	var d := map_distance()
+	var mid := camp.mission_active()
+	var mstep := camp.mission_step(mid)
+	if not mstep.is_empty() and mstep["poi"] == t["id"]:
+		if t["zone"] == zone and _inside_poi(str(t["id"])):
+			return "Mission : %s" % mstep["text"]
+		var g := _guidance_core(t, d)
+		return "Mission : %s\n%s" % [mstep["text"], g]
+	return _guidance_core(t, d)
+
+
+func _guidance_core(t: Dictionary, d: float) -> String:
 	if t["zone"] == zone:
 		if d >= 0.0 and d < 2.5:
 			return "Tu es devant : %s." % t["name"]
@@ -3247,6 +3281,118 @@ func _discover(z: String, announce: bool) -> void:
 			if p["zone"] == z and p["kind"] == "shop":
 				names.append(p["name"])
 		ui.toast("Nouveau quartier sur ta carte : %s.%s" % [Transit.station_name(z), (" Commerces : %s." % ", ".join(names)) if not names.is_empty() else ""], 6.0)
+
+
+# ---------- missions de découverte ----------
+
+func _inside_poi(id: String) -> bool:
+	var p: Dictionary = world.poi(id)
+	if p.is_empty() or (p["inside"] as Rect2).size == Vector2.ZERO:
+		return false
+	var gp := player.global_position
+	return (p["inside"] as Rect2).has_point(Vector2(gp.x, gp.z)) and Transit.zone_at(gp) == p["zone"]
+
+
+func _mission_spot_point(poi_id: String) -> Vector3:
+	var st := camp.mission_step(camp.mission_active())
+	if st.is_empty() or st["poi"] != poi_id or not world.spots.has(str(st["spot"])):
+		return Vector3.INF
+	var pt: Vector3 = world.spots[str(st["spot"])]["point"]
+	return Vector3(pt.x, 0.0, pt.z)
+
+
+func mission_sync() -> void:
+	# Le téléphone et la carte suivent la même étape : le repère de la carte est le lieu de l'étape en cours.
+	var id := camp.mission_active()
+	var st := camp.mission_step(id)
+	if not st.is_empty():
+		camp.map_target = str(st["poi"])
+	_route_t = -1.0
+
+
+func _missions_check() -> void:
+	# Première mission : proposée quand l'introduction est terminée (messages lus) ; les suivantes au réveil.
+	if not camp.missions.has(Missions.ORDER[0]) and camp.unread() == 0 and not fresh_intro_pending():
+		camp.mission_offer(Missions.ORDER[0], day)
+		mission_sync()
+		ui.notify_message()
+		_refresh()
+
+
+func fresh_intro_pending() -> bool:
+	return epilogue or finished
+
+
+func _mission_done_step(id: String, text: String) -> void:
+	var finished_now := camp.mission_advance(id, day)
+	if finished_now:
+		if camp.map_target == str(Missions.steps_of(id)[-1]["poi"]):
+			camp.map_target = ""
+		ui.toast("%s\nMission terminée : %s." % [text, Missions.title_of(id)], 7.0)
+		GameSettings.play_sfx("message")
+	else:
+		ui.toast(text, 6.0)
+		GameSettings.play_sfx("click")
+	mission_sync()
+	_refresh()
+
+
+func _mission_spot(id: String) -> String:
+	# Retourne "" pour laisser le point d'interaction faire son travail habituel.
+	match id:
+		"laverie_centrale":
+			if not _inside_poi("laverie"):
+				return "outside"
+			confirm_purchase("Laverie Ker Écume", "Une machine : lavage à 40 °C, 30 min", 3, func():
+				var before := camp.money
+				camp.money -= 3
+				_money_event(before)
+				if camp.mission_at("laverie_centrale") == "laverie":
+					_mission_done_step("laverie", "La machine n° 2 démarre. Maryse te fait signe.")
+				else:
+					ui.toast("La machine n° 2 démarre. Ton linge sera propre dans 30 minutes.", 5.0)
+				_check_debt_end())
+			return "laverie_centrale"
+		"laverie_gerante":
+			if not _inside_poi("laverie"):
+				return "outside"
+			if camp.mission_at("laverie_gerante") == "laverie":
+				var before2 := camp.money
+				camp.money += 3
+				_money_event(before2)
+				open_dialog("Maryse · laverie Ker Écume", "« Voilà, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
+					[{"label": "Merci, Maryse.", "do": "close"}])
+				_mission_done_step("laverie", "Maryse te rembourse ta première machine (+3 €).")
+				return "maryse"
+			open_dialog("Maryse · laverie Ker Écume", ["« Les machines du fond sont les plus rapides. »", "« Pense à vider les filtres du séchoir, tout le monde oublie. »", "« Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir. »"][day % 3],
+				[{"label": "À plus tard.", "do": "close"}])
+			return "maryse"
+		"graineterie":
+			if camp.mission_at("graineterie") == "graineterie" and _inside_poi("graineterie"):
+				camp.ingredients["mouette"] = int(camp.ingredients.get("mouette", 0)) + 1
+				open_dialog("Graineterie des Quais", "Le vendeur te tend un sachet : « Un échantillon de Blue Dream, offert. Au studio, ouvre ton bac de culture quand il est vide : tu choisis la variété dans la liste. »",
+					[{"label": "Merci.", "do": "close"}])
+				_mission_done_step("graineterie", "Échantillon reçu : 1 graine de Blue Dream. Rentre au studio, au bac de culture.")
+				return "sample"
+		"pot":
+			if camp.mission_at("pot") == "graineterie":
+				var tip := "Quand le bac est vide, Blue Dream apparaît dans la liste des graines : c'est là que tu choisis ta variété." if camp.pot["state"] != "empty" else "Le bac est vide : choisis Blue Dream dans la liste pour planter ta variété."
+				_mission_done_step("graineterie", tip)
+		"vetements":
+			if camp.mission_at("vetements") == "vetements" and _inside_poi("vetements"):
+				var gift := "tshirt_blanc"
+				var gift_txt := "Elle t'offre un T-shirt blanc, à porter quand tu veux (cabine)."
+				if camp.owns_clothing(gift):
+					var before3 := camp.money
+					camp.money += 5
+					_money_event(before3)
+					gift_txt = "Tu as déjà le T-shirt blanc : elle te rend 5 € sur ton prochain passage, tout de suite."
+				else:
+					camp.wardrobe_owned.append(gift)
+				open_dialog("Vendeuse · Fil & Aiguille", "« Ça vous va très bien, vraiment. » %s" % gift_txt, [{"label": "Merci !", "do": "close"}])
+				_mission_done_step("vetements", "Tu t'es montré à la vendeuse.")
+				return "shown"
+	return ""
 
 
 func toggle_map() -> void:
@@ -3465,6 +3611,9 @@ func _sync_stock() -> void:
 
 
 func _use_spot(id: String) -> String:
+	var mh := _mission_spot(id)
+	if mh != "":
+		return mh
 	if id.begins_with("metro_"):
 		return "metro" if open_metro(id.trim_prefix("metro_")) else ""
 	if id == "train":
@@ -3724,9 +3873,13 @@ func _interaction_now() -> Array:
 				"laptop":
 					return ["interact", "Consulter tes comptes"]
 				"graineterie":
-					return ["interact", "Boutique de graines"]
+					return ["interact", "Demander l'échantillon" if camp.mission_at("graineterie") != "" else "Boutique de graines"]
+				"laverie_centrale":
+					return ["interact", "Payer une machine (3 €)"] if _inside_poi("laverie") else ["", ""]
+				"laverie_gerante":
+					return ["interact", "Parler à Maryse"] if _inside_poi("laverie") else ["", ""]
 				"vetements":
-					return ["interact", "Parler à la vendeuse"]
+					return ["interact", "Te montrer à la vendeuse" if camp.mission_at("vetements") != "" else "Parler à la vendeuse"]
 				"cabine":
 					return ["interact", "Essayer des vêtements"]
 				"pot":

@@ -667,11 +667,12 @@ func set_door(open: bool) -> void:
 		door_body.collision_layer = 1      # le battant garde sa collision, ouvert (replié contre le jambage) comme fermé
 
 
-func add_poi(id: String, zone_id: String, pname: String, activity: String, kind: String, door: Vector3) -> void:
+func add_poi(id: String, zone_id: String, pname: String, activity: String, kind: String, door: Vector3, inside := Rect2()) -> void:
+	# inside : emprise intérieure (x, z monde) ; les étapes de mission ne se valident qu'à l'intérieur
 	for p in map_pois:
 		if p["id"] == id:
 			return
-	map_pois.append({"id": id, "zone": zone_id, "name": pname, "activity": activity, "kind": kind, "door": door})
+	map_pois.append({"id": id, "zone": zone_id, "name": pname, "activity": activity, "kind": kind, "door": door, "inside": inside})
 
 
 func poi(id: String) -> Dictionary:
@@ -1127,7 +1128,6 @@ func _studio_window(sx: float) -> void:
 func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color: Color, face_z: float, normal: float, door_slot := 2) -> void:
 	var wall := surf(kind, color, 0.9, 0.95, 0.4)
 	var bd := d - SHELL_T
-	box(self, Vector3(cx, h * 0.5, face_z - normal * (SHELL_T + bd * 0.5)), Vector3(w, h, bd), Color.WHITE, true, 0.0, 1.0, wall)
 	var st: Dictionary = STYLES.get(facade_style, STYLES["gares"])
 	var ground_xs: Array = []
 	var upper_xs: Array = []
@@ -1150,6 +1150,7 @@ func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color
 		upper_xs.append(sx)
 		sx += 3.0
 		sk += 1
+	_block_core(cx, w, d, h, face_z, normal, wall, shops)
 	_shell_row(cx, w, 0.0, 3.4, 1.05, 2.55, ground_xs, face_z, normal, wall)
 	# étages : une rangée de fenêtres tous les 3,1 m jusqu'au toit
 	var floors: Array = []
@@ -1213,9 +1214,106 @@ func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color
 	box(self, Vector3(cx, h - 0.05, face_z + normal * 0.2), Vector3(w + 0.1, 0.12, 0.14), Color(0.5, 0.52, 0.55), false)
 
 
+const SEED_ROOM_D := 3.0     # profondeur ajoutée derrière la vitrine de la graineterie (boutique visitable)
+
+
+func _block_core(cx: float, w: float, d: float, h: float, face_z: float, normal: float, wall: Material, shops: Dictionary) -> void:
+	# Volume plein derrière la façade. Une graineterie y creuse sa boutique (largeur de la vitrine, SEED_ROOM_D de plus).
+	var bd := d - SHELL_T
+	var gx := INF
+	for sx in shops:
+		if shops[sx][0] == "graines":
+			gx = sx
+	var room := minf(SEED_ROOM_D, bd - 0.3)
+	if gx == INF or room < 1.5:
+		box(self, Vector3(cx, h * 0.5, face_z - normal * (SHELL_T + bd * 0.5)), Vector3(w, h, bd), Color.WHITE, true, 0.0, 1.0, wall)
+		return
+	var x0 := gx - SHOP_W * 0.5
+	var x1 := gx + SHOP_W * 0.5
+	var l := cx - w * 0.5
+	var r := cx + w * 0.5
+	box(self, Vector3((l + x0) * 0.5, h * 0.5, face_z - normal * (SHELL_T + bd * 0.5)), Vector3(x0 - l, h, bd), Color.WHITE, true, 0.0, 1.0, wall)
+	box(self, Vector3((x1 + r) * 0.5, h * 0.5, face_z - normal * (SHELL_T + bd * 0.5)), Vector3(r - x1, h, bd), Color.WHITE, true, 0.0, 1.0, wall)
+	var back := bd - room
+	box(self, Vector3(gx, h * 0.5, face_z - normal * (SHELL_T + room + back * 0.5)), Vector3(SHOP_W, h, back), Color.WHITE, true, 0.0, 1.0, wall)
+	box(self, Vector3(gx, (2.8 + h) * 0.5, face_z - normal * (SHELL_T + room * 0.5)), Vector3(SHOP_W, h - 2.8, room), Color.WHITE, true, 0.0, 1.0, wall)
+
+
+func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st: Dictionary) -> void:
+	# Graineterie visitable : vitrine à gauche, porte ouverte de 1,35 m à droite, boutique de 2,4 × 5,2 m,
+	# étagères de sachets, comptoir au fond, vendeur derrière. Le point d'interaction est le comptoir (à l'intérieur).
+	var fr: Color = st["frame"]
+	var z := face_z - normal * 0.05
+	var depth := SHELL_T + SEED_ROOM_D
+	var inner := func(dz: float) -> float: return face_z - normal * dz
+	# menuiserie : montants, linteau, vitrine (gauche, avec collision) et porte ouverte (droite)
+	for k in [-1.0, 1.0]:
+		box(self, Vector3(x + k * (SHOP_W * 0.5 - 0.04), 1.3, z), Vector3(0.08, 2.6, 0.14), fr, false)
+	box(self, Vector3(x, 2.56, z), Vector3(SHOP_W, 0.08, 0.14), fr, false)
+	var gl0 := x - SHOP_W * 0.5 + 0.06
+	var gl1 := x - 0.2
+	box(self, Vector3((gl0 + gl1) * 0.5, 0.17, z), Vector3(gl1 - gl0, 0.34, 0.16), fr, false)                 # soubassement de la vitrine
+	box(self, Vector3(gl1, 1.3, z), Vector3(0.06, 2.6, 0.12), fr, false)                                         # montant de la porte
+	var pane := box(self, Vector3((gl0 + gl1) * 0.5, 1.45, z), Vector3(gl1 - gl0, 2.2, 0.03), Color.WHITE, true, 0.0, 1.0, glass_material(0.08))
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# battant vitré ouvert, rabattu contre le mur intérieur droit (pas de collision)
+	var hinge_x := x + SHOP_W * 0.5 - 0.1
+	var leaf := box(self, Vector3(hinge_x - 0.03, 1.15, inner.call(0.75)), Vector3(0.04, 2.2, 1.25), Color.WHITE, false, 0.0, 1.0, glass_material(0.1))
+	leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	box(self, Vector3(hinge_x - 0.03, 2.28, inner.call(0.75)), Vector3(0.06, 0.06, 1.25), fr, false)
+	box(self, Vector3(hinge_x - 0.03, 0.04, inner.call(0.75)), Vector3(0.06, 0.06, 1.25), fr, false)
+	# intérieur : sol, murs clairs, plafond, lumière
+	var room_c: float = inner.call(depth * 0.5)
+	box(self, Vector3(x, 0.012, room_c), Vector3(SHOP_W - 0.02, 0.02, depth - 0.1), Color(0.55, 0.42, 0.3), false)
+	box(self, Vector3(x - SHOP_W * 0.5 + 0.02, 1.4, room_c), Vector3(0.04, 2.8, depth - 0.1), Color(0.86, 0.84, 0.76), false)
+	box(self, Vector3(x + SHOP_W * 0.5 - 0.02, 1.4, room_c), Vector3(0.04, 2.8, depth - 0.1), Color(0.86, 0.84, 0.76), false)
+	box(self, Vector3(x, 1.4, inner.call(depth - 0.02)), Vector3(SHOP_W, 2.8, 0.04), Color(0.62, 0.74, 0.55), false)
+	box(self, Vector3(x, 2.79, room_c), Vector3(SHOP_W, 0.02, depth), Color(0.92, 0.9, 0.85), false)
+	box(self, Vector3(x, 2.76, inner.call(depth * 0.5)), Vector3(0.25, 0.03, 2.4), Color(1.0, 0.97, 0.88), false, 1.2)
+	omni(Vector3(x, 2.45, inner.call(1.6)), Color(1.0, 0.94, 0.82), 1.1, 5.0).set_meta("day", true)
+	omni(Vector3(x, 2.45, inner.call(3.9)), Color(1.0, 0.94, 0.82), 1.1, 5.0).set_meta("day", true)
+	# étagères de sachets le long du mur gauche (collision basse : on ne traverse pas les rayonnages)
+	var shelf_x := x - SHOP_W * 0.5 + 0.22
+	solid_box(Vector3(shelf_x, 0.9, inner.call(2.5)), Vector3(0.36, 1.8, 2.9))
+	for k in range(4):
+		var yy := 0.35 + k * 0.45
+		box(self, Vector3(shelf_x, yy, inner.call(2.5)), Vector3(0.36, 0.03, 2.9), Color(0.5, 0.36, 0.22), false)
+		for j in range(9):
+			var pc: Color = [Color(0.85, 0.35, 0.3), Color(0.35, 0.6, 0.3), Color(0.9, 0.75, 0.3), Color(0.4, 0.5, 0.8), Color(0.7, 0.45, 0.7)][(j + k) % 5]
+			box(self, Vector3(shelf_x + 0.05, yy + 0.12, inner.call(1.25 + j * 0.3)), Vector3(0.04, 0.2, 0.14), pc, false)
+	box(self, Vector3(shelf_x, 1.85, inner.call(2.5)), Vector3(0.38, 0.06, 2.95), Color(0.45, 0.32, 0.2), false)
+	# comptoir au fond (laisse un passage côté droit pour le vendeur)
+	var cz: float = inner.call(depth - 1.25)
+	box(self, Vector3(x - 0.25, 0.5, cz), Vector3(1.5, 1.0, 0.5), Color(0.48, 0.34, 0.22))
+	box(self, Vector3(x - 0.25, 1.02, cz), Vector3(1.6, 0.05, 0.6), Color(0.72, 0.6, 0.42), false)
+	box(self, Vector3(x - 0.55, 1.12, cz), Vector3(0.3, 0.15, 0.22), Color(0.2, 0.2, 0.22), false)            # caisse
+	for j in range(5):
+		box(self, Vector3(x - 0.15 + j * 0.09, 1.1, cz + normal * 0.1), Vector3(0.06, 0.12, 0.02), Color(0.35, 0.6, 0.3).lightened(j * 0.08), false)
+	box(self, Vector3(x + SHOP_W * 0.5 - 0.15, 0.5, cz), Vector3(0.1, 1.0, 0.5), Color(0.48, 0.34, 0.22))      # battant du comptoir
+	var seller := Node3D.new()
+	seller.position = Vector3(x - 0.3, 0.0, inner.call(depth - 0.55))
+	seller.rotation.y = 0.0 if normal > 0.0 else PI
+	add_child(seller)
+	attach_person_model(seller, "crowd_2", "")
+	spots["graineterie"] = {"point": Vector3(x - 0.25, 1.15, cz + normal * 0.2), "dot": 0.85}
+	add_poi("graineterie", Transit.zone_at(Vector3(x, 0.5, face_z + normal * 0.5)), sname, "Graines de culture : classiques et variétés", "shop", Vector3(x + 0.48, 0, face_z + normal * 0.3),
+		Rect2(x - SHOP_W * 0.5, minf(face_z, face_z - normal * depth), SHOP_W, depth))
+	# enseigne
+	var sz := face_z + normal * 0.06
+	box(self, Vector3(x, 2.98, sz), Vector3(SHOP_W + 0.3, 0.46, 0.08), st["sign"], false)
+	var px := minf(0.0058, (SHOP_W + 0.1) / (float(sname.length()) * 36.0))
+	var lb := text3d(self, sname.to_upper(), Vector3(x, 2.98, sz + normal * 0.045), px, Color(0.97, 0.93, 0.82), normal < 0.0, 0)
+	lb.name = "Enseigne"
+	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	front_glows.append(glow)
+
+
 func _planned_shop(x: float) -> Array:
+	# un commerce prévu n'est posé qu'une fois (deux façades d'une même rue couvrent souvent la même abscisse)
 	for p in shops_plan:
-		if absf(float(p["x"]) - x) < 1.55:
+		if absf(float(p["x"]) - x) < 1.55 and not bool(p.get("used", false)):
+			p["used"] = true
 			return [p["type"], p["name"]]
 	return []
 
@@ -1234,6 +1332,9 @@ func _window_rail(x: float, y: float, face_z: float, normal: float, kind: String
 
 func _shopfront(x: float, face_z: float, normal: float, type: String, sname: String, st: Dictionary) -> void:
 	# Devanture : intérieur modélisé (premiers mètres), menuiserie, vitrage, enseigne lisible, store pour les métiers de bouche.
+	if type == "graines":
+		_seed_shop_front(x, face_z, normal, sname, st)
+		return
 	var yaw := 0.0 if normal > 0.0 else PI
 	var model_type := "epicerie" if type == "graines" else type          # la graineterie réutilise l'intérieur de l'épicerie (étagères)
 	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.0, face_z - normal * 0.1), yaw, 32.0)
@@ -1265,15 +1366,6 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, face_z + normal * 0.2), Vector3(0.05, 0.05, 0.4), Color(0.2, 0.2, 0.2), false)
 		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.08, 0.5, 0.16), Color(0.1, 0.85, 0.35), false, 1.5)
 		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.08, 0.16, 0.5), Color(0.1, 0.85, 0.35), false, 1.5)
-	if type == "graines":
-		# vendeur derrière son comptoir (visible à travers la vitre) ; on interagit depuis le trottoir, devant la porte
-		var seller := Node3D.new()
-		seller.position = Vector3(x + 0.1, 0.0, face_z - normal * 1.45)
-		seller.rotation.y = 0.0 if normal > 0.0 else PI
-		add_child(seller)
-		attach_person_model(seller, "crowd_2", "")
-		spots["graineterie"] = {"point": Vector3(x, 1.25, face_z + normal * 0.85), "dot": 0.85}
-		add_poi("graineterie", Transit.zone_at(Vector3(x, 0.5, face_z + normal * 0.5)), sname, "Graines de culture : classiques et variétés", "shop", Vector3(x, 0, face_z + normal * 0.3))
 	# lumière de la vitrine sur le trottoir (de nuit)
 	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1349,7 +1441,7 @@ func _studio() -> void:
 		box(door_pivot, Vector3(1.0, 1.1, -0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
 		box(door_pivot, Vector3(1.0, 1.1, 0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
 	spots["door"] = {"point": Vector3(0, 1.1, -1.1), "dot": 0.8}
-	add_poi("studio", "gares", "Studio", "Chez toi : lit, bac de culture, ordinateur", "home", Vector3(0, 0, -0.85))
+	add_poi("studio", "gares", "Studio", "Chez toi : lit, bac de culture, ordinateur", "home", Vector3(0, 0, -0.85), Rect2(-3.2, -7.0, 6.4, 5.9))
 	box(self, Vector3(0, 3.3, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))
 	box(self, Vector3(0, 5.45, -4.05), Vector3(6.4, 4.1, 6.1), Color.WHITE, true, 0.0, 1.0, surf(0, Color(0.52, 0.54, 0.58), 0.9, 0.95, 0.4))
 	var roof := MeshInstance3D.new()
@@ -1503,7 +1595,7 @@ func _street_props_rest() -> void:
 
 
 func _laverie() -> void:
-	add_poi("laverie", "gares", "Laverie Ker Écume", "Laverie automatique · Loïc y attend ses commandes", "shop", Vector3(15.0, 0, 8.85))
+	add_poi("laverie", "gares", "Laverie Ker Écume", "Laverie automatique · Maryse, la gérante, tient la centrale", "shop", Vector3(15.0, 0, 8.85), Rect2(5.8, 9.2, 10.9, 7.55))
 	var teal := Color(0.2, 0.52, 0.54)
 	var lav := surf(1, teal, 1.0, 0.8, 0.3)
 	var inside := model(self, "res://assets/props/laverie.glb", Vector3.ZERO, 0.0, 60.0)
@@ -1521,7 +1613,7 @@ func _laverie() -> void:
 				[10.2, 7.0, 2.45, 3.1], [15.0, 1.3, 2.3, 3.1]]:
 			box(self, Vector3(seg[0], (seg[2] + seg[3]) * 0.5, fz), Vector3(seg[1], seg[3] - seg[2], 0.26), Color.WHITE, true, 0.0, 1.0, lav)
 		solid_box(Vector3(10.2, 1.575, 9.1), Vector3(7.0, 1.75, 0.06))        # vitrine
-		solid_box(Vector3(15.0, 1.15, 9.12), Vector3(1.3, 2.3, 0.08))         # porte vitrée (fermée)
+		_laverie_inside(inside)
 		omni(Vector3(9.0, 2.6, 12.5), Color(0.92, 0.97, 1.0), 1.3, 9.0).set_meta("day", true)
 		contact_shadow(self, Vector2(5.6, 1.1), Vector3(9.15, 0.02, 16.33), 0.5)      # rangée de lave-linge
 		contact_shadow(self, Vector2(1.1, 2.3), Vector3(16.3, 0.02, 13.9), 0.5)       # séchoirs
@@ -1542,6 +1634,34 @@ func _laverie() -> void:
 	if inside == null:
 		_old_laverie_front(fr)
 	_laverie_rest(teal, fr)
+
+
+func _laverie_inside(inside: Node3D) -> void:
+	# Laverie visitable : la vitre d'origine (vitrine + porte d'un seul tenant) est remplacée par une vitrine
+	# et un battant ouvert ; le mobilier reçoit ses collisions ; Maryse, la gérante, tient la centrale de paiement.
+	for c in inside.find_children("Verre_vitrine", "MeshInstance3D", true, false):
+		(c as MeshInstance3D).visible = false
+	var g := box(self, Vector3(10.2, 1.575, 9.094), Vector3(7.0, 1.75, 0.03), Color.WHITE, false, 0.0, 1.0, glass_material(0.1))
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var leaf := box(self, Vector3(14.38, 1.15, 9.78), Vector3(0.04, 2.25, 1.25), Color.WHITE, false, 0.0, 1.0, glass_material(0.12))
+	leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF          # battant ouvert vers l'intérieur, contre le muret
+	box(self, Vector3(14.38, 2.29, 9.78), Vector3(0.06, 0.05, 1.25), Color(0.75, 0.77, 0.8), false)
+	box(self, Vector3(14.38, 0.03, 9.78), Vector3(0.06, 0.05, 1.25), Color(0.75, 0.77, 0.8), false)
+	# collisions du mobilier (le modèle n'en a pas)
+	solid_box(Vector3(8.68, 0.55, 16.32), Vector3(5.0, 1.1, 0.8))      # lave-linge du fond
+	solid_box(Vector3(16.3, 0.95, 13.9), Vector3(1.0, 1.9, 2.3))       # séchoirs
+	solid_box(Vector3(10.9, 0.45, 13.0), Vector3(2.8, 0.9, 1.2))       # table de pliage
+	solid_box(Vector3(16.45, 0.85, 10.2), Vector3(0.45, 1.7, 0.65))     # centrale de paiement
+	# Maryse, gérante, près de la centrale ; on lui parle, on paie une machine à la centrale
+	var m := Node3D.new()
+	m.position = Vector3(15.3, 0.0, 11.6)
+	m.rotation.y = PI * 0.75
+	add_child(m)
+	attach_person_model(m, "crowd_3", "")
+	solid_box(Vector3(15.3, 0.9, 11.6), Vector3(0.5, 1.8, 0.5))
+	spots["laverie_gerante"] = {"point": Vector3(15.3, 1.55, 11.6), "dot": 0.85}
+	spots["laverie_centrale"] = {"point": Vector3(16.2, 1.25, 10.2), "dot": 0.85}
+	spots["laverie_machine"] = {"point": Vector3(7.61, 0.75, 15.9), "dot": 0.85}
 
 
 func _old_laverie_front(fr: Color) -> void:

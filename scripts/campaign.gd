@@ -6,6 +6,7 @@ const B := preload("res://scripts/balance.gd")
 const V := preload("res://scripts/variants.gd")
 const W := preload("res://scripts/wardrobe.gd")
 const Transit := preload("res://scripts/transit.gd")
+const M := preload("res://scripts/missions.gd")
 
 var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
 var wardrobe_worn: Dictionary = W.DEFAULT_WORN.duplicate()   # tenue portée : emplacement -> article
@@ -114,6 +115,7 @@ var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, targe
 var earned_today := 0
 var visited_today: Array = []
 var map_discovered: Array = ["gares"]   # quartiers révélés sur la carte (Gares au départ)
+var missions: Dictionary = {}          # missions de découverte : id -> {"state": "active" | "done", "step", "day", "done_day"}
 var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
 
@@ -861,7 +863,67 @@ func new_day(day: int) -> Array:
 	earned_today = 0
 	visited_today = []
 	build_daily(day)
+	missions_new_day(day)
 	return ev
+
+
+# ---------- missions de découverte ----------
+
+func mission_offer(id: String, day: int) -> bool:
+	if missions.has(id) or not M.DEFS.has(id):
+		return false
+	missions[id] = {"state": "active", "step": 0, "day": day, "done_day": 0}
+	add_notif("mission_" + id, M.DEFS[id]["from"], M.title_of(id), M.DEFS[id]["offer"])
+	return true
+
+
+func missions_new_day(day: int) -> String:
+	# Propose la mission suivante quand la précédente est terminée depuis au moins un jour. Une seule par jour.
+	for i in range(1, M.ORDER.size()):
+		var id: String = M.ORDER[i]
+		if missions.has(id):
+			continue
+		var prev: Dictionary = missions.get(M.ORDER[i - 1], {})
+		if not prev.is_empty() and prev["state"] == "done" and day > int(prev["done_day"]):
+			mission_offer(id, day)
+			return id
+		return ""
+	return ""
+
+
+func mission_active() -> String:
+	for id in M.ORDER:
+		if missions.has(id) and missions[id]["state"] == "active":
+			return id
+	return ""
+
+
+func mission_step(id: String) -> Dictionary:
+	if not missions.has(id) or missions[id]["state"] != "active":
+		return {}
+	var steps := M.steps_of(id)
+	var i := int(missions[id]["step"])
+	return steps[i] if i < steps.size() else {}
+
+
+func mission_at(spot: String) -> String:
+	# mission dont l'étape en cours se valide à ce point d'interaction
+	var id := mission_active()
+	if id != "" and str(mission_step(id).get("spot", "")) == spot:
+		return id
+	return ""
+
+
+func mission_advance(id: String, day: int) -> bool:
+	# Passe à l'étape suivante ; retourne true si la mission vient d'être terminée. Jamais deux fois la même étape.
+	if not missions.has(id) or missions[id]["state"] != "active":
+		return false
+	missions[id]["step"] = int(missions[id]["step"]) + 1
+	if int(missions[id]["step"]) >= M.steps_of(id).size():
+		missions[id]["state"] = "done"
+		missions[id]["done_day"] = day
+		return true
+	return false
 
 
 func _expire_promises(day: int, ev: Array) -> void:
@@ -1498,7 +1560,7 @@ func to_dict() -> Dictionary:
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
 		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
-		"map_discovered": map_discovered.duplicate(), "map_target": map_target,
+		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true),
 	}
 
 
@@ -1615,6 +1677,15 @@ func from_dict(d: Dictionary) -> void:
 		if Transit.ZONES.has(str(z)) and not map_discovered.has(str(z)):
 			map_discovered.append(str(z))
 	map_target = str(d.get("map_target", ""))
+	missions = {}
+	var ms: Variant = d.get("missions", {})
+	if typeof(ms) == TYPE_DICTIONARY:
+		for k in ms:
+			if M.DEFS.has(k) and typeof(ms[k]) == TYPE_DICTIONARY:
+				var st := str(ms[k].get("state", "active"))
+				missions[k] = {"state": st if st in ["active", "done"] else "active",
+					"step": clampi(int(ms[k].get("step", 0)), 0, M.steps_of(k).size()),
+					"day": int(ms[k].get("day", 1)), "done_day": int(ms[k].get("done_day", 0))}
 	daily_flags = {}
 	var fl: Variant = d.get("daily_flags", {})
 	if typeof(fl) == TYPE_DICTIONARY:
