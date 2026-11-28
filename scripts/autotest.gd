@@ -129,12 +129,20 @@ func run(game: Node, mode: String) -> void:
 			await _test_carte2(game)
 		"missions":
 			await _test_missions(game)
+		"personnage":
+			await _test_personnage(game)
+		"ancienne1":
+			await _test_ancienne1(game)
+		"ancienne2":
+			await _test_ancienne2(game)
 		"missions2":
 			await _test_missions2(game)
 		"shots_carte":
 			await _shots_carte(game)
 		"shots_commerces":
 			await _shots_commerces(game)
+		"shots_hero":
+			await _shots_hero(game)
 		"reveil2":
 			await _test_reveil2(game)
 		"persist2":
@@ -4971,6 +4979,198 @@ func _test_missions2(game: Node) -> void:
 		DirAccess.rename_absolute(MISSION_BACKUP, SaveManager.slot_path(MISSION_SLOT))
 
 
+const CC := preload("res://scripts/character_creator.gd")
+const SLOT3_BACKUP := "user://_test_hero_slot3.json"
+
+
+func _keep_slot3() -> void:
+	var sp := SaveManager.slot_path(3)
+	if FileAccess.file_exists(SLOT3_BACKUP):
+		DirAccess.remove_absolute(SLOT3_BACKUP)
+	if FileAccess.file_exists(sp):
+		DirAccess.copy_absolute(sp, SLOT3_BACKUP)
+
+
+func _restore_slot3() -> void:
+	SaveManager.delete_slot(3)
+	if FileAccess.file_exists(SLOT3_BACKUP):
+		DirAccess.rename_absolute(SLOT3_BACKUP, SaveManager.slot_path(3))
+
+
+func _test_creation(menu: Node) -> void:
+	# Nouvelle partie → emplacement libre → création du personnage → confirmation ; retour = emplacement libre.
+	print("== autotest menu : creation")
+	_wipe_sandbox()
+	menu.refresh()
+	# règles du prénom
+	_check(CC.clean_name("Élodie") == "Élodie" and CC.clean_name("Jean-Pierre") == "Jean-Pierre" and CC.clean_name("N'Golo") == "N'Golo", "prénoms accentués, composés, avec apostrophe acceptés")
+	_check(CC.clean_name("N’Golo") == "N'Golo" and CC.clean_name("  Anne   Marie ") == "Anne Marie", "apostrophe typographique et espaces normalisés")
+	_check(CC.clean_name("") == "" and CC.clean_name("J3an") == "" and CC.clean_name("--") == "" and CC.clean_name("Jean-") == "" and CC.clean_name("Abcdefghijklmnopqrstu") == "", "prénoms refusés : vide, chiffres, tiret seul ou final, plus de 20 lettres")
+	# Commencer sur l'emplacement 1 ouvre la création sans rien écrire
+	menu.show_page("new")
+	await _frames(2)
+	menu._create_from_ui(1)
+	await _frames(3)
+	var cr = menu.creator
+	_check(cr != null and cr.visible and SaveManager.is_free(1), "création du personnage ouverte, emplacement encore libre")
+	_check(cr.viewport != null and cr.view_box.size.x >= 500 and cr.view_box.size.y >= 560, "aperçu 3D grand (%s)" % cr.view_box.size)
+	_check(cr.hero.kind == "h" and cr.btn_ok.disabled, "Homme par défaut, Confirmer désactivé sans prénom")
+	var r0: float = cr.turntable.rotation.y
+	cr.rotate_by(0.8)
+	_check(absf(angle_difference(r0, cr.turntable.rotation.y) - 0.8) < 0.001, "le personnage tourne")
+	# retour : l'emplacement reste libre
+	cr.cancel()
+	await _frames(2)
+	_check(not cr.visible and SaveManager.is_free(1) and menu.current == "new", "Retour : emplacement 1 toujours libre")
+	# à la manette : Femme, prénom au clavier virtuel
+	menu._create_from_ui(1)
+	await _frames(2)
+	cr.set_kind("f")
+	await _frames(2)
+	_check(cr.hero.kind == "f" and cr.btn_f.button_pressed and not cr.btn_h.button_pressed, "apparence Femme choisie, aperçu mis à jour")
+	cr.set_kind("h")
+	cr.set_kind("f")
+	cr.open_keyboard()
+	await _frames(2)
+	_check(cr.keyboard_open() and cr.keyboard.title_label.text == "Prénom", "clavier virtuel « Prénom » ouvert")
+	for ch in ["j", "e", "a", "n", "-", "p", "i", "e", "r", "r", "e"]:
+		cr.keyboard._type(ch)
+	_check(cr.keyboard.text == "Jean-Pierre", "majuscules automatiques : « %s »" % cr.keyboard.text)
+	cr.keyboard._submit()
+	await _frames(2)
+	_check(cr.name_edit.text == "Jean-Pierre" and not cr.btn_ok.disabled, "prénom saisi, Confirmer disponible")
+	# correction du prénom avant de confirmer
+	cr.name_edit.text = "Élodie"
+	cr._validate()
+	cr.request_confirm()
+	await _frames(2)
+	_check(cr.confirm_box.visible and "Élodie" in cr.confirm_label.text and "Femme" in cr.confirm_label.text, "confirmation : « %s »" % cr.confirm_label.text.replace("\n", " "))
+	cr.close_confirm()
+	_check(not cr.confirm_box.visible and SaveManager.is_free(1), "Modifier : retour au formulaire, rien n'est écrit")
+	# création sans lancer la scène (le lancement est vérifié par le test « menu1 »)
+	_check(menu.create_game(1, "Essai", false, {"kind": cr.kind, "name": CC.clean_name(cr.name_edit.text)}) == "", "partie créée")
+	var hero: Dictionary = SaveManager.read_slot(1)["data"]["hero"]
+	_check(hero["kind"] == "f" and hero["name"] == "Élodie", "apparence et prénom enregistrés dans l'emplacement (%s)" % str(hero))
+	_wipe_sandbox()
+	_finish("creation")
+
+
+func _test_personnage(game: Node) -> void:
+	# Partie de « Élodie » (Femme) : prénom dans l'histoire et le téléphone, accords, mains, cabine, tenues et animations.
+	var p = game.player
+	game.set_hero("f", "Élodie")
+	await _frames(3)
+	_check(game.hero_kind == "f" and p.character == "f" and p.hero.kind == "f", "modèle Femme chargé")
+	_check(p.hero.parts.has("Haut") and p.hero.parts.has("Manches") and p.hero.parts.has("Bas") and p.hero.parts.has("Chaussures"), "pièces de la tenue trouvées")
+	_check(absf(p.hero.body.position.y - p.hero.sole) < 0.001 and p.hero.sole >= 0.0, "chaussures posées au sol (semelle %.3f m)" % p.hero.sole)
+	var h: float = p.hero.height()
+	_check(h > 1.55 and h < 1.85, "taille adulte crédible (%.2f m)" % h)
+	# premier appel de Yanis : prénom et accords au féminin
+	game.call_yanis()
+	await _frames(2)
+	_check(game.dialog_open and "Eh, Élodie, tu m'entends ?" in game.ui.dialog_text and "ma vieille" in game.ui.dialog_text, "Yanis : « %s »" % game.ui.dialog_text.left(70))
+	game._close_dialog()
+	_check(game.ui.fmt("Tu es {venu|venue}, {prenom}.") == "Tu es venue, Élodie.", "accords et prénom résolus à l'affichage")
+	# profil du téléphone
+	game.toggle_phone()
+	await _frames(2)
+	var prof := game.ui.phone.find_child("Profil", true, false) as Label
+	_check(prof != null and prof.text == "Élodie", "profil du téléphone : « %s »" % (prof.text if prof else "?"))
+	game.toggle_phone()
+	# première personne : mains et manches du personnage
+	p.set_view(0)
+	_check(not p._fp_skin.is_empty() and (p._fp_skin[0] as StandardMaterial3D).albedo_color == p.HeroModel.SKIN["f"], "mains de la première personne : carnation du personnage")
+	_check(not p._fp_arms.is_empty() and (p._fp_arms[0] as Node3D).scale == p.HeroModel.HAND_SCALE["f"], "mains de la première personne : proportions du personnage")
+	p.set_held("cles")
+	_check(game.player._hand_fp.get_child_count() == 1 and p.hero.hand_l.get_child_count() == 1, "objet en main gauche (1re personne et squelette)")
+	p.set_held("")
+	# toutes les tenues sur les deux silhouettes
+	var bad: Array = []
+	for kind in ["h", "f"]:
+		p.set_character(kind)
+		for id in Wardrobe.ITEMS:
+			var worn: Dictionary = Wardrobe.DEFAULT_WORN.duplicate()
+			worn[Wardrobe.ITEMS[id]["slot"]] = id
+			p.apply_outfit(worn)
+			var it: Dictionary = Wardrobe.ITEMS[id]
+			if it["slot"] == "haut" and (p.hero.parts["Manches"] as MeshInstance3D).visible != (str(it["style"]) != "court"):
+				bad.append("%s/%s manches" % [kind, id])
+			if it["slot"] == "bas" and (p.hero.parts["Bas_mollets"] as MeshInstance3D).visible != (str(it["style"]) != "short"):
+				bad.append("%s/%s mollets" % [kind, id])
+			if it["slot"] == "haut" and str(it["style"]) != "raye" and ((p.hero.parts["Haut"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color != it["color"]:
+				bad.append("%s/%s couleur" % [kind, id])
+	_check(bad.is_empty(), "les %d vêtements habillent les deux silhouettes %s" % [Wardrobe.ITEMS.size(), bad])
+	p.set_character("f")
+	p.apply_outfit(game.camp.wardrobe_worn)
+	# animations : marche, interaction, accroupi
+	p.hero.locomotion(1.0, 0.0, 0.016)
+	var walk_ok: bool = p.hero.anim == "ual_walk"
+	p.hero.locomotion(4.2, 0.0, 0.016)
+	var jog_ok: bool = p.hero.anim == "ual_jog" and absf(p.hero.ap.speed_scale - 4.2 / 2.7) < 0.01
+	p.hero.locomotion(0.0, 1.0, 0.016)
+	var cr_ok: bool = p.hero.anim == "ual_crouch_idle"
+	p.hero.locomotion(1.2, 1.0, 0.016)
+	var crw_ok: bool = p.hero.anim == "ual_crouch_walk"
+	p.gesture("ual_interact")
+	var int_ok: bool = p.hero.anim == "ual_interact"
+	_check(walk_ok and jog_ok and cr_ok and crw_ok and int_ok, "animations : marche, course (cadence %.2f), accroupi, marche accroupie, interaction" % p.hero.ap.speed_scale)
+	# cabine : même personne, même tenue
+	game.camp.money = 100
+	p.global_position = Vector3(611.5, 0.05, -8.0)
+	await _frames(3)
+	game.enter_fitting()
+	await _frames(3)
+	_check(game.fitting_open and p.hero.visible and p.hero.is_visible_in_tree() and p.hero.kind == "f", "cabine : le corps entier est celui du personnage choisi")
+	game.fitting_select("mariniere")
+	_check(p.outfit["haut"] == "mariniere" and p.hero.outfit["haut"] == "mariniere", "essai : la tenue change sur ce corps")
+	game.fitting_cancel()
+	await _frames(2)
+	# sauvegarde : apparence et prénom
+	_keep_slot3()
+	SaveManager.active_slot = 3
+	SaveManager.current_data = SaveManager.new_data("Perso")
+	var saved_ok: bool = game.save_game() == ""
+	var hd: Dictionary = SaveManager.read_slot(3)["data"]["hero"]
+	_check(saved_ok and hd["kind"] == "f" and hd["name"] == "Élodie", "sauvegarde : %s" % str(hd))
+	_restore_slot3()
+	SaveManager.active_slot = 0
+
+
+func _test_ancienne1(game: Node) -> void:
+	# Prépare une sauvegarde d'avant la création du personnage (pas de champ « hero »), au jour 3 avec de la progression.
+	_keep_slot3()
+	SaveManager.delete_slot(3)
+	var d := SaveManager.new_data("Ancienne")
+	d.erase("hero")
+	d["fresh"] = false
+	d["day"] = 3
+	d["minutes"] = 600.0
+	game.camp.money = 321
+	game.camp.rent_paid_count = 1
+	game.camp.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}}
+	d["camp"] = game.camp.to_dict()
+	d["state"] = {"money": 321, "stock": 0, "day": 3, "finished": false}
+	_check(SaveManager.write_slot(3, d) == "" and not SaveManager.read_slot(3)["data"].has("hero"), "ancienne sauvegarde écrite (sans personnage)")
+
+
+func _test_ancienne2(game: Node) -> void:
+	# Ouvrir une ancienne sauvegarde : création proposée une fois, sans refaire l'introduction ni perdre la progression.
+	await _frames(4)
+	_check(game.creating_hero and game.creator != null and game.creator.visible and not game.creator.btn_back.visible, "création du personnage proposée (sans retour possible)")
+	_check(not game._can_act() and not game.player.controls_enabled, "le jeu attend le personnage")
+	_check(game.day == 3 and game.camp.money == 321 and game.camp.missions["laverie"]["state"] == "done", "progression conservée (jour 3, 321 €, mission faite)")
+	game.creator.set_kind("f")
+	game.creator.name_edit.text = "Zoé"
+	game.creator._validate()
+	game.creator.request_confirm()
+	game.creator.accept()
+	await _frames(3)
+	_check(not game.creating_hero and game.player.controls_enabled and game.hero_kind == "f" and game.hero_name == "Zoé", "personnage choisi, la partie reprend")
+	var data: Dictionary = SaveManager.read_slot(3)["data"]
+	_check(data.has("hero") and data["hero"]["name"] == "Zoé" and int(data["day"]) == 3 and data["fresh"] == false, "enregistré dans l'emplacement, sans recommencer l'introduction")
+	_restore_slot3()
+
+
 func _test_persist2(game: Node) -> void:
 	_check(SaveManager.active_slot == 2 and SaveManager.current_data["name"] == "Beta", "bon emplacement chargé (Beta)")
 	_check(game.camp.demands["laverie"]["state"] == "done" and game.stock == 0 and game.credits == 777, "vente terminée et argent restaurés")
@@ -5544,6 +5744,58 @@ func _shots_commerces(game: Node) -> void:
 	print("  captures des commerces enregistrées")
 
 
+func _shots_hero(game: Node) -> void:
+	# Les deux personnages : vue de face, de dos, cabine (plusieurs tenues), mains, accroupi. --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var p = game.player
+	for kind in ["h", "f"]:
+		p.set_character(kind)
+		p.apply_outfit(Wardrobe.DEFAULT_WORN)
+		p.global_position = Vector3(4.0, 0.05, 4.0)
+		p.rotation.y = PI / 2.0
+		p.set_pitch(-0.1)
+		p.set_view(2)
+		await _frames(40)
+		await _shot("perso_%s_face" % kind)
+		p.set_view(1)
+		await _frames(20)
+		await _shot("perso_%s_dos" % kind)
+		# accroupi
+		p.set_view(2)
+		_key(KEY_C, true)
+		await _frames(50)
+		await _shot("perso_%s_accroupi" % kind)
+		_key(KEY_C, false)
+		await _frames(30)
+		# première personne, téléphone en main gauche
+		p.set_view(0)
+		p.set_held("cles")
+		await _frames(20)
+		await _shot("perso_%s_mains" % kind)
+		p.set_held("")
+		# cabine : tenue de départ, t-shirt + short, costume, manteau + chapeau
+		game.camp.money = 20000
+		game.player.global_position = Vector3(611.5, 0.05, -8.0)
+		await _frames(10)
+		game.enter_fitting()
+		await _frames(30)
+		await _shot("perso_%s_cabine_depart" % kind)
+		for combo in [["tshirt_blanc", "short_toile", "casquette_rouge", "baskets_toile"], ["costume_mesure", "pantalon_costume", "nu_tete", "richelieus"],
+				["manteau_laine", "chino_sable", "chapeau_feutre", "bottes_cuir"], ["mariniere", "jean_brut", "bonnet_moutarde", "baskets_blanches"]]:
+			var worn := {"haut": combo[0], "bas": combo[1], "tete": combo[2], "pieds": combo[3]}
+			p.apply_outfit(worn)
+			await _frames(20)
+			await _shot("perso_%s_cabine_%s" % [kind, combo[0]])
+		game.fitting_cancel()
+		await _frames(10)
+	p.set_character("h")
+	print("  captures des personnages enregistrées")
+
+
 func _size_from_args() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--size="):
@@ -5696,6 +5948,39 @@ func run_menu(menu: Node, mode: String) -> void:
 		return
 	if mode == "pad_menu":
 		await _test_menu_pad(menu)
+		return
+	if mode == "creation":
+		await _test_creation(menu)
+		return
+	if mode == "shots_creation":
+		_size_from_args()
+		_wipe_sandbox()
+		menu.refresh()
+		menu.show_page("new")
+		await _frames(2)
+		menu._create_from_ui(1)
+		var cr = menu.creator
+		cr.name_edit.text = "Camille"
+		cr._validate()
+		await _frames(30)
+		await _shot("creation_homme")
+		cr.set_kind("f")
+		cr.name_edit.text = "Élodie"
+		cr._validate()
+		await _frames(30)
+		await _shot("creation_femme")
+		cr.rotate_by(PI / 2.0)
+		await _frames(10)
+		await _shot("creation_femme_profil")
+		cr.open_keyboard()
+		await _frames(10)
+		await _shot("creation_clavier_virtuel")
+		cr.keyboard.close()
+		cr.request_confirm()
+		await _frames(10)
+		await _shot("creation_confirmation")
+		_wipe_sandbox()
+		get_tree().quit(0)
 		return
 	print("== autotest menu : ", mode)
 	_wipe_sandbox()

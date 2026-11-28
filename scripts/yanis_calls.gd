@@ -8,17 +8,17 @@ static func scene(index: int, money: int, friendship: int, memories: Array) -> D
 	match index:
 		0:
 			return {"memory": "la cour de l'école de la rue des Goélands, quand vous aviez huit ans", "steps": [
-				{"y": "Allô ? C'est toi, mon vieux ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
+				{"y": "Eh, {prenom}, tu m'entends ? Allô ? C'est toi, {mon vieux|ma vieille} ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
 					"choices": [
-						{"label": "Ça va, je gère.", "f": 0, "reply": "Menteur. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit."},
+						{"label": "Ça va, je gère.", "f": 0, "reply": "{Menteur|Menteuse}. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit."},
 						{"label": "Honnêtement, c'est dur.", "f": 1, "reply": "Merci de me le dire. C'est comme ça qu'on fait depuis qu'on a six ans : on se dit les choses, même quand ça fait mal."}]},
 				{"y": "Tu te souviens de la cour de la rue des Goélands ? On s'était juré que, plus tard, on aurait un appart avec vue sur la mer. Tous les deux. Moi j'ai fait la moitié du chemin, je suis installé à Montpellier.",
 					"choices": [
 						{"label": "Je viendrai, je te le jure.", "f": 1, "reply": "Je te crois. T'as jamais tenu parole… sauf les fois où ça comptait vraiment. Et celle-là compte."},
-						{"label": "Tu es sûr de vouloir de moi comme coloc ?", "f": 1, "reply": "Tu es mon meilleur ami depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste."}]},
+						{"label": "Tu es {sûr|sûre} de vouloir de moi comme coloc ?", "f": 1, "reply": "Tu es {mon meilleur ami|ma meilleure amie} depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste."}]},
 				{"y": "Bon, j'ai un client qui m'attend. Appelle-moi demain, et mange un vrai repas, pas des pâtes à la lueur de ton frigo.",
 					"choices": [
-						{"label": "Promis. Et toi, ne perds pas ta chaise.", "f": 0, "reply": "Ma chaise ? Je ne l'ai même pas encore sortie sur le balcon. À demain, vieux."},
+						{"label": "Promis. Et toi, ne perds pas ta chaise.", "f": 0, "reply": "Ma chaise ? Je ne l'ai même pas encore sortie sur le balcon. À demain, {vieux|ma vieille}."},
 						{"label": "Merci d'avoir appelé.", "f": 1, "reply": "Merci à toi d'avoir décroché. À demain."}]}]}
 		1:
 			return {"memory": "le meuble monté à deux sans notice, un dimanche de pluie", "steps": [
@@ -32,7 +32,7 @@ static func scene(index: int, money: int, friendship: int, memories: Array) -> D
 						{"label": "Il tient grâce aux trois vis en trop.", "f": 1, "reply": "Alors tu es la vis en trop. Et je t'adore."}]},
 				{"y": "Dis, c'est quoi, ton objectif, là-bas ? Je veux dire : le vrai.",
 					"choices": [
-						{"label": "Un million, et je te rejoins.", "f": 2, "reply": "Un million ?! Tu es complètement taré. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi."},
+						{"label": "Un million, et je te rejoins.", "f": 2, "reply": "Un million ?! Tu es complètement {taré|tarée}. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi."},
 						{"label": "Payer mon loyer, pour commencer.", "f": 1, "reply": "C'est déjà énorme. Un pas à la fois, comme quand on a appris à faire du vélo. Je te tenais la selle, tu te rappelles ? Je ne l'ai jamais lâchée avant que tu me dises de le faire."}]}]}
 		2:
 			return {"memory": "la nuit où il a dormi sur ton canapé quand ton père était à l'hôpital", "steps": [
@@ -53,7 +53,7 @@ static func scene(index: int, money: int, friendship: int, memories: Array) -> D
 				{"y": "Je ne voulais pas t'embêter, mais j'ai lu un article sur Rennes, des histoires de quartiers, de police… Tu me dirais si tu avais un souci, n'est-ce pas ?",
 					"choices": [
 						{"label": "Tout va bien, ne t'inquiète pas.", "f": 0, "reply": "Si tu le dis… Je te crois. À moitié. Je te connais, tu mens mal quand tu es fatigué."},
-						{"label": "Il y a des gens à qui je dois faire attention.", "f": 2, "reply": "Merci de ne pas me cacher ça. Écoute : ne fais rien tout seul. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?"}]},
+						{"label": "Il y a des gens à qui je dois faire attention.", "f": 2, "reply": "Merci de ne pas me cacher ça. Écoute : ne fais rien {tout seul|toute seule}. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?"}]},
 				{"y": "Tu te rappelles la nuit où on a parlé du Sud pour la première fois ? On avait quinze ans, sur le muret du port. Tu avais dit : « Un jour, on y vivra, et personne ne nous demandera rien. »",
 					"choices": [
 						{"label": "Je n'ai jamais oublié cette phrase.", "f": 2, "reply": "Moi non plus. C'est pour ça que je suis parti avant toi : pour te préparer la place."},
@@ -98,6 +98,6 @@ static func _generic(index: int, money: int, friendship: int, memories: Array) -
 				{"label": "On en fera d'autres, des souvenirs.", "f": 1, "reply": "C'est le plan, exactement. Une nouvelle pile de souvenirs, ici, sous le soleil."}]},
 		{"y": tier,
 			"choices": [
-				{"label": "Je continue. Je viens te chercher.", "f": 1, "reply": "Je ne bouge pas. Ma chaise t'attend, avec le chat dessus. À bientôt, mon vieux."},
+				{"label": "Je continue. Je viens te chercher.", "f": 1, "reply": "Je ne bouge pas. Ma chaise t'attend, avec le chat dessus. À bientôt, {mon vieux|ma vieille}."},
 				{"label": "Ne t'inquiète pas pour moi.", "f": 0, "reply": "Trop tard : c'est mon métier d'être inquiet. Prends soin de toi."}]},
 	]}

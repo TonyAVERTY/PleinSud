@@ -16,6 +16,11 @@ const YanisCalls := preload("res://scripts/yanis_calls.gd")
 const Chargement := preload("res://scripts/chargement.gd")
 const MapPlan := preload("res://scripts/map_plan.gd")
 const Missions := preload("res://scripts/missions.gd")
+const CharacterCreator := preload("res://scripts/character_creator.gd")
+var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
+var hero_name := "Alex"        # prénom choisi à la création
+var creating_hero := false     # ancienne sauvegarde : écran de création proposé une fois
+var creator: Control
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -190,7 +195,7 @@ var offers := {
 		"portrait": "res://assets/portraits/inconnu.jpg",
 		"letter": "?",
 		"color": Color(0.6, 0.65, 0.75),
-		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. De la weed, viens seul.",
+		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. De la weed, viens {seul|seule}.",
 		"reply": "Bien reçu. Je te recontacte quand j'aurai besoin de plus de beuh. Ne cherche pas à me rappeler.",
 		"talk": "L'inconnu te dévisage sans un mot.",
 		"hit": "L'inconnu recule d'un pas et te fixe, sans rien dire.",
@@ -320,6 +325,10 @@ func _ready() -> void:
 	if not data.is_empty():
 		fresh = bool(data.get("fresh", false))
 		_apply_save(data)
+	var hd: Dictionary = data.get("hero", SaveManager.DEFAULT_HERO) if not data.is_empty() else SaveManager.DEFAULT_HERO
+	set_hero(str(hd.get("kind", "h")), str(hd.get("name", "Alex")))
+	if not data.is_empty() and not data.has("hero"):
+		_open_creator_for_old_save.call_deferred()
 	world.set_picked(picked)
 	world.set_time(minutes)
 	_sync_world()
@@ -567,6 +576,8 @@ func save_game() -> String:
 	if SaveManager.active_slot < 1:
 		return "Aucun emplacement de sauvegarde actif pour cette partie."
 	var d: Dictionary = SaveManager.current_data.duplicate(true)
+	if not creating_hero:
+		d["hero"] = {"kind": hero_kind, "name": hero_name}    # apparence et prénom de cette partie
 	d["state"] = _save_state()
 	d["camp"] = camp.to_dict()
 	d["inventory"] = inventory.to_array()
@@ -629,11 +640,11 @@ func _set_mouse(captured: bool) -> void:
 
 
 func _can_act() -> bool:
-	return not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open and not map_open
+	return not creating_hero and not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open and not map_open
 
 
 func _input(event: InputEvent) -> void:
-	if finished:
+	if finished or creating_hero:
 		return
 	if event.is_action_pressed("toggle_phone"):
 		if not event.is_echo():
@@ -936,7 +947,7 @@ func _yc_end() -> void:
 	_yc = {}
 	_refresh()
 	if camp.can_confide() and not bool(camp.departure["told"]):
-		open_dialog("Yanis · appel", "Yanis a senti ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas seul avec ça. »",
+		open_dialog("Yanis · appel", "Yanis a senti ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas {seul|seule} avec ça. »",
 			[{"label": "Lui montrer le dernier message de Malo.", "do": "confide_yes"}, {"label": "Ne rien dire.", "do": "confide_no"}], false)
 
 
@@ -1958,6 +1969,7 @@ func interact() -> String:
 	var th := _look_thing()
 	if th.is_empty():
 		return ""
+	player.gesture("ual_interact")             # vue extérieure : le personnage tend la main
 	match th["type"]:
 		"pickup":
 			return pickup(th["id"])
@@ -2127,7 +2139,7 @@ func _epi_arrival() -> void:
 	var txt: String = {
 		"high": "Yanis court vers toi sur le quai et te soulève du sol. « T'es là ! T'es vraiment là ! »",
 		"mid": "Yanis t'attend au bout du quai, grand sourire. « Enfin ! Je commençais à parler tout seul. »",
-		"low": "Yanis t'attend, un peu raide, puis son visage s'ouvre. « Tu es venu. Je n'étais plus sûr que tu viendrais. »"}[tone]
+		"low": "Yanis t'attend, un peu raide, puis son visage s'ouvre. « Tu es {venu|venue}. Je n'étais plus sûr que tu viendrais. »"}[tone]
 	open_dialog("Montpellier · gare Saint-Roch", txt + " Le ciel est immense, l'air sent le sel et le goudron chaud.",
 		[{"label": "Le serrer dans tes bras.", "do": "epi:arrive:warm"}, {"label": "« Tu as grossi, le Sud te réussit. »", "do": "epi:arrive:joke"}], false)
 
@@ -2413,7 +2425,7 @@ func talk_extra(id: String) -> String:
 			# de la weed sur toi : le policier te soupçonne, et 1 chance sur 4 de passer à la fouille
 			_attend(id, 4.0)
 			camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
-			ui.toast("Policier : « %s. Vous avez l'air nerveux. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
+			ui.toast("Policier : « %s. Vous avez l'air {nerveux|nerveuse}. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
 			GameSettings.play_sfx("nope")
 			if _roll(SEARCH_CHANCE):
 				_search(id)
@@ -2425,7 +2437,7 @@ func talk_extra(id: String) -> String:
 		]
 		match int(camp.police["level"]):
 			1:
-				lines = ["Policier : « Vous êtes le jeune de l'autre jour, près du parvis. On se reverra sûrement. »",
+				lines = ["Policier : « Vous êtes {le jeune|la jeune} de l'autre jour, près du parvis. On se reverra sûrement. »",
 					"Policière : « On a votre visage en tête. Soyez sage. »"]
 			2:
 				lines = ["Policier : « On a discuté avec du monde dans le quartier. Beaucoup de gens parlent de vous. »",
@@ -2460,8 +2472,8 @@ func _ines_talk() -> void:
 	if camp.promise_open("ines_rdv") and day == int(_promise_due("ines_rdv")) and minutes < 18.0 * 60.0:
 		camp.keep_promise("ines_rdv")
 		f["trust"] = int(f["trust"]) + 2
-		camp.decide("ines_promise_kept", day, "Tu es venu voir Inès comme promis.")
-		intro = "Inès : « Tu es venu ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent. »"
+		camp.decide("ines_promise_kept", day, "Tu es {venu|venue} voir Inès comme promis.")
+		intro = "Inès : « Tu es {venu|venue} ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent. »"
 		_refresh()
 	var choices: Array = []
 	if day >= int(f["locked_until"]) and int(f.get("last_help", 0)) != day and camp.accepted_key() != "" and str(camp.demands[camp.accepted_key()]["special"]) == "":
@@ -2484,7 +2496,7 @@ func _nino_talk() -> void:
 	var intro := "Nino : « Alors, on fait quoi ? »"
 	if camp.promise_open("nino_rdv") and day == int(_promise_due("nino_rdv")):
 		camp.keep_promise("nino_rdv")
-		camp.decide("nino_promise_kept", day, "Tu es venu retrouver Nino comme prévu.")
+		camp.decide("nino_promise_kept", day, "Tu es {venu|venue} retrouver Nino comme prévu.")
 		intro = "Nino : « T'es là ! J'avais dit que tu viendrais, ils ne me croyaient pas ! »"
 		_refresh()
 	var choices: Array = []
@@ -3360,7 +3372,7 @@ func _mission_spot(id: String) -> String:
 				var before2 := camp.money
 				camp.money += 3
 				_money_event(before2)
-				open_dialog("Maryse · laverie Ker Écume", "« Voilà, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
+				open_dialog("Maryse · laverie Ker Écume", "« Voilà, {prenom}, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
 					[{"label": "Merci, Maryse.", "do": "close"}])
 				_mission_done_step("laverie", "Maryse te rembourse ta première machine (+3 €).")
 				return "maryse"
@@ -3393,6 +3405,42 @@ func _mission_spot(id: String) -> String:
 				_mission_done_step("vetements", "Tu t'es montré à la vendeuse.")
 				return "shown"
 	return ""
+
+
+# ---------- personnage ----------
+
+func set_hero(kind: String, first_name: String) -> void:
+	hero_kind = kind if kind in ["h", "f"] else "h"
+	var n := CharacterCreator.clean_name(first_name)
+	hero_name = n if n != "" else "Alex"
+	player.set_character(hero_kind)
+	player.apply_outfit(camp.wardrobe_worn)
+
+
+func _open_creator_for_old_save() -> void:
+	# Sauvegarde d'avant la création du personnage : on choisit apparence et prénom une fois, la progression est gardée.
+	if creating_hero or finished:
+		return
+	creating_hero = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	if creator == null:
+		creator = CharacterCreator.new()
+		ui.add_child(creator)
+		creator.confirmed.connect(_on_hero_created)
+	creator.open(hero_kind, "", false)
+
+
+func _on_hero_created(kind: String, first_name: String) -> void:
+	set_hero(kind, first_name)
+	SaveManager.current_data["hero"] = {"kind": hero_kind, "name": hero_name}
+	creating_hero = false
+	player.controls_enabled = true
+	_set_mouse(true)
+	if SaveManager.active_slot > 0:
+		save_game()
+	ui.toast("Bienvenue, %s. Ta partie reprend là où tu l'avais laissée." % hero_name, 5.0)
+	_refresh()
 
 
 func toggle_map() -> void:

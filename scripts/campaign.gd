@@ -540,7 +540,7 @@ func _review(id: String, ev: Array, stars: int, wait: int, q: int, ings: Array) 
 			if ev.has("promise"):
 				parts.append("Promesse tenue. C'est noté.")
 		"laverie":
-			parts.append("Merci frérot, belle weed !" if stars >= 3 else "Bof, ta beuh aujourd'hui.")
+			parts.append("Merci {frérot|ma belle}, belle weed !" if stars >= 3 else "Bof, ta beuh aujourd'hui.")
 			if ev.has("bad_lot"):
 				parts.append("Un peu faible, non ?")
 			if ev.has("wait"):
@@ -773,7 +773,7 @@ func malo_meeting(option: String, day: int) -> Dictionary:
 		"explain":
 			malo["conflict"] = maxi(0, int(malo["conflict"]) - 10)
 			decide("malo_meet_explain", day, "Tu as expliqué ta journée chargée à Malo.")
-			malo["history"].append({"day": day, "text": "Tu lui as expliqué que tu étais débordé."})
+			malo["history"].append({"day": day, "text": "Tu lui as expliqué que tu étais {débordé|débordée}."})
 			return {"ok": true, "text": "Malo hoche la tête. « Débordé n'est pas une excuse, mais je comprends. »"}
 		"mock":
 			malo["conflict"] = mini(100, int(malo["conflict"]) + 35)
@@ -1235,8 +1235,8 @@ func _police_day(day: int, ev: Array) -> void:
 		police["summon_day"] = day + 1
 		police["summon_status"] = "pending"
 		add_notif("convocation_%d" % day, "Commissariat", "Convocation",
-			"Vous êtes convoqué(e) au commissariat de quartier (Gares) le jour %d à partir de %d h, pour être entendu(e) dans le cadre d'une enquête." % [day + 1, B.SUMMON_HOUR])
-		ev.append("Tu es convoqué au commissariat demain à partir de %d h." % B.SUMMON_HOUR)
+			"Vous êtes {convoqué|convoquée} au commissariat de quartier (Gares) le jour %d à partir de %d h, pour être entendu(e) dans le cadre d'une enquête." % [day + 1, B.SUMMON_HOUR])
+		ev.append("Tu es {convoqué|convoquée} au commissariat demain à partir de %d h." % B.SUMMON_HOUR)
 		police["log"].append({"day": day, "text": "Convocation pour le jour %d." % (day + 1)})
 	if int(police["level"]) == 3 and police["summon_status"] == "pending" and day > int(police["summon_day"]):
 		police["summon_status"] = "missed"

@@ -23,6 +23,8 @@ var shown: Label
 var first_key: Button
 var is_open := false
 var help: Label
+var title_label: Label
+var auto_caps := false                # prénom : majuscule automatique après un tiret ou une espace
 
 
 func _ready() -> void:
@@ -39,7 +41,8 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
-	v.add_child(Style.title("Nom de la partie", Style.FS_TITLE, Style.TEXT))
+	title_label = Style.title("Nom de la partie", Style.FS_TITLE, Style.TEXT)
+	v.add_child(title_label)
 	shown = Style.mono("", Style.FS_LEAD, Style.ACCENT)
 	shown.custom_minimum_size = Vector2(0, 40)
 	v.add_child(shown)
@@ -84,7 +87,10 @@ func _refresh_help() -> void:
 		Pad.joy_name(JOY_BUTTON_X), Pad.joy_name(JOY_BUTTON_START), Pad.joy_name(JOY_BUTTON_B)]
 
 
-func open(current: String, max_len := 24) -> void:
+func open(current: String, max_len := 24, title := "Nom de la partie", caps_after_dash := false) -> void:
+	if title_label != null:
+		title_label.text = title
+	auto_caps = caps_after_dash
 	_refresh_help()
 	text = current
 	max_length = max_len
@@ -116,6 +122,10 @@ func _type(ch: String) -> void:
 	text += ch.to_upper() if (upper and ch != " ") else ch
 	if upper and text.length() == 1:
 		upper = false                     # majuscule automatique en début de nom seulement
+	elif upper and auto_caps and ch != "-" and ch != " ":
+		upper = false
+	if auto_caps and (ch == "-" or ch == " "):
+		upper = true                      # « Jean-Pierre », « Marie Claire »
 	_refresh()
 
 

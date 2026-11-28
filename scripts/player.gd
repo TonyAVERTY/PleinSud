@@ -115,109 +115,51 @@ func _mesh_ball(parent: Node, pos: Vector3, r: float, color: Color) -> MeshInsta
 
 const WardrobeScript := preload("res://scripts/wardrobe.gd")
 
-var _torso_mi: MeshInstance3D
-var _legs_mi: Array = []           # jambes (haut du pantalon)
-var _shoes_mi: Array = []
-var _sleeves_mi: Array = []
-var _extras: Node3D                # détails de tenue (pans du manteau, revers, bord de chapeau…) reconstruits à chaque changement
-var _hat_root: Node3D
+const HeroModel := preload("res://scripts/hero_model.gd")
+
+var hero: Node3D                   # corps complet du protagoniste (homme ou femme), tenue et animations
+var character := "h"               # apparence choisie à la création : « h » ou « f »
+var _torso_mi: MeshInstance3D      # haut du vêtement (raccourci pour les tests)
 var _fp_materials: Array = []      # matériaux des manches à la première personne (recolorés avec le haut)
+var _fp_skin: Array = []           # peau des mains à la première personne (carnation du personnage)
+var _fp_arms: Array = []           # avant-bras de la première personne (proportions du personnage)
 var outfit := {}                   # tenue appliquée : emplacement -> article
 
 
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
-	var jacket := Color(0.24, 0.3, 0.42)
-	var jeans := Color(0.13, 0.15, 0.22)
-	var skin := Color(0.85, 0.68, 0.56)
-	_leg_l = Node3D.new()
-	_leg_l.position = Vector3(-0.11, 0.85, 0)
-	model.add_child(_leg_l)
-	_legs_mi.append(_mesh_box(_leg_l, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans))
-	_shoes_mi.append(_mesh_box(_leg_l, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1)))
-	_leg_r = Node3D.new()
-	_leg_r.position = Vector3(0.11, 0.85, 0)
-	model.add_child(_leg_r)
-	_legs_mi.append(_mesh_box(_leg_r, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans))
-	_shoes_mi.append(_mesh_box(_leg_r, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1)))
-	_torso_mi = _mesh_box(model, Vector3(0, 1.18, 0), Vector3(0.5, 0.65, 0.28), jacket)
-	_mesh_ball(model, Vector3(0, 1.72, 0), 0.16, skin)
-	_mesh_box(model, Vector3(0, 1.72, -0.15), Vector3(0.06, 0.06, 0.06), Color(0.75, 0.58, 0.46))
-	_hat_root = Node3D.new()
-	_hat_root.position = Vector3(0, 1.86, 0)
-	model.add_child(_hat_root)
-	_extras = Node3D.new()
-	model.add_child(_extras)
-	_arm_l = Node3D.new()
-	_arm_l.position = Vector3(-0.32, 1.45, 0)
-	model.add_child(_arm_l)
-	_sleeves_mi.append(_mesh_box(_arm_l, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket))
-	_mesh_ball(_arm_l, Vector3(0, -0.6, 0), 0.07, skin)
-	_hand_tp = Node3D.new()
-	_hand_tp.position = Vector3(0, -0.66, -0.04)
-	_arm_l.add_child(_hand_tp)
-	_arm_r = Node3D.new()
-	_arm_r.position = Vector3(0.32, 1.45, 0)
-	model.add_child(_arm_r)
-	_sleeves_mi.append(_mesh_box(_arm_r, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket))
-	_mesh_ball(_arm_r, Vector3(0, -0.6, 0), 0.07, skin)
-	apply_outfit(WardrobeScript.DEFAULT_WORN)
+	hero = HeroModel.new()
+	model.add_child(hero)
+	hero.setup(character)
+	_hand_tp = hero.hand_l
+	_torso_mi = hero.parts.get("Haut")
 
 
-func _tint(mi: MeshInstance3D, c: Color) -> void:
-	(mi.material_override as StandardMaterial3D).albedo_color = c
+func set_character(kind: String) -> void:
+	# Change d'apparence (création du personnage, chargement) : corps, mains de la première personne, tenue gardée.
+	character = kind if HeroModel.KINDS.has(kind) else "h"
+	var keep_held := held_id
+	hero.setup(character)
+	_hand_tp = hero.hand_l
+	_torso_mi = hero.parts.get("Haut")
+	apply_outfit(outfit if not outfit.is_empty() else WardrobeScript.DEFAULT_WORN)
+	for a in _fp_arms:
+		(a as Node3D).scale = HeroModel.HAND_SCALE[character]
+	for m in _fp_skin:
+		(m as StandardMaterial3D).albedo_color = HeroModel.SKIN[character]
+	set_held(keep_held)
 
 
 func apply_outfit(worn: Dictionary) -> void:
-	# Habille le corps (3e personne) et les manches (1re personne) : couleurs, formes (short, manteau long, casquette, chapeau, costume).
+	# Habille le corps (vue extérieure, cabine) et les manches (première personne) avec la même tenue.
 	var W := WardrobeScript
 	outfit = W.clean_worn(worn)
+	if hero != null:
+		hero.apply_outfit(outfit)
 	var top: Dictionary = W.ITEMS[outfit["haut"]]
-	var bot: Dictionary = W.ITEMS[outfit["bas"]]
-	var hat: Dictionary = W.ITEMS[outfit["tete"]]
-	var sho: Dictionary = W.ITEMS[outfit["pieds"]]
-	_tint(_torso_mi, top["color"])
-	for m in _sleeves_mi:
-		_tint(m, top["color"] if str(top["style"]) != "court" else Color(0.85, 0.68, 0.56))     # t-shirt : bras nus
-	for m in _legs_mi:
-		_tint(m, bot["color"])
-		var short: bool = str(bot["style"]) == "short"
-		(m as MeshInstance3D).scale = Vector3(1, 0.5, 1) if short else Vector3.ONE
-		(m as MeshInstance3D).position.y = -0.2 if short else -0.4
-	for m in _shoes_mi:
-		_tint(m, sho["color"])
-		(m as MeshInstance3D).scale = Vector3(1.0, 2.2, 1.0) if str(sho["style"]) == "botte" else Vector3.ONE
-		(m as MeshInstance3D).position.y = -0.76 if str(sho["style"]) == "botte" else -0.82
-	for c in _hat_root.get_children():
-		_hat_root.remove_child(c)
-		c.queue_free()
-	for c in _extras.get_children():
-		_extras.remove_child(c)
-		c.queue_free()
-	var hc: Color = hat["color"]
-	match str(hat["style"]):
-		"bonnet":
-			_mesh_box(_hat_root, Vector3.ZERO, Vector3(0.34, 0.08, 0.34), hc)
-		"casquette":
-			_mesh_box(_hat_root, Vector3(0, -0.01, 0), Vector3(0.34, 0.09, 0.34), hc)
-			_mesh_box(_hat_root, Vector3(0, -0.04, -0.24), Vector3(0.3, 0.025, 0.16), hat["accent"])
-		"chapeau":
-			_mesh_box(_hat_root, Vector3(0, -0.03, 0), Vector3(0.62, 0.025, 0.62), hc)
-			_mesh_box(_hat_root, Vector3(0, 0.07, 0), Vector3(0.34, 0.16, 0.34), hc)
-			_mesh_box(_hat_root, Vector3(0, 0.03, 0), Vector3(0.345, 0.03, 0.345), hat["accent"])
-	var ts: String = str(top["style"])
-	if ts == "long" or ts == "costume":
-		_mesh_box(_extras, Vector3(0, 0.62, 0), Vector3(0.54, 0.62 if ts == "long" else 0.4, 0.3), top["color"])
-	if ts == "costume":
-		_mesh_box(_extras, Vector3(0, 1.28, -0.145), Vector3(0.1, 0.42, 0.02), Color(0.92, 0.92, 0.9))      # chemise
-		_mesh_box(_extras, Vector3(0, 1.22, -0.16), Vector3(0.05, 0.34, 0.02), top["accent"])                  # cravate
-	if ts == "raye":
-		for k in range(4):
-			_mesh_box(_extras, Vector3(0, 0.98 + k * 0.15, -0.141), Vector3(0.505, 0.05, 0.005), top["accent"])
-	# manches à la première personne : le matériau « Manche_veste » prend la couleur du haut
 	for fm in _fp_materials:
-		(fm as StandardMaterial3D).albedo_color = (top["color"] as Color) if str(top["style"]) != "court" else Color(0.8, 0.6, 0.48)
+		(fm as StandardMaterial3D).albedo_color = (top["color"] as Color) if str(top["style"]) != "court" else HeroModel.SKIN[character]
 	outfit_changed.emit()
 
 
@@ -256,11 +198,20 @@ func _arm_model(parent: Node3D, path: String) -> bool:
 		return false
 	var m := (load(path) as PackedScene).instantiate() as Node3D
 	parent.add_child(m)
+	m.scale = HeroModel.HAND_SCALE[character]
+	_fp_arms.append(m)
 	for c in m.find_children("*", "MeshInstance3D", true, false):
 		var mi := c as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for si in range(mi.mesh.get_surface_count()):
 			var sm := mi.mesh.surface_get_material(si)
+			if sm is StandardMaterial3D and str(sm.resource_name) == "Peau_main":
+				var sk := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				sk.albedo_texture = null
+				sk.albedo_color = HeroModel.SKIN[character]
+				sk.roughness = 0.7
+				mi.set_surface_override_material(si, sk)
+				_fp_skin.append(sk)
 			if sm is StandardMaterial3D and str(sm.resource_name).begins_with("Manche"):
 				var dup := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
 				dup.albedo_texture = null          # la teinte bleue est cuite dans la texture : on part d'une couleur unie
@@ -273,13 +224,14 @@ func _arm_model(parent: Node3D, path: String) -> bool:
 func set_held(id: String) -> void:
 	held_id = id
 	for h in [_hand_fp, _hand_tp]:
+		if h == null:
+			continue
 		for c in h.get_children():
 			h.remove_child(c)
 			c.queue_free()
 		if id != "":
 			h.add_child(Inventory.model(id))
-	# bras gauche levé quand il tient quelque chose (vue 3e personne)
-	_arm_l.rotation.x = -1.2 if id != "" else 0.0
+	# vue extérieure : l'objet est dans la main gauche du squelette
 
 
 func set_view(mode: int) -> void:
@@ -301,6 +253,7 @@ func view_name() -> String:
 func punch() -> void:
 	if punch_t < 0.0 or punch_t > PUNCH_TIME * 0.6:
 		punch_t = 0.0
+		gesture("ual_punch")
 
 
 func look_origin() -> Vector3:
@@ -434,7 +387,6 @@ func _set_body_height(h: float) -> void:
 	_shape.position.y = h * 0.5
 	var k := inverse_lerp(STAND_HEIGHT, CROUCH_HEIGHT, h)
 	head.position.y = lerpf(EYE_STAND, EYE_CROUCH, k)
-	model.scale.y = lerpf(1.0, 0.66, k)
 
 
 func can_stand() -> bool:
@@ -502,20 +454,21 @@ func _animate(delta: float) -> void:
 		_walk += delta * speed * 2.2
 	else:
 		_walk = lerpf(_walk, round(_walk / PI) * PI, 8.0 * delta)
-	var swing := sin(_walk) * 0.6 * clampf(speed / SPEED, 0.0, 1.6)
-	_leg_l.rotation.x = swing
-	_leg_r.rotation.x = -swing
-	if held_id == "":
-		_arm_l.rotation.x = -swing * 0.8
-	_arm_r.rotation.x = swing * 0.8
+	if hero != null and model.visible:
+		var crouch_k := inverse_lerp(STAND_HEIGHT, CROUCH_HEIGHT, body_height)
+		hero.locomotion(speed if is_on_floor() else 0.0, crouch_k, delta)
 	var fist_z := 0.0
 	if punch_t >= 0.0:
 		punch_t += delta
 		var k := sin(PI * clampf(punch_t / PUNCH_TIME, 0.0, 1.0))
-		_arm_r.rotation.x = -1.5 * k
 		fist_z = -0.35 * k
 		if punch_t >= PUNCH_TIME:
 			punch_t = -1.0
 	_fist_fp.position = Vector3(0.3, -0.3, -0.3 + fist_z)
 	# léger balancement de l'objet tenu en première personne
 	viewmodel.position = Vector3(0, sin(_walk * 2.0) * 0.006 * clampf(speed / SPEED, 0.0, 1.6), 0)
+
+
+func gesture(name: String) -> void:
+	if hero != null:
+		hero.gesture(name)

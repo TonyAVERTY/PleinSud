@@ -975,7 +975,44 @@ func save_indicator_visible() -> bool:
 	return _save_panel != null and _save_panel.visible
 
 
+# ---------- prénom et accords : « {prenom} », « {masculin|féminin} » ----------
+
+var _fmt_re: RegEx
+
+
+func fmt(t: String) -> String:
+	if not "{" in t:
+		return t
+	var k := "h"
+	var n := "Alex"
+	if _game != null:
+		k = str(_game.hero_kind)
+		n = str(_game.hero_name)
+	t = t.replace("{prenom}", n)
+	if _fmt_re == null:
+		_fmt_re = RegEx.new()
+		_fmt_re.compile("[{]([^{}|]*)[|]([^{}|]*)[}]")
+	var out := ""
+	var last := 0
+	for m in _fmt_re.search_all(t):
+		out += t.substr(last, m.get_start() - last) + (m.get_string(2) if k == "f" else m.get_string(1))
+		last = m.get_end()
+	return out + t.substr(last)
+
+
+func _fmt_tree(n: Node) -> void:
+	if n is Label:
+		(n as Label).text = fmt((n as Label).text)
+	elif n is Button:
+		(n as Button).text = fmt((n as Button).text)
+	elif n is RichTextLabel:
+		(n as RichTextLabel).text = fmt((n as RichTextLabel).text)
+	for c in n.get_children():
+		_fmt_tree(c)
+
+
 func toast(text: String, seconds := 6.0) -> void:
+	text = fmt(text)
 	_toast_text = text
 	_toast_label.text = text
 	_toast_time = seconds
@@ -1125,6 +1162,7 @@ func refresh(st: Dictionary) -> void:
 	if _obj_label != null:
 		_refresh_hud_values()
 	_build_phone_content(st)
+	_fmt_tree(phone_body)
 
 
 func set_zone(zone_name: String) -> void:
@@ -1188,6 +1226,9 @@ func _build_card() -> void:
 
 
 func show_card(title: String, text: String, photo := "", buttons: Array = ["Continuer"]) -> void:
+	title = fmt(title)
+	text = fmt(text)
+	buttons = buttons.map(func(b): return fmt(str(b)))
 	# Écran plein (noir) : titre, texte, photo éventuelle, boutons.
 	for c in card_box.get_children():
 		card_box.remove_child(c)
@@ -1238,6 +1279,9 @@ func hide_card() -> void:
 
 
 func show_dialog(speaker: String, text: String, labels: Array) -> void:
+	speaker = fmt(speaker)
+	text = fmt(text)
+	labels = labels.map(func(l): return fmt(str(l)))
 	for c in dialog_box.get_children():
 		dialog_box.remove_child(c)
 		c.queue_free()
@@ -1632,6 +1676,9 @@ func _phone_status_bar() -> Control:
 	_phone_clock.add_theme_font_override("font", Style.mono_font())
 	_phone_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_phone_clock)
+	var who := Style.label(fmt("{prenom}"), 13, Style.TEXT_2)       # profil du téléphone : le prénom du joueur
+	who.name = "Profil"
+	top.add_child(who)
 	var cam := Panel.new()
 	var cs := StyleBoxFlat.new()
 	cs.bg_color = Color.BLACK

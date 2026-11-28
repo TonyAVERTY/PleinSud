@@ -70,11 +70,16 @@ func clean_name(raw: String, slot: int) -> String:
 	return n if n != "" else default_name(slot)
 
 
-func new_data(game_name: String) -> Dictionary:
+const DEFAULT_HERO := {"kind": "h", "name": "Alex"}
+
+
+func new_data(game_name: String, hero: Dictionary = DEFAULT_HERO) -> Dictionary:
+	# hero : apparence (« h » / « f ») et prénom choisis à la création du personnage
 	var now := Time.get_unix_time_from_system()
 	return {
 		"version": 1,
 		"name": game_name,
+		"hero": {"kind": str(hero.get("kind", "h")), "name": str(hero.get("name", "Alex"))},
 		"created": now,
 		"saved_at": now,
 		"playtime": 0.0,
