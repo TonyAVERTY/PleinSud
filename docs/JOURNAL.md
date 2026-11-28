@@ -327,3 +327,12 @@
 - Simulation (`economie`) : un joueur appliqué solde 500 € au jour 5 (55 u vendues), loyer de 430 € prélevé au jour 6 sans retard. Marge faible (≈ 70 €) : à surveiller. Objectif 1 M€ à 10 €/u : risque d'équilibrage à revoir.
 - Tests : `graines`, `economie` ajoutés ; `journee` adapté (5 clients). 39 modes verts.
 - Pas encore fait : modèles/portraits dédiés des clients recommandés (modèles de foule réutilisés, initiale à la place du portrait).
+
+## 2026-11-27 — Évolutions de jeu, jalon 3 : prénom visé, curseur, accroupi, perception policière
+- Prénom près du viseur : calculé sur la même cible que l'invite d'interaction (`_look_thing`), donc masqué par un obstacle plein, hors de portée ou hors de l'axe. Pas de prénom pour les policiers.
+- Curseur dans les dialogues : la souris n'est plus recapturée (donc recentrée) entre deux écrans enchaînés ; une seule recapture à la fin. `_set_mouse` ne bascule plus inutilement et mémorise/restitue la position libre. Test : 3 réponses de Malo + chaîne boutique → confirmation.
+- S'accroupir : action `crouch` (défaut C, maintenir, remappable dans les réglages). Capsule 1,75 → 1,05 m, œil 1,62 → 0,98 m, vitesse 2 m/s, pas de sprint ni de saut. Relevage refusé tant que le plafond est trop bas (test de mouvement vers le haut).
+- Perception policière (`cop_sees_player`) : portée 22 m (12 m si accroupi), champ de vision ~72°, ligne de vue dégagée vers la tête ou le torse ; mur, comptoir, porte opaques coupent la vue, le verre non. Un policier hostile ne tire, ne frappe et n'arrête que ce qu'il voit ; sinon il va à la dernière position connue.
+- États de poursuite : « Poursuivi » → « Recherché » (2 s sans vue) → « Vous les avez semés » (après `COP_SEARCH_SECONDS` = 10 s, réglable via `search_seconds`). Affichés sous l'horloge. Indépendants de `camp.police` (pression d'histoire), vérifié par test.
+- Tests : `posture` ajouté. 40 modes verts.
+- Limites : mesuré en headless uniquement (aucun test à la souris réelle du recentrage du curseur) ; accroupi visible à la 3e personne par une simple compression du modèle (pas d'animation dédiée).

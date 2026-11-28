@@ -118,3 +118,10 @@ const REOFFER_DAYS := 5                # si tu refuses, nouvelle proposition apr
 const CONFIDE_FRIENDSHIP := 4          # amitié minimale pour oser se confier à Yanis
 const LAST_EVENING_HOUR := 18          # la dernière soirée commence à cette heure la veille du départ
 const EPILOGUE_MINUTES := 14 * 60      # heure fixe de l'épilogue à Montpellier
+
+# ---------- poursuite policière (perception réelle, distincte de la pression policière de l'histoire) ----------
+const COP_VIEW_DIST := 22.0           # portée de vue d'un policier (joueur debout)
+const COP_VIEW_DIST_CROUCH := 12.0    # accroupi : bien moins visible
+const COP_VIEW_COS := 0.3             # demi-champ de vision (~72°)
+const COP_LOSE_SIGHT_S := 2.0         # sans vue sur le joueur : « Poursuivi » devient « Recherché » après ce délai
+const COP_SEARCH_SECONDS := 10.0      # durée de la recherche avant « Vous les avez semés » (réglable)

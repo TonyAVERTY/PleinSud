@@ -15,6 +15,12 @@ const MOUSE_SENS := 0.0025
 const GRAVITY := 20.0
 const JUMP_SPEED := 6.2
 const PUNCH_TIME := 0.3
+const STAND_HEIGHT := 1.75        # capsule debout
+const CROUCH_HEIGHT := 1.05       # capsule accroupie
+const EYE_STAND := 1.62
+const EYE_CROUCH := 0.98
+const CROUCH_SPEED := 2.0
+const CROUCH_BLEND := 9.0         # vitesse de transition (par seconde)
 
 var controls_enabled := true
 var head: Node3D            # pivot de la tête : porte le tangage et la caméra
@@ -29,6 +35,11 @@ var _stam_wait := 0.0
 var _fwd_tap_t := 99.0
 var _fwd_double := false
 var punch_t := -1.0
+var crouching := false      # posture réellement prise (pas seulement demandée)
+var crouch_blocked := false # relevage refusé : plafond trop bas
+var body_height := STAND_HEIGHT
+var _shape: CollisionShape3D
+var _cap: CapsuleShape3D
 
 var model: Node3D           # corps complet (visible hors première personne)
 var viewmodel: Node3D       # bras et objet (visibles en première personne)
@@ -50,10 +61,12 @@ func _ready() -> void:
 	shape.shape = cap
 	shape.position.y = 0.875
 	add_child(shape)
+	_shape = shape
+	_cap = cap
 	collision_mask = 3                # décor (1) + corps des PNJ (2)
 	floor_snap_length = 0.4           # redescend une bordure sans tomber
 	head = Node3D.new()
-	head.position.y = 1.62
+	head.position.y = EYE_STAND
 	add_child(head)
 	cam = Camera3D.new()
 	cam.fov = GameSettings.fov
@@ -281,13 +294,16 @@ func _physics_process(delta: float) -> void:
 			stamina = minf(1.0, stamina + STAMINA_REGEN * delta)
 		if exhausted and stamina >= STAMINA_RESTART:
 			exhausted = false
+	_update_crouch(delta)
+	if crouching:
+		run = false
 	sprinting = run
-	var spd := SPRINT_SPEED if run else SPEED
+	var spd := CROUCH_SPEED if crouching else (SPRINT_SPEED if run else SPEED)
 	velocity.x = dir.x * spd
 	velocity.z = dir.z * spd
 	if is_on_floor():
 		velocity.y = 0.0
-		if controls_enabled and Input.is_action_just_pressed("jump"):
+		if controls_enabled and not crouching and Input.is_action_just_pressed("jump"):
 			velocity.y = JUMP_SPEED
 	else:
 		velocity.y -= GRAVITY * delta
@@ -295,6 +311,52 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_animate(delta)
 	_place_camera()
+
+
+func wants_crouch() -> bool:
+	return controls_enabled and InputMap.has_action("crouch") and Input.is_action_pressed("crouch")
+
+
+func _set_body_height(h: float) -> void:
+	body_height = h
+	_cap.height = h
+	_shape.position.y = h * 0.5
+	var k := inverse_lerp(STAND_HEIGHT, CROUCH_HEIGHT, h)
+	head.position.y = lerpf(EYE_STAND, EYE_CROUCH, k)
+	model.scale.y = lerpf(1.0, 0.66, k)
+
+
+func can_stand() -> bool:
+	# Vérifie l'espace au-dessus de la tête avant de se relever : plafond, meuble bas, étagère.
+	if body_height >= STAND_HEIGHT - 0.001:
+		return true
+	return not test_move(global_transform, Vector3.UP * (STAND_HEIGHT - body_height + 0.03))
+
+
+func _update_crouch(delta: float) -> void:
+	var want := wants_crouch()
+	crouch_blocked = false
+	if want:
+		crouching = true
+	elif crouching:
+		if can_stand():
+			crouching = false
+		else:
+			crouch_blocked = true           # reste accroupi tant que le plafond est trop bas
+	var target := CROUCH_HEIGHT if crouching else STAND_HEIGHT
+	var h := move_toward(body_height, target, (STAND_HEIGHT - CROUCH_HEIGHT) * CROUCH_BLEND * delta)
+	if h > body_height and not can_stand_to(h):
+		return                              # pas de place pour grandir davantage
+	if absf(h - body_height) > 0.0001:
+		_set_body_height(h)
+
+
+func can_stand_to(h: float) -> bool:
+	return not test_move(global_transform, Vector3.UP * (h - body_height + 0.02))
+
+
+func eye_height() -> float:
+	return head.position.y
 
 
 func _try_step_up(delta: float) -> void:

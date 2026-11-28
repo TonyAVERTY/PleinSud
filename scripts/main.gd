@@ -69,6 +69,8 @@ signal rode(dest: String)
 signal epilogue_started
 signal ending_reached(id: int)
 signal interaction_changed(action_id: String, text: String)
+signal target_name_changed(name: String)
+signal pursuit_changed(state: String)
 signal inventory_changed(slots: Array, selected: int)
 signal health_changed(value: float)
 signal clock_changed(day: int, minutes: float)
@@ -578,9 +580,27 @@ func go_to_menu() -> void:
 
 # ---------- entrées ----------
 
+var mouse_capture_events := 0
+var _ui_mouse_pos := Vector2.ZERO
+var _ui_mouse_saved := false
+
+
 func _set_mouse(captured: bool) -> void:
+	# Aucun changement de mode inutile (chaque bascule recentre le curseur) ; la position libre est mémorisée et rendue.
+	if captured and not mouse_captured:
+		mouse_capture_events += 1      # chaque recapture recentre le curseur : le test des dialogues les compte
 	mouse_captured = captured
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+	var want := Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode == want:
+		return
+	if captured:
+		_ui_mouse_pos = get_viewport().get_mouse_position()
+		_ui_mouse_saved = true
+		Input.mouse_mode = want
+	else:
+		Input.mouse_mode = want
+		if _ui_mouse_saved and DisplayServer.get_name() != "headless":
+			Input.warp_mouse(_ui_mouse_pos)
 
 
 func _can_act() -> bool:
@@ -983,6 +1003,7 @@ func change_view() -> void:
 const LOS_TOLERANCE := 0.5      # le rayon s'arrête 50 cm avant la cible (sa propre surface ne la cache pas)
 const HYSTERESIS_DOT := 0.03    # un élément déjà visé le reste un peu plus longtemps (pas de clignotement au bord)
 var _prev_target := ""
+var _target_name := ""
 var _prev_thing := ""
 
 
@@ -1209,7 +1230,21 @@ func _update_npcs(delta: float) -> void:
 		var dist := to.length()
 		var gun: bool = bool(st["gun"])
 		var arrest: bool = bool(st["arrest"])
-		if float(st["t"]) <= 0.0 or dist > (30.0 if (gun or arrest) else 20.0):
+		var real_dist := dist
+		# Policier : il ne poursuit que ce qu'il voit ; sinon il se dirige vers la dernière position connue.
+		var sees := true
+		if key.begins_with("police"):
+			sees = cop_sees_player(n)
+			if sees or not st.has("last_seen"):
+				st["last_seen"] = player.global_position
+			if sees:
+				st["lost"] = 0.0
+			else:
+				st["lost"] = float(st.get("lost", 0.0)) + delta
+				to = (st["last_seen"] as Vector3) - n.global_position
+				to.y = 0.0
+				dist = to.length()
+		if float(st["t"]) <= 0.0 or real_dist > (30.0 if (gun or arrest) else 20.0):
 			_calm(key)
 			continue
 		if world.is_staggered(key):
@@ -1243,7 +1278,7 @@ func _update_npcs(delta: float) -> void:
 			n.position = _zone_clamp(n, np)
 		if arrest:
 			# Il faut qu'il reste collé à toi ARREST_HOLD secondes : en courant, tu t'en sors.
-			if dist <= ARREST_CONTACT and not blocked:
+			if dist <= ARREST_CONTACT and not blocked and sees:
 				var before := float(st.get("catch", 0.0))
 				st["catch"] = before + delta
 				if before <= 0.0:
@@ -1260,7 +1295,7 @@ func _update_npcs(delta: float) -> void:
 				st["reload"] = float(st["reload"]) - delta
 				if float(st["reload"]) <= 0.0:
 					_cop_ammo[key] = COP_MAG
-			elif dist <= GUN_RANGE:
+			elif dist <= GUN_RANGE and sees:
 				st["cd"] = float(st["cd"]) - delta
 				if float(st["cd"]) <= 0.0:
 					st["cd"] = GUN_COOLDOWN
@@ -1274,12 +1309,93 @@ func _update_npcs(delta: float) -> void:
 					_cop_ammo[key] = left
 					if left <= 0:
 						_start_reload(key, st)
-		elif dist <= NPC_REACH and not blocked:
+		elif dist <= NPC_REACH and not blocked and sees:
 			st["cd"] = float(st["cd"]) - delta
 			if float(st["cd"]) <= 0.0:
 				st["cd"] = NPC_COOLDOWN
 				world.npc_lunge(key, player.global_position)
 				damage(KNIFE_DAMAGE if st["armed"] else PUNCH_DAMAGE, key)
+
+
+# ---------- perception policière et états de poursuite ----------
+
+var pursuit := "none"                 # none | chase (Poursuivi) | search (Recherché)
+var search_seconds := Balance.COP_SEARCH_SECONDS
+var _pursuit_t := 0.0
+
+
+func cop_sees_player(cop: Node3D) -> bool:
+	# Vue réelle : portée (réduite si accroupi), champ de vision devant l'agent, et ligne de vue dégagée jusqu'à la tête ou au torse.
+	# Un comptoir, un mur ou une porte opaque coupe la vue ; le verre non. Indépendant de la pression policière de l'histoire.
+	var eye: Vector3 = cop.global_position + Vector3(0, 1.6, 0)
+	var flat := Vector3(player.global_position.x - eye.x, 0.0, player.global_position.z - eye.z)
+	var rng_d: float = Balance.COP_VIEW_DIST_CROUCH if player.crouching else Balance.COP_VIEW_DIST
+	if flat.length() > rng_d:
+		return false
+	if flat.length() > 1.5:
+		var fwd := Vector3(-sin(cop.rotation.y), 0.0, -cos(cop.rotation.y))   # le modèle regarde -Z ; rotation.y = atan2(-x, -z)
+		if fwd.dot(flat.normalized()) < Balance.COP_VIEW_COS:
+			return false
+	var h: float = player.body_height
+	for f in [0.92, 0.55]:
+		if _clear_view(eye, player.global_position + Vector3(0, h * f, 0), player):
+			return true
+	return false
+
+
+func _clear_view(from: Vector3, to: Vector3, ignore: Node) -> bool:
+	var space := player.get_world_3d().direct_space_state
+	var origin := from
+	for i in range(4):
+		var q := PhysicsRayQueryParameters3D.create(origin, to, 1, [ignore.get_rid()])
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return true
+		var col: Object = hit["collider"]
+		var pane: Node = (col as Node).get_parent() if col is Node else null
+		if pane != null and pane.has_meta("glass_x"):
+			origin = hit["position"] + (to - origin).normalized() * 0.1
+			continue
+		return false
+	return false
+
+
+func _set_pursuit(state: String) -> void:
+	if pursuit == state:
+		return
+	pursuit = state
+	pursuit_changed.emit(state)
+
+
+func _update_pursuit(delta: float) -> void:
+	var cops: Array = []
+	for k in npc_ai:
+		if str(k).begins_with("police"):
+			cops.append(k)
+	if cops.is_empty():
+		if pursuit == "search":
+			ui.toast("Vous les avez semés.", 4.0)
+		if pursuit != "none":
+			_pursuit_t = 0.0
+			_set_pursuit("none")
+		return
+	var any_sees := false
+	for k in cops:
+		if float(npc_ai[k].get("lost", 0.0)) <= 0.0:
+			any_sees = true
+	if any_sees:
+		_pursuit_t = 0.0
+		_set_pursuit("chase")
+		return
+	_pursuit_t += delta
+	if _pursuit_t >= Balance.COP_LOSE_SIGHT_S:
+		_set_pursuit("search")
+	if _pursuit_t >= Balance.COP_LOSE_SIGHT_S + search_seconds:
+		for k in cops:
+			_calm(k)
+		ui.toast("Vous les avez semés.", 4.0)
+		_pursuit_t = 0.0
+		_set_pursuit("none")
 
 
 # ---------- tirs : vitres brisées, policiers qui se couvrent ----------
@@ -2399,18 +2515,26 @@ func choose_dialog(i: int) -> void:
 	if not dialog_open or i < 0 or i >= _dialog["choices"].size():
 		return
 	var pick: Dictionary = _dialog["choices"][i]
-	_close_dialog()
+	# Le curseur reste libre entre deux répliques : on ne recapture la souris (ce qui la recentre) que si la suite n'ouvre plus rien.
+	_close_dialog(true)
 	_do(str(pick["do"]))
+	if not dialog_open:
+		_resume_after_dialog()
 
 
-func _close_dialog() -> void:
+func _resume_after_dialog() -> void:
+	if not busy and not phone_open and not pause_open and not metro_open and not card_open and not finished:
+		player.controls_enabled = true
+		_set_mouse(true)
+
+
+func _close_dialog(keep_cursor := false) -> void:
 	if not dialog_open:
 		return
 	dialog_open = false
 	ui.hide_dialog()
-	if not busy and not phone_open and not pause_open and not metro_open:
-		player.controls_enabled = true
-		_set_mouse(true)
+	if not keep_cursor:
+		_resume_after_dialog()
 
 
 func answer_choice(nid: String, idx: int) -> void:
@@ -3168,7 +3292,26 @@ func _interaction_now() -> Array:
 	return ["interact", "Parler"]
 
 
+func target_display_name() -> String:
+	# Prénom du personnage réellement visé : la même cible que l'invite d'interaction (donc masqué par un obstacle, hors de portée ou hors axe).
+	if not _can_act():
+		return ""
+	var th := _look_thing()
+	if th.is_empty() or not (th["type"] == "npc" or th["type"] == "extra"):
+		return ""
+	var k := str(th["id"])
+	if k.begins_with("police"):
+		return ""
+	if offers.has(k):
+		return str(offers[k]["name"])
+	return {"yanis": "Yanis", "ines": "Inès", "nino": "Nino", "mtp_malo": "Malo"}.get(k, "")
+
+
 func _emit_interaction(force := false) -> void:
+	var nm := target_display_name()
+	if force or nm != _target_name:
+		_target_name = nm
+		target_name_changed.emit(nm)
 	var cur := _interaction_now()
 	if force or cur[1] != interaction_text:
 		interaction_text = cur[1]
@@ -3214,6 +3357,7 @@ func _process(delta: float) -> void:
 		pt["hold"] = Vector2(tp.x, tp.z).length() < 1.7 and signf(tp.x) == signf(float(pt["dir"]))
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
+	_update_pursuit(delta)
 	_update_chase_music()
 	_update_speaker_focus()
 	_update_sale(delta)

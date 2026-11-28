@@ -173,6 +173,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_seeds(game)
 		"economie":
 			await _test_economy(game)
+		"posture":
+			await _test_posture(game)
 		"fenetre_bureau":
 			await _shots_desk_window(game)
 		"porte_verrou":
@@ -286,6 +288,142 @@ func _shots_desk_window(game: Node) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s/bureau_fenetre_cour.png" % dir)
 	print("  vues enregistrées")
+
+
+func _wall(game: Node, pos: Vector3, size: Vector3) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	b.collision_layer = 1
+	b.position = pos
+	game.add_child(b)
+	return b
+
+
+func _test_posture(game: Node) -> void:
+	# Prénom près du viseur, curseur stable dans les dialogues, s'accroupir, perception policière et états de poursuite.
+	await _frames(5)
+	var w = game.world
+	var c = game.camp
+	var p = game.player
+	game._arrest_cd = 1.0e9
+	game.debt_end_enabled = false
+	c.shutters_open = true
+	c.door["open"] = true
+	w.set_door(true)
+	# ---- 1. prénom près du viseur : même cible que l'invite, masqué par un obstacle
+	var loic: Node3D = w.actor("laverie")
+	var tp: Vector3 = loic.global_position + Vector3(0, 1.2, 0)
+	_look_at_point(game, tp, 1.5)
+	await _frames(4)
+	var th: Dictionary = game._look_thing()
+	_check(th.get("id", "") == "laverie" and game.target_display_name() == "Loïc", "visé : prénom « Loïc » (cible %s)" % str(th))
+	game._emit_interaction(true)
+	_check(game.ui.target_name == "Loïc" and game.ui._name_label.text == "Loïc", "le prénom s'affiche près du viseur")
+	_check(game.interaction_text != "", "la même cible donne l'invite d'interaction (%s)" % game.interaction_text)
+	var wall := _wall(game, Vector3(loic.global_position.x, 1.5, loic.global_position.z + 0.75), Vector3(3.0, 3.0, 0.2))
+	await _frames(4)
+	_check(game._look_thing().get("id", "") != "laverie" and game.target_display_name() == "", "obstacle plein entre vous : aucun prénom")
+	wall.queue_free()
+	p.rotation.y += 1.8
+	await _frames(3)
+	_check(game.target_display_name() == "", "regard détourné : aucun prénom")
+	game._emit_interaction(true)
+	_check(game.ui.target_name == "", "le prénom disparaît avec la cible")
+	# ---- 2. curseur : pas de recapture (donc pas de recentrage) entre deux répliques ; une seule à la fin
+	var ok_all := true
+	for i in range(3):
+		game._close_dialog() if game.dialog_open else null
+		game._set_mouse(true)
+		game.open_dialog("Malo", "« Alors. Commande de la dernière fois, je t'écoute. »",
+			[{"label": "Je suis désolé.", "do": "malo_m:apology"}, {"label": "J'étais débordé.", "do": "malo_m:explain"}, {"label": "(Te moquer)", "do": "malo_m:mock"}], false)
+		var ev0: int = game.mouse_capture_events
+		game.choose_dialog(i)
+		await _frames(2)
+		ok_all = ok_all and (not game.dialog_open) and game.mouse_captured and game.mouse_capture_events == ev0 + 1
+	_check(ok_all, "3 réponses de Malo : une seule recapture, à la fin, souris rendue au jeu")
+	game._set_mouse(true)
+	game._seed_shop()
+	var ev1: int = game.mouse_capture_events
+	game.choose_dialog(0)
+	_check(game.dialog_open and game.mouse_capture_events == ev1 and not game.mouse_captured, "dialogue enchaîné : le curseur n'est pas recapturé entre les deux écrans")
+	game.choose_dialog(1)
+	await _frames(2)
+	_check(not game.dialog_open and game.mouse_captured and game.mouse_capture_events == ev1 + 1, "fin de la chaîne : souris rendue une fois")
+	# ---- 3. s'accroupir
+	_check(InputMap.has_action("crouch") and GameSettings.key_text("crouch") == "C", "action « S'accroupir » = C par défaut (remappable)")
+	p.global_position = Vector3(2.0, 0.05, 5.0)
+	await _frames(3)
+	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - 1.62) < 0.01, "debout : capsule 1,75 m, œil 1,62 m")
+	Input.action_press("crouch")
+	await _frames(25)
+	_check(p.crouching and absf(p.body_height - p.CROUCH_HEIGHT) < 0.02 and p.eye_height() < 1.05, "accroupi : capsule %.2f m, œil %.2f m" % [p.body_height, p.eye_height()])
+	Input.action_press("move_forward")
+	Input.action_press("sprint")
+	await _frames(20)
+	var spd := Vector2(p.velocity.x, p.velocity.z).length()
+	Input.action_release("move_forward")
+	Input.action_release("sprint")
+	_check(spd <= p.CROUCH_SPEED + 0.2 and not p.sprinting, "accroupi : vitesse réduite (%.1f m/s) et pas de sprint" % spd)
+	p.global_position = Vector3(2.0, 0.05, 5.0)
+	var ceil_b := _wall(game, Vector3(2.0, 1.35, 5.0), Vector3(3.0, 0.2, 3.0))
+	await _frames(3)
+	Input.action_release("crouch")
+	await _frames(25)
+	_check(p.crouching and p.crouch_blocked and p.body_height < 1.2, "plafond trop bas : impossible de se relever")
+	ceil_b.queue_free()
+	await _frames(30)
+	_check(not p.crouching and absf(p.body_height - 1.75) < 0.02, "plafond retiré : le joueur se relève")
+	GameSettings.set_binding("crouch", KEY_X)
+	_check(GameSettings.key_text("crouch") == "X", "S'accroupir remappable (X)")
+	GameSettings.set_binding("crouch", KEY_C)
+	# ---- 4. police : perception réelle
+	game._calm_all()
+	var cop: Node3D = w.actor("police_1")
+	cop.global_position = Vector3(10.0, 0.0, 5.0)
+	p.global_position = Vector3(2.0, 0.05, 5.0)
+	p.rotation.y = 0.0
+	var counter := _wall(game, Vector3(3.2, 0.6, 5.0), Vector3(0.4, 1.2, 3.0))
+	var lvl0: int = int(c.police["level"])
+	game.search_seconds = 1.0
+	await _frames(3)
+	game._anger("police_1", false, true, false, true)
+	await _frames(8)
+	_check(game.cop_sees_player(cop), "debout derrière un comptoir de 1,2 m : le policier te voit")
+	_check(game.pursuit == "chase" and game.ui.pursuit_state == "chase", "état « Poursuivi » (affiché)")
+	Input.action_press("crouch")
+	await _frames(25)
+	_check(not game.cop_sees_player(cop), "accroupi derrière un comptoir opaque : il ne te voit plus")
+	var t0 := Time.get_ticks_msec()
+	while game.pursuit != "search" and Time.get_ticks_msec() - t0 < 6000:
+		await get_tree().process_frame
+	_check(game.pursuit == "search" and game.ui.pursuit_state == "search", "état « Recherché » après la perte de vue")
+	_check(game.npc_ai.has("police_1"), "pendant la recherche l'agent est toujours actif")
+	t0 = Time.get_ticks_msec()
+	while game.pursuit != "none" and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_check(game.pursuit == "none" and not game.npc_ai.has("police_1") and game.ui.pursuit_state == "none", "« Vous les avez semés » : la recherche s'arrête")
+	_check(int(c.police["level"]) == lvl0, "la pression policière de l'histoire n'a pas bougé (%d)" % lvl0)
+	Input.action_release("crouch")
+	await _frames(25)
+	counter.queue_free()
+	await _frames(3)
+	game._anger("police_1", false, true, false, true)
+	await _frames(8)
+	_check(game.pursuit == "chase", "de nouveau en vue : « Poursuivi »")
+	game._calm_all()
+	c.door["open"] = false
+	w.set_door(false)
+	cop.global_position = Vector3(0.0, 0.0, 1.3)
+	cop.rotation.y = PI
+	p.global_position = Vector3(0.0, 0.05, -3.0)
+	await _frames(4)
+	_check(not game.cop_sees_player(cop), "porte du studio fermée : le policier ne voit pas à l'intérieur")
+	game._calm_all()
+	game.search_seconds = Balance.COP_SEARCH_SECONDS
 
 
 func _sim_day(c, day: int) -> int:

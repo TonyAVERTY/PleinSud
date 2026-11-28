@@ -46,6 +46,10 @@ var _gain_label: Label
 var _gain_tween: Tween
 var _crosshair: Panel
 var _prompt_panel: PanelContainer
+var _name_label: Label
+var _pursuit_label: Label
+var target_name := ""
+var pursuit_state := "none"
 var _prompt_key: Label
 var _prompt_text: Label
 var _item_label: Label
@@ -136,6 +140,8 @@ func bind(game: Node) -> void:
 	game.money_changed.connect(_on_money_changed)
 	game.message_received.connect(notify_message)
 	game.interaction_changed.connect(set_interaction)
+	game.target_name_changed.connect(set_target_name)
+	game.pursuit_changed.connect(set_pursuit)
 	game.health_changed.connect(_on_health)
 	game.clock_changed.connect(set_clock)
 	game.inventory_changed.connect(_on_inventory)
@@ -267,6 +273,16 @@ func _build_hud() -> void:
 	_anchor(_crosshair, 0.5, 0.5, -_s(3), -_s(3), end, end)
 	_crosshair.size = Vector2(_s(6), _s(6))
 
+	# prénom du personnage visé (au-dessus du viseur, même cible que l'invite d'interaction)
+	_name_label = Style.label("", _s(Style.FS_LEAD), Style.TEXT)
+	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_name_label.add_theme_constant_override("outline_size", _s(5))
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(_name_label)
+	_anchor(_name_label, 0.5, 0.5, 0, -_s(52), both, begin)
+	_name_label.text = target_name
+
 	# indication d'interaction (sous le viseur)
 	_prompt_panel = _hud_panel()
 	var ph := HBoxContainer.new()
@@ -286,6 +302,13 @@ func _build_hud() -> void:
 	_clock_panel.add_child(_clock_label)
 	hud_root.add_child(_clock_panel)
 	_anchor(_clock_panel, 0.5, 0, 0, m, both, end)
+
+	# état de poursuite policière (sous l'horloge)
+	_pursuit_label = Style.outline(Style.label("", _s(Style.FS_LEAD), Style.ALERT))
+	_pursuit_label.visible = false
+	hud_root.add_child(_pursuit_label)
+	_anchor(_pursuit_label, 0.5, 0, 0, m + _s(34), both, end)
+	set_pursuit(pursuit_state)
 
 	# barre d'inventaire (bas centre) : 9 emplacements
 	var bar := _hud_panel()
@@ -461,6 +484,8 @@ func _apply_visibility() -> void:
 	_toast_panel.visible = _toast_text != "" and not _phone_open
 	_prompt_panel.visible = _prompt_action_text != "" and not _phone_open
 	_crosshair.visible = GameSettings.crosshair and not _phone_open
+	if _name_label != null:
+		_name_label.visible = target_name != "" and not _phone_open
 	_fps_panel.visible = GameSettings.show_fps
 	if _bar_panel != null:
 		_bar_panel.visible = not (dialog_panel != null and dialog_panel.visible)
@@ -539,6 +564,22 @@ func set_interaction(action_id: String, text: String) -> void:
 	_prompt_action_text = text
 	_update_prompt_labels()
 	_apply_visibility()
+
+
+func set_pursuit(state: String) -> void:
+	pursuit_state = state
+	if _pursuit_label == null:
+		return
+	_pursuit_label.visible = state != "none"
+	_pursuit_label.text = "Poursuivi" if state == "chase" else ("Recherché" if state == "search" else "")
+	_pursuit_label.add_theme_color_override("font_color", Style.ALERT if state == "chase" else Color(1.0, 0.7, 0.25))
+
+
+func set_target_name(n: String) -> void:
+	target_name = n
+	if _name_label != null:
+		_name_label.text = n
+		_name_label.visible = n != "" and not _phone_open
 
 
 func _on_money_changed(total: int, delta: int) -> void:
