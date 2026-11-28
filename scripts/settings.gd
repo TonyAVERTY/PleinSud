@@ -48,6 +48,7 @@ var invert_y := false
 var hud_scale := 1.0
 var crosshair := true
 var show_fps := true
+var reduce_motion := false               # « Mouvement réduit » : pas de glissement ni de fondu à l'ouverture des panneaux
 var fov := 75.0
 
 var music_player: AudioStreamPlayer
@@ -122,6 +123,7 @@ func save_now() -> int:
 	c.set_value("ui", "hud_scale", hud_scale)
 	c.set_value("ui", "crosshair", crosshair)
 	c.set_value("ui", "show_fps", show_fps)
+	c.set_value("ui", "reduce_motion", reduce_motion)
 	c.set_value("ui", "fov", fov)
 	return c.save(cfg_path)
 
@@ -158,6 +160,7 @@ func _load() -> void:
 	hud_scale = clampf(float(c.get_value("ui", "hud_scale", 1.0)), 0.8, 1.5)
 	crosshair = bool(c.get_value("ui", "crosshair", true))
 	show_fps = bool(c.get_value("ui", "show_fps", true))
+	reduce_motion = bool(c.get_value("ui", "reduce_motion", false))
 	fov = clampf(float(c.get_value("ui", "fov", 75.0)), 60.0, 110.0)
 
 
@@ -480,6 +483,15 @@ func set_fov(v: float) -> void:
 	save_soon()
 
 
+func motion_ok() -> bool:
+	return not reduce_motion
+
+
+func set_reduce_motion(v: bool) -> void:
+	reduce_motion = v
+	save_soon()
+
+
 func set_show_fps(v: bool) -> void:
 	show_fps = v
 	ui_changed.emit()
@@ -487,6 +499,7 @@ func set_show_fps(v: bool) -> void:
 
 
 func reset_ui() -> void:
+	reduce_motion = false
 	show_fps = true
 	fov = 75.0
 	fov_changed.emit()

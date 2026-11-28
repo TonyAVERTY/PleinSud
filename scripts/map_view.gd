@@ -65,4 +65,4 @@ func _draw() -> void:
 			draw_circle(c + Vector2(0, 0), 7.0, Color(0.3, 0.9, 0.5))
 	# légende
 	draw_string(font, Vector2(14.0, size.y - 34.0), "● Tu es ici", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.3, 0.9, 0.5))
-	draw_string(font, Vector2(14.0, size.y - 14.0), "Lignes a (rouge) et b (verte) · correspondances à Gares et à Sainte-Anne", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.72, 0.78))
+	draw_string(font, Vector2(14.0, size.y - 14.0), "Lignes a (bleue) et b (lilas) · correspondances à Gares et à Sainte-Anne", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.72, 0.78))

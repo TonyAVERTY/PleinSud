@@ -167,6 +167,11 @@ func glyph(action: String) -> String:
 	return _button_name(bindings[action], _shown_kind())
 
 
+func joy_name(button_index: int) -> String:
+	# nom du bouton physique pour le type de manette en cours (Y → Triangle sur PlayStation)
+	return _button_name({"k": "b", "i": button_index}, _shown_kind())
+
+
 func _shown_kind() -> int:
 	return kind if kind != KEYBOARD else _pad_kind
 

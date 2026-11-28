@@ -187,6 +187,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_glass(game)
 		"captures_manette":
 			await _shots_pad_tab(game)
+		"captures_ui":
+			await _shots_ui(game)
+		"parcours_manette":
+			await _test_pad_flow(game)
 		"auto_reel":
 			await _auto_real(game)
 		"fenetre_bureau":
@@ -349,7 +353,7 @@ func _test_posture(game: Node) -> void:
 	var th: Dictionary = game._look_thing()
 	_check(th.get("id", "") == "laverie" and game.target_display_name() == "Loïc", "visé : prénom « Loïc » (cible %s)" % str(th))
 	game._emit_interaction(true)
-	_check(game.ui.target_name == "Loïc" and game.ui._name_label.text == "Loïc", "le prénom s'affiche près du viseur")
+	_check(game.ui.target_name == "Loïc" and game.ui._name_label.text == "LOÏC", "le prénom s'affiche près du viseur")
 	_check(game.interaction_text != "", "la même cible donne l'invite d'interaction (%s)" % game.interaction_text)
 	var wall := _wall(game, Vector3(loic.global_position.x, 1.5, loic.global_position.z + 0.75), Vector3(3.0, 3.0, 0.2))
 	await _frames(4)
@@ -1329,6 +1333,168 @@ func _shots_pad_tab(game: Node) -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/reglages_%s.png" % [dir, names[i]])
 	print("  vues enregistrées")
+
+
+func _shots_ui(game: Node) -> void:
+	# Captures de l'interface en partie : HUD (états), téléphone (onglets), dialogue, confirmation, métro, carte, carte plein écran, pause, réglages, cabine.
+	_size_from_args()
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	var tag := "%dx%d" % [get_window().size.x, get_window().size.y]
+	var c = game.camp
+	var p = game.player
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 22.0 * 60.0
+	game.world.set_time(game.minutes)
+	game._refresh()
+	var snap := func(name: String):
+		await _frames(25)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%s_%s.png" % [dir, name, tag])
+	# HUD : départ (solde négatif, découvert), interaction visible
+	var loic: Node3D = game.world.actor("laverie")
+	_look_at_point(game, loic.global_position + Vector3(0, 1.2, 0), 2.0)
+	game.ui.toast("Tu ramasses : Clés du studio.", 30.0)
+	game.ui.set_pursuit("none")
+	await snap.call("hud_depart")
+	c.money = 1250
+	game._refresh()
+	game.money_changed.emit(1250, 45)
+	game.ui.set_pursuit("chase")
+	await snap.call("hud_poursuivi")
+	game.ui.set_pursuit("search")
+	await snap.call("hud_recherche")
+	game.ui.set_pursuit("none")
+	c.money = -50
+	game._refresh()
+	# téléphone
+	game.toggle_phone()
+	for tab in ["daily", "demandes", "messages", "clients", "stock", "bank"]:
+		game.ui.show_tab(tab)
+		await snap.call("tel_%s" % tab)
+	game.toggle_phone()
+	# dialogue (3 réponses), confirmation d'achat
+	game.open_dialog("Malo", "« Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres. »",
+		[{"label": "Je suis désolé. Je te le dis en face.", "do": "close"}, {"label": "J'étais débordé, j'ai mal géré.", "do": "close"}, {"label": "(Te moquer de son carnet devant les passants)", "do": "close"}], false)
+	await snap.call("dialogue")
+	game._close_dialog()
+	game.confirm_purchase("Graineterie des Quais", "Graine : Blue Dream", 13, func(): pass)
+	await snap.call("confirmation_achat")
+	game._close_dialog()
+	# métro et carte
+	game.open_metro("gares")
+	await snap.call("metro")
+	game.close_metro()
+	game.open_map("republique")
+	await snap.call("carte")
+	game.close_metro()
+	# carte plein écran
+	game._card("Chapitre 2", "Tout le monde se connaît.\nLes habitués parlent de toi sur les quais.", "", ["Continuer"], func(_i): pass)
+	await snap.call("carte_chapitre")
+	game._on_card(0)
+	# pause et réglages
+	game.open_pause()
+	await snap.call("pause")
+	game.pause_menu.show_page("settings")
+	for i in range(game.pause_menu.settings_panel.tabs.get_tab_count()):
+		game.pause_menu.settings_panel.tabs.current_tab = i
+		await snap.call("reglages_%d" % (i + 1))
+	game.close_pause()
+	# cabine d'essayage
+	c.money = 20000
+	var cab: Vector3 = game.world.spots["cabine"]["point"]
+	_look_at_point(game, cab, 1.0)
+	await _frames(5)
+	game.enter_fitting()
+	game.fitting_select("blouson_cuir")
+	await snap.call("cabine")
+	game.fitting_cancel()
+	print("  vues enregistrées")
+
+
+func _focus_text() -> String:
+	var f := get_viewport().gui_get_focus_owner()
+	return (f as Button).text if f is Button else (f.name if f != null else "")
+
+
+func _test_pad_flow(game: Node) -> void:
+	# Parcours à la manette, sans souris : partie en cours → pause → réglages → modifier un réglage → retour → reprendre → sortie.
+	# Entrées de manette SIMULÉES. (Le démarrage depuis le menu principal est dans le test `pad_menu`.)
+	await _frames(5)
+	var pm = game.pause_menu
+	await _padtap(JOY_BUTTON_A)
+	_check(Pad.pad_active() and not game.pause_open, "partie en cours, manette utilisée")
+	await _padtap(JOY_BUTTON_START)
+	await _frames(4)
+	_check(game.pause_open and _focus_text() == "Reprendre", "Menu : pause ouverte, la sélection est sur « Reprendre » (action logique)")
+	var rows: Array = []
+	for b in pm.menu_page.get_children():
+		if b is Button:
+			rows.append(b.text)
+	_check(rows == ["Reprendre", "Sauvegarder", "Paramètres", "Sauvegarder et revenir au menu principal", "Sauvegarder et quitter le jeu"], "la pause propose : %s" % ", ".join(rows))
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	_check(_focus_text() == "Paramètres", "croix directionnelle : la sélection descend sur « Paramètres »")
+	await _padtap(JOY_BUTTON_A)
+	await _frames(4)
+	_check(pm.page == "settings", "A : écran des paramètres")
+	_check(get_viewport().gui_get_focus_owner() == pm.settings_panel.tabs.get_tab_bar(), "paramètres : la sélection est sur les onglets")
+	# onglet Audio (RB x3 depuis Commandes), descendre au premier curseur, le modifier
+	var tabs: TabContainer = pm.settings_panel.tabs
+	tabs.current_tab = 0
+	for i in range(3):
+		await _padtap(JOY_BUTTON_RIGHT_SHOULDER)
+	_check(tabs.get_tab_control(tabs.current_tab).name == "Audio", "RB x3 : onglet Audio (%s)" % tabs.get_tab_control(tabs.current_tab).name)
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	await _frames(3)
+	var fo := get_viewport().gui_get_focus_owner()
+	_check(fo is HSlider, "croix directionnelle bas : la sélection entre dans le premier curseur")
+	var v0: float = GameSettings.vol_master
+	await _padtap(JOY_BUTTON_DPAD_LEFT)
+	await _padtap(JOY_BUTTON_DPAD_LEFT)
+	var v1: float = GameSettings.vol_master
+	_check(v1 < v0, "gauche x2 : le volume baisse (%.2f → %.2f)" % [v0, v1])
+	await _padtap(JOY_BUTTON_B)
+	await _frames(4)
+	_check(pm.page == "menu" and _focus_text() == "Paramètres", "B : retour à la pause, la sélection revient sur « Paramètres »")
+	# fermer puis rouvrir : le réglage est conservé
+	await _padtap(JOY_BUTTON_START)
+	await _frames(4)
+	_check(not game.pause_open and game.player.controls_enabled, "Menu : retour en partie")
+	await _padtap(JOY_BUTTON_START)
+	await _frames(4)
+	pm.show_page("settings")
+	pm.settings_panel.tabs.current_tab = 3
+	await _frames(3)
+	var sl: HSlider = pm.settings_panel.ctl["vol_master"]
+	_check(absf(sl.value - v1) < 0.011 and absf(GameSettings.vol_master - v1) < 0.011, "réglage conservé après fermeture et réouverture (%.2f)" % sl.value)
+	GameSettings.set_volume("master", v0)
+	# retour et sortie : la sélection atteint « Sauvegarder et quitter le jeu » sans souris
+	await _padtap(JOY_BUTTON_B)
+	await _frames(3)
+	await _padtap(JOY_BUTTON_DPAD_UP)
+	_check(_focus_text() == "Sauvegarder et quitter le jeu", "croix directionnelle haut depuis « Reprendre » : on boucle sur « Sauvegarder et quitter le jeu »")
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	_check(_focus_text() == "Reprendre", "puis retour sur « Reprendre »")
+	_check(pm.has_method("do_save_and_exit"), "la sortie du jeu existe (sauvegarde puis fermeture)")
+	await _padtap(JOY_BUTTON_B)
+	await _frames(3)
+	_check(not game.pause_open, "B : on reprend la partie")
+	# touches Q / E : onglets du téléphone au clavier
+	game.toggle_phone()
+	await _frames(3)
+	var t0: String = game.ui._tab
+	var ke := InputEventKey.new()
+	ke.keycode = KEY_E
+	ke.physical_keycode = KEY_E
+	ke.pressed = true
+	Input.parse_input_event(ke)
+	await _frames(3)
+	_check(game.ui._tab != t0, "touche « Interagir » (E) : onglet suivant du téléphone (%s → %s)" % [t0, game.ui._tab])
+	game.toggle_phone()
 
 
 func _sim_day(c, day: int) -> int:
@@ -2568,7 +2734,7 @@ func _test_transit(game: Node) -> void:
 	_check(absf(game.minutes - (t0 + 6.0)) < 0.5, "le temps passe : 2 stations × 3 min (%.1f)" % (game.minutes - t0))
 	_check(game.credits == m0 - 2, "ticket payé : −2 €")
 	_check(game.player.global_position.y > -0.2 and T.zone_at(game.player.global_position) == "sainte_anne", "arrivée à pied devant la station, au sol")
-	_check(game.ui._zone_name == "Sainte-Anne" and "Sainte-Anne" in game.ui._clock_label.text, "HUD : nom du quartier")
+	_check(game.ui._zone_name == "Sainte-Anne" and "SAINTE-ANNE" in game.ui._zone_label.text, "HUD : nom du quartier")
 	_stand_at_spot(game, "metro_sainte_anne")
 	await _frames(3)
 	_check(game.interaction_text == "Prendre le métro", "Sainte-Anne : la station est utilisable")
@@ -4858,7 +5024,7 @@ func _shots_menu(menu: Node) -> void:
 	menu.show_page("main")
 	await _shot("menu_3_sur_3")
 	menu.show_page("settings")
-	for i in range(4):
+	for i in range(menu.settings_panel.tabs.get_tab_count()):
 		menu.settings_panel.tabs.current_tab = i
 		await _shot("param_onglet%d" % (i + 1))
 	menu.settings_panel.tabs.current_tab = 0
@@ -4868,6 +5034,13 @@ func _shots_menu(menu: Node) -> void:
 	menu.settings_panel.resolve_conflict(false)
 	menu.settings_panel.tabs.current_tab = 1
 	menu.settings_panel._video_change(func(): GameSettings.set_resolution(Vector2i(1280, 720)))
+	_wipe_sandbox()
+	menu.refresh()
+	menu.show_page("new")
+	await _frames(5)
+	menu.open_keyboard(menu.name_edits.keys()[0])
+	await _shot("clavier_virtuel")
+	menu.keyboard.close()
 	_wipe_sandbox()
 
 
@@ -4889,7 +5062,7 @@ func run_menu(menu: Node, mode: String) -> void:
 	_check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/chargement.tscn", "scène de démarrage = écran de chargement")
 	_check(menu.current == "main" and menu.pages["main"].visible, "premier lancement : menu principal affiché")
 	_check(SaveManager.used_count() == 0 and not menu.btn_new.disabled, "aucune sauvegarde : Nouvelle partie disponible")
-	_check(menu.btn_new.theme_type_variation == "AccentButton", "Nouvelle partie mise en avant")
+	_check(menu.btn_new.theme_type_variation == "MenuRowAccent", "Nouvelle partie mise en avant")
 	var tx: Array = []
 	for b in menu.pages["main"].get_children():
 		if b is Button:

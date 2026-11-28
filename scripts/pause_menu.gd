@@ -18,6 +18,8 @@ var error_label: Label
 var saved_toast: PanelContainer
 var saved_time := 0.0
 var btn_resume: Button
+var _return_btn: Button      # bouton qui a ouvert un sous-menu : la sélection y revient
+var _return_btn_src: Button
 
 
 func setup(g: Node) -> void:
@@ -46,11 +48,19 @@ func setup(g: Node) -> void:
 	menu_page.add_child(Style.title("Pause", 88))
 	name_label = Style.mono("", Style.FS_SMALL, Style.TEXT_2)
 	menu_page.add_child(name_label)
-	menu_page.add_child(Control.new())
-	btn_resume = _button("Reprendre", func(): game.close_pause())
-	_button("Sauvegarder", do_save)
-	_button("Paramètres", func(): show_page("settings"))
-	_button("Sauvegarder et revenir au menu principal", do_save_and_quit)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, Style.SP_8)
+	menu_page.add_child(gap)
+	btn_resume = _button("Reprendre", func(): game.close_pause(), "play")
+	_button("Sauvegarder", do_save, "save")
+	_return_btn_src = _button("Paramètres", func(): show_page("settings"), "settings")
+	_button("Sauvegarder et revenir au menu principal", do_save_and_quit, "logout")
+	_button("Sauvegarder et quitter le jeu", do_save_and_exit, "door-exit")
+	var rows: Array = []
+	for c in menu_page.get_children():
+		if c is Button:
+			rows.append(c)
+	Style.wrap_focus(rows)
 	error_box = Style.panel(Style.BG_RAISED, Style.ALERT, Style.R_MD, Vector2(Style.SP_12, Style.SP_12))
 	error_label = Style.wrap_label("", Style.FS_SMALL, Style.TEXT, 490)
 	error_box.add_child(error_label)
@@ -81,15 +91,20 @@ func setup(g: Node) -> void:
 	saved_toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
-func _button(text: String, cb: Callable, accent := false) -> Button:
+func _button(text: String, cb: Callable, icon_name := "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(520, 52)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.theme_type_variation = "AccentButton" if accent else "MenuRow"
+	b.theme_type_variation = "MenuRow"
+	b.add_theme_font_size_override("font_size", Style.FS_LEAD + 2)
 	b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())   # un seul indicateur de sélection
-	b.pressed.connect(cb)
+	b.pressed.connect(func():
+		_return_btn = b if text == "Paramètres" else null
+		cb.call())
 	menu_page.add_child(b)
+	if icon_name != "":
+		Style.add_row_icon(b, icon_name)
 	return b
 
 
@@ -98,6 +113,7 @@ func open() -> void:
 	open_frame = Engine.get_process_frames()
 	root.visible = true
 	error_box.visible = false
+	_return_btn = null
 	name_label.text = "Partie : %s" % str(SaveManager.current_data.get("name", "sans emplacement"))
 	show_page("menu")
 
@@ -112,7 +128,7 @@ func show_page(p: String) -> void:
 	menu_page.visible = (p == "menu")
 	(settings_panel.get_meta("holder") as Control).visible = (p == "settings")
 	if p == "menu":
-		btn_resume.grab_focus()
+		(_return_btn if (_return_btn != null and is_instance_valid(_return_btn)) else btn_resume).grab_focus()
 	else:
 		settings_panel.focus_first()
 
@@ -159,3 +175,10 @@ func show_error(err: String) -> void:
 func do_save_and_quit() -> void:
 	if do_save():
 		game.go_to_menu()
+
+
+func do_save_and_exit() -> void:
+	# quitter le jeu : la partie est d'abord sauvegardée ; si l'écriture échoue on reste en partie
+	if do_save():
+		GameSettings.save_now()
+		get_tree().quit()

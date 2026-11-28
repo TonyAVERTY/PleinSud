@@ -22,6 +22,7 @@ var keys: Array = []                  # boutons-lettres (pour la bascule majuscu
 var shown: Label
 var first_key: Button
 var is_open := false
+var help: Label
 
 
 func _ready() -> void:
@@ -64,7 +65,8 @@ func _ready() -> void:
 	bottom.add_child(ok)
 	bottom.add_child(_key("Annuler", func(): _cancel(), 130))
 	v.add_child(bottom)
-	v.add_child(Style.label("A : touche · Y : effacer · X : espace · Menu : valider · B : annuler", Style.FS_CAPTION, Style.TEXT_3))
+	help = Style.label("", Style.FS_CAPTION, Style.TEXT_3)
+	v.add_child(help)
 	_refresh()
 
 
@@ -77,7 +79,13 @@ func _key(label: String, cb: Callable, w := 56) -> Button:
 	return b
 
 
+func _refresh_help() -> void:
+	help.text = "%s : touche · %s : effacer · %s : espace · %s : valider · %s : annuler" % [Pad.joy_name(JOY_BUTTON_A), Pad.joy_name(JOY_BUTTON_Y),
+		Pad.joy_name(JOY_BUTTON_X), Pad.joy_name(JOY_BUTTON_START), Pad.joy_name(JOY_BUTTON_B)]
+
+
 func open(current: String, max_len := 24) -> void:
+	_refresh_help()
 	text = current
 	max_length = max_len
 	upper = text == ""

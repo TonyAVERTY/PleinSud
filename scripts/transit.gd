@@ -29,7 +29,7 @@ const LINES := {
 	"a": ["gares", "cdg", "republique", "sainte_anne"],
 	"b": ["gares", "saint_germain", "sainte_anne"],
 }
-const LINE_COLORS := {"a": Color(0.86, 0.16, 0.2), "b": Color(0.16, 0.66, 0.32)}
+const LINE_COLORS := {"a": Color("#6CA6E0"), "b": Color("#C9A3E6")}      # lignes inventées : bleu et lilas (ni sodium, ni rouge)
 const TRANSFERS := ["gares", "sainte_anne"]       # correspondances a <-> b
 
 # Bus : seuls les arrêts et lignes relevés sur des sources publiques sont affichés (voir docs/JOURNAL.md).

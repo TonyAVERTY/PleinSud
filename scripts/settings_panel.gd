@@ -26,9 +26,11 @@ func _ready() -> void:
 	theme = Style.theme()
 	add_theme_constant_override("separation", Style.SP_12)
 	var header := HBoxContainer.new()
-	var title := Style.title("Paramètres", Style.FS_DISPLAY)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := Style.banner("Paramètres", "", 40)
+	var tspace := Control.new()
+	tspace.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
+	header.add_child(tspace)
 	var back := Button.new()
 	back.text = "Retour"
 	back.custom_minimum_size = Vector2(160, 44)
@@ -67,6 +69,8 @@ func _ready() -> void:
 	_build_video_tab()
 	_build_audio_tab()
 	_build_ui_tab()
+	for i in range(tabs.get_tab_count()):
+		tabs.set_tab_title(i, tabs.get_tab_control(i).name.to_upper())      # titres d'onglet en capitales de signalétique
 
 	_sync_all()
 
@@ -202,6 +206,7 @@ func _build_controls_tab() -> void:
 	conflict_box.add_child(cancel)
 	conflict_box.visible = false
 	t.add_child(conflict_box)
+	t.move_child(conflict_box, 1)              # juste sous la consigne : visible sans faire défiler
 	ctl["conflict_swap"] = swap
 	status_label = Style.label("", Style.FS_SMALL, Style.TEXT_2)
 	t.add_child(status_label)
@@ -697,6 +702,9 @@ func _build_ui_tab() -> void:
 	var fpsb := _check("Afficher les FPS et les stats de rendu", func(v: bool): GameSettings.set_show_fps(v))
 	ctl["fps_show"] = fpsb
 	_row(t, "Statistiques", fpsb)
+	var rm := _check("Mouvement réduit (sans glissement ni fondu)", func(v: bool): GameSettings.set_reduce_motion(v))
+	ctl["reduce_motion"] = rm
+	_row(t, "Animations", rm)
 	_defaults_button(t, func():
 		GameSettings.reset_ui()
 		_sync_ui())
@@ -763,6 +771,8 @@ func _sync_audio() -> void:
 
 
 func _sync_ui() -> void:
+	if ctl.has("reduce_motion"):
+		(ctl["reduce_motion"] as CheckBox).set_pressed_no_signal(GameSettings.reduce_motion)
 	_set_slider("sens", GameSettings.mouse_sens)
 	_set_slider("hud", GameSettings.hud_scale)
 	_set_slider("fov", GameSettings.fov)

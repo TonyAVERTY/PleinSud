@@ -64,11 +64,24 @@ var _fps_panel: PanelContainer
 var _hearts: Control
 var _bar_panel: Control
 var _stam_root: Control
+var _stam_wrap: Control
 var _stam_fill: ColorRect
 var _stam_fade := 0.0
 var _player: Node
 var _clock_panel: PanelContainer
 var _clock_label: Label
+var _zone_label: Label
+var _day_label: Label
+var _obj_panel: PanelContainer
+var _goal_cap: Label
+var _goal_track: ColorRect
+var _goal_fill: ColorRect
+var _debt_row: HBoxContainer
+var _debt_track: ColorRect
+var _debt_fill: ColorRect
+var _pursuit_panel: PanelContainer
+var _pursuit_icon: Label
+var _pursuit_hint: Label
 var _phone_clock: Label
 var _flash: ColorRect
 var _fade: ColorRect
@@ -174,6 +187,28 @@ func _anchor(c: Control, ax: float, ay: float, ox: float, oy: float, gh: int, gv
 	c.grow_vertical = gv
 
 
+func _cut_panel(tl: int, tr: int, br: int, bl: int, filet := "", filet_color := Style.ACCENT, pad := Vector2(12, 8)) -> PanelContainer:
+	# panneau de HUD à coins coupés (tailles mises à l'échelle du HUD), filet de 3 px à gauche ou à droite
+	var p := PanelContainer.new()
+	var s := Style.cut_box(Style.BG_PANEL, _s(tl), _s(tr), _s(br), _s(bl), Vector2(_s(pad.x), _s(pad.y)))
+	if filet == "left":
+		s.border_width_left = Style.FILET
+		s.border_color = filet_color
+		s.content_margin_left += Style.FILET
+	elif filet == "right":
+		s.border_width_right = Style.FILET
+		s.border_color = filet_color
+		s.content_margin_right += Style.FILET
+	p.add_theme_stylebox_override("panel", s)
+	return p
+
+
+func _set_filet_color(p: PanelContainer, c: Color) -> void:
+	var s := p.get_theme_stylebox("panel") as StyleBoxFlat
+	if s != null:
+		s.border_color = c
+
+
 func _hud_panel(_accent_left := false) -> PanelContainer:
 	# niveaux 1 et 2 : panneau à 92 %, bordure 1 px, ombre
 	return Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(_s(Style.SP_24), _s(Style.SP_12)))
@@ -206,52 +241,87 @@ func _build_hud() -> void:
 	var begin := Control.GROW_DIRECTION_BEGIN
 	var both := Control.GROW_DIRECTION_BOTH
 
-	# objectif (haut gauche)
-	var obj := _hud_panel(true)
+	# objectif du jour (haut gauche) : filet sodium, coins coupés en haut à droite et en bas à gauche
+	var obj := _cut_panel(0, 12, 0, 12, "left", Style.ACCENT, Vector2(16, 14))
 	var ov := VBoxContainer.new()
-	ov.add_theme_constant_override("separation", _s(Style.SP_4))
-	ov.add_child(Style.mono("OBJECTIF", _s(Style.FS_CAPTION), Style.TEXT_3))
-	_obj_label = Style.wrap_label("", _s(Style.FS_BODY), Style.TEXT, _s(360))
-	_obj_label.add_theme_font_override("font", Style.body_font(true))
+	ov.add_theme_constant_override("separation", _s(6))
+	var oc := HBoxContainer.new()
+	oc.add_theme_constant_override("separation", _s(6))
+	oc.add_child(Style.icon("chevrons-right", _s(16), Style.ACCENT))
+	oc.add_child(Style.caption("Objectif du jour"))
+	ov.add_child(oc)
+	_obj_label = Style.wrap_label("", _s(26), Style.TEXT, _s(330))
+	_obj_label.add_theme_font_override("font", Style.signage_font())
 	ov.add_child(_obj_label)
-	_goal_label = Style.wrap_label("", _s(Style.FS_SMALL), Style.TEXT_2, _s(360))
-	_goal_label.add_theme_font_override("font", Style.mono_font())
-	ov.add_child(_goal_label)
+	var sep := ColorRect.new()
+	sep.color = Style.BORDER
+	sep.custom_minimum_size = Vector2(0, 1)
+	ov.add_child(sep)
+	var gr := HBoxContainer.new()
+	_goal_cap = Style.caption("Million")
+	_goal_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gr.add_child(_goal_cap)
+	_goal_label = Style.mono("", _s(Style.FS_CAPTION), Style.TEXT_2)
+	gr.add_child(_goal_label)
+	ov.add_child(gr)
+	_goal_track = ColorRect.new()
+	_goal_track.color = Style.BG_SUNKEN
+	_goal_track.custom_minimum_size = Vector2(0, _s(4))
+	_goal_fill = ColorRect.new()
+	_goal_fill.color = Style.ACCENT
+	_goal_track.add_child(_goal_fill)
+	_goal_fill.anchor_bottom = 1.0
+	ov.add_child(_goal_track)
 	obj.add_child(ov)
+	obj.custom_minimum_size = Vector2(_s(344), 0)
 	hud_root.add_child(obj)
+	_obj_panel = obj
 	_anchor(obj, 0, 0, m, m, end, end)
 
-	# argent (haut droite)
-	_money_panel = _hud_panel()
-	var mh := HBoxContainer.new()
-	mh.add_theme_constant_override("separation", _s(12))
+	# solde (haut droite) : filet à droite (sodium, rouge sous zéro), coins coupés en haut à gauche et en bas à droite
+	_money_panel = _cut_panel(12, 0, 12, 0, "right", Style.ACCENT, Vector2(16, 10))
 	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 0)
-	var cap := Style.mono("SOLDE", _s(Style.FS_CAPTION), Style.TEXT_3)
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	mv.add_child(cap)
-	_money_label = Style.mono("", _s(36), Style.ACCENT)
+	mv.add_theme_constant_override("separation", _s(2))
+	var mt := HBoxContainer.new()
+	mt.add_theme_constant_override("separation", _s(8))
+	_gain_label = Style.mono("", _s(Style.FS_CAPTION), Style.ACCENT)
+	_gain_label.modulate.a = 0.0
+	mt.add_child(_gain_label)
+	var msp := Control.new()
+	msp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mt.add_child(msp)
+	mt.add_child(Style.caption("Solde"))
+	mv.add_child(mt)
+	_money_label = Style.title("", _s(44), Style.ACCENT)
 	_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mv.add_child(_money_label)
-	mh.add_child(mv)
-	_gain_label = Style.mono("", _s(Style.FS_LEAD), Style.ACCENT)
-	_gain_label.custom_minimum_size = Vector2(_s(80), 0)
-	_gain_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_gain_label.modulate.a = 0.0
-	mh.add_child(_gain_label)
-	_money_panel.add_child(mh)
+	_debt_row = HBoxContainer.new()
+	_debt_row.add_theme_constant_override("separation", _s(6))
+	_debt_row.add_child(Style.icon("alert", _s(16), Style.ALERT))
+	_debt_row.add_child(Style.label("Découvert", _s(Style.FS_CAPTION), Style.ALERT))
+	_debt_track = ColorRect.new()
+	_debt_track.color = Style.BG_SUNKEN
+	_debt_track.custom_minimum_size = Vector2(_s(60), _s(4))
+	_debt_track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_debt_track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_debt_fill = ColorRect.new()
+	_debt_fill.color = Style.ALERT
+	_debt_track.add_child(_debt_fill)
+	_debt_fill.anchor_bottom = 1.0
+	_debt_row.add_child(_debt_track)
+	_debt_row.add_child(Style.mono("−200", _s(Style.FS_CAPTION), Style.TEXT_2))
+	mv.add_child(_debt_row)
+	_money_panel.add_child(mv)
+	_money_panel.custom_minimum_size = Vector2(_s(260), 0)
 	hud_root.add_child(_money_panel)
 	_anchor(_money_panel, 1, 0, -m, m, begin, end)
 
-	# message reçu (haut centre)
-	_notice_panel = _hud_panel(true)
+	# message reçu (sous le solde)
+	_notice_panel = _cut_panel(0, 0, 8, 0, "", Style.ACCENT, Vector2(12, 10))
 	var nh := HBoxContainer.new()
 	nh.add_theme_constant_override("separation", _s(10))
-	var dot := Panel.new()
-	dot.add_theme_stylebox_override("panel", Style.box(Style.ACCENT, Color(0, 0, 0, 0), Style.R_PILL, 0, Vector2.ZERO))
-	dot.custom_minimum_size = Vector2(_s(10), _s(10))
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	nh.add_child(dot)
+	var av := Style.icon("message", _s(22), Style.ACCENT)
+	nh.add_child(av)
 	nh.add_child(Style.bold("Nouveau message", _s(Style.FS_BODY), Style.TEXT))
 	var nk := _keycap("")
 	_notice_key = nk.get_child(0)
@@ -259,15 +329,14 @@ func _build_hud() -> void:
 	nh.add_child(Style.label("pour ouvrir le téléphone", _s(Style.FS_SMALL), Style.TEXT_2))
 	_notice_panel.add_child(nh)
 	hud_root.add_child(_notice_panel)
-	_anchor(_notice_panel, 1, 0, -m, m + _s(88), begin, end)
+	_anchor(_notice_panel, 1, 0, -m, m + _s(112), begin, end)
 
-	# viseur (centre)
+	# viseur (centre) : point clair avec contour noir
 	_crosshair = Panel.new()
 	var cs := StyleBoxFlat.new()
-	cs.bg_color = Color(1, 1, 1, 0.75)
-	cs.set_corner_radius_all(4)
-	cs.shadow_color = Color(0, 0, 0, 0.6)
-	cs.shadow_size = 2
+	cs.bg_color = Style.TEXT
+	cs.border_color = Color(0, 0, 0, 0.65)
+	cs.set_border_width_all(2)
 	_crosshair.add_theme_stylebox_override("panel", cs)
 	_crosshair.custom_minimum_size = Vector2(_s(6), _s(6))
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -276,57 +345,106 @@ func _build_hud() -> void:
 	_crosshair.size = Vector2(_s(6), _s(6))
 
 	# prénom du personnage visé (au-dessus du viseur, même cible que l'invite d'interaction)
-	_name_label = Style.label("", _s(Style.FS_LEAD), Style.TEXT)
+	_name_label = Style.title("", _s(Style.FS_BODY), Style.TEXT)
+	_name_label.add_theme_font_override("font", Style.signage_font())
 	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_name_label.add_theme_constant_override("outline_size", _s(5))
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(_name_label)
 	_anchor(_name_label, 0.5, 0.5, 0, -_s(52), both, begin)
-	_name_label.text = target_name
+	_name_label.text = target_name.to_upper()
 
-	# indication d'interaction (sous le viseur)
-	_prompt_panel = _hud_panel()
+	# indication d'interaction (sous le viseur) : touche + action, coin coupé en bas à droite
+	_prompt_panel = _cut_panel(0, 0, 6, 0, "", Style.ACCENT, Vector2(6, 5))
 	var ph := HBoxContainer.new()
-	ph.add_theme_constant_override("separation", _s(10))
+	ph.add_theme_constant_override("separation", _s(8))
 	var pk := _keycap("")
 	_prompt_key = pk.get_child(0)
 	ph.add_child(pk)
-	_prompt_text = Style.label("", _s(Style.FS_LEAD), Style.TEXT)
+	_prompt_text = Style.label("", _s(Style.FS_LEAD - 4), Style.TEXT)
 	ph.add_child(_prompt_text)
 	_prompt_panel.add_child(ph)
 	hud_root.add_child(_prompt_panel)
 	_anchor(_prompt_panel, 0.5, 0.5, 0, _s(34), both, end)
 
-	# horloge (haut centre)
-	_clock_panel = _bare_panel()
-	_clock_label = Style.outline(Style.mono("", _s(Style.FS_BODY), Style.TEXT))
-	_clock_panel.add_child(_clock_label)
+	# horloge (haut centre) : quartier (pastille de ligne), jour, heure ; coin coupé en bas à droite
+	_clock_panel = _cut_panel(0, 0, 8, 0, "", Style.ACCENT, Vector2(0, 0))
+	var ch := HBoxContainer.new()
+	ch.add_theme_constant_override("separation", 0)
+	var zone_box := HBoxContainer.new()
+	zone_box.add_theme_constant_override("separation", _s(8))
+	var zm := MarginContainer.new()
+	zm.add_theme_constant_override("margin_left", _s(8))
+	zm.add_theme_constant_override("margin_right", _s(12))
+	zm.add_theme_constant_override("margin_top", _s(6))
+	zm.add_theme_constant_override("margin_bottom", _s(6))
+	zone_box.add_child(Style.line_badge("a", Style.LINE_A, _s(24)))
+	_zone_label = Style.title("", _s(22), Style.TEXT)
+	zone_box.add_child(_zone_label)
+	zm.add_child(zone_box)
+	ch.add_child(zm)
+	var zsep := ColorRect.new()
+	zsep.color = Style.BORDER
+	zsep.custom_minimum_size = Vector2(1, 0)
+	ch.add_child(zsep)
+	var dm := MarginContainer.new()
+	dm.add_theme_constant_override("margin_left", _s(12))
+	dm.add_theme_constant_override("margin_right", _s(4))
+	_day_label = Style.mono("", _s(Style.FS_CAPTION), Style.TEXT_2)
+	_day_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dm.add_child(_day_label)
+	ch.add_child(dm)
+	var tm := MarginContainer.new()
+	tm.add_theme_constant_override("margin_left", _s(4))
+	tm.add_theme_constant_override("margin_right", _s(14))
+	_clock_label = Style.mono("", _s(22), Style.TEXT)
+	_clock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tm.add_child(_clock_label)
+	ch.add_child(tm)
+	_clock_panel.add_child(ch)
 	hud_root.add_child(_clock_panel)
 	_anchor(_clock_panel, 0.5, 0, 0, m, both, end)
 
-	# état de poursuite policière (sous l'horloge)
-	_pursuit_label = Style.outline(Style.label("", _s(Style.FS_LEAD), Style.ALERT))
-	_pursuit_label.visible = false
-	hud_root.add_child(_pursuit_label)
-	_anchor(_pursuit_label, 0.5, 0, 0, m + _s(34), both, end)
+	# état de poursuite policière (sous l'horloge) : « POURSUIVI » (rouge, parallélogramme) ou « RECHERCHÉ » (orange, hachuré, œil)
+	_pursuit_panel = PanelContainer.new()
+	_pursuit_panel.visible = false
+	var phh := HBoxContainer.new()
+	phh.add_theme_constant_override("separation", _s(10))
+	_pursuit_icon = Style.icon("urgent", _s(22), Color("#1A0B09"))
+	phh.add_child(_pursuit_icon)
+	_pursuit_label = Style.title("", _s(22), Color("#1A0B09"))
+	phh.add_child(_pursuit_label)
+	_pursuit_hint = Style.mono("", _s(Style.FS_CAPTION), Color("#1A0B09"))
+	phh.add_child(_pursuit_hint)
+	_pursuit_panel.add_child(phh)
+	hud_root.add_child(_pursuit_panel)
+	_anchor(_pursuit_panel, 0.5, 0, 0, m + _s(46), both, end)
 	set_pursuit(pursuit_state)
 
-	# barre d'inventaire (bas centre) : 9 emplacements
-	var bar := _hud_panel()
+	# bas centre : cœurs à gauche, endurance à droite (visible seulement quand elle n'est pas pleine), puis les 9 cases d'objets
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	var bv := VBoxContainer.new()
-	bv.add_theme_constant_override("separation", _s(4))
+	bv.add_theme_constant_override("separation", _s(6))
+	bv.custom_minimum_size = Vector2(_s(498), 0)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", _s(8))
 	_hearts = HeartsScript.new()
-	_hearts.px = _s(22)
+	_hearts.px = _s(20)
 	_hearts.value = _health
-	bv.add_child(_hearts)
+	top.add_child(_hearts)
+	_item_label = Style.outline(Style.label("", _s(Style.FS_SMALL), Style.TEXT_2))
+	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_item_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_item_label)
 	_bar_panel = bar
-	# jauge d'endurance (sprint) : fine, visible seulement quand elle n'est pas pleine
 	_stam_root = Control.new()
-	_stam_root.custom_minimum_size = Vector2(_s(230), _s(8))
 	_stam_root.modulate.a = 0.0
+	_stam_root.custom_minimum_size = Vector2(_s(150), _s(6))
+	_stam_root.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var st_track := ColorRect.new()
-	st_track.color = Style.BG_SUNKEN
+	st_track.color = Color(Style.BG_SUNKEN, 0.85)
 	st_track.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stam_root.add_child(st_track)
 	_stam_fill = ColorRect.new()
@@ -334,12 +452,14 @@ func _build_hud() -> void:
 	_stam_fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stam_fill.anchor_right = 1.0
 	_stam_root.add_child(_stam_fill)
-	var st_wrap := CenterContainer.new()
+	var st_wrap := HBoxContainer.new()
+	st_wrap.add_theme_constant_override("separation", _s(6))
+	st_wrap.modulate.a = 0.0
+	st_wrap.add_child(Style.icon("run", _s(18), Style.TEXT))
 	st_wrap.add_child(_stam_root)
-	bv.add_child(st_wrap)
-	_item_label = Style.label("", _s(Style.FS_SMALL), Style.TEXT_2)
-	_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bv.add_child(_item_label)
+	_stam_wrap = st_wrap
+	top.add_child(st_wrap)
+	bv.add_child(top)
 	var bh := HBoxContainer.new()
 	bh.add_theme_constant_override("separation", _s(6))
 	hotbar_slots.clear()
@@ -371,7 +491,7 @@ func _build_hud() -> void:
 
 
 func _make_slot(i: int) -> Control:
-	var sz := _s(54)
+	var sz := _s(50)
 	var p := Panel.new()
 	p.custom_minimum_size = Vector2(sz, sz)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -401,7 +521,10 @@ func _update_hotbar() -> void:
 		var p: Panel = hotbar_slots[i]
 		var sel: bool = i == _selected
 		var e: Dictionary = _slots[i] if i < _slots.size() else {}
-		p.add_theme_stylebox_override("panel", Style.box(Style.ACCENT_TINT if sel else Style.BG_RAISED, Style.ACCENT if sel else Style.BORDER, Style.R_MD, 2 if sel else 1, Vector2(0, 0)))
+		var cell := Style.cut_box(Style.BG_PANEL, 0, _s(8), 0, _s(8), Vector2(0, 0))
+		cell.border_color = Style.ACCENT if sel else Style.BORDER
+		cell.set_border_width_all(3 if sel else 1)
+		p.add_theme_stylebox_override("panel", cell)
 		var icon: Label = p.get_node("Icon")
 		var qty: Label = p.get_node("Qty")
 		if e.is_empty():
@@ -427,7 +550,8 @@ func set_clock(day: int, minutes: float) -> void:
 	_clock_text = "%02d:%02d" % [m / 60, m % 60]
 	_day_text = "Jour %d" % day
 	if _clock_label != null:
-		_clock_label.text = "%s  ·  %s  ·  %s" % [_day_text, _clock_text, _zone_name]
+		_clock_label.text = _clock_text
+		_day_label.text = _day_text
 	if _phone_clock != null:
 		_phone_clock.text = _clock_text
 
@@ -455,12 +579,15 @@ func _on_inventory(slots: Array, selected: int) -> void:
 
 
 func _refresh_hud_values() -> void:
-	_clock_label.text = "%s  ·  %s  ·  %s" % [_day_text, _clock_text, _zone_name]
+	_clock_label.text = _clock_text
+	_day_label.text = _day_text
+	_zone_label.text = _zone_name.to_upper()
 	_hearts.set_value(_health)
-	_obj_label.text = _objective
-	_goal_label.text = _goal_text
-	_money_label.text = Campaign.fmt(_money)
-	_money_label.add_theme_color_override("font_color", Style.ALERT if _money < 0 else Style.ACCENT)
+	_obj_label.text = _objective.to_upper() if _objective.length() <= 56 else _objective
+	var gp := _goal_text.split(" : ")
+	_goal_cap.text = gp[0].to_upper() if gp.size() > 1 else "MILLION"
+	_goal_label.text = gp[1] if gp.size() > 1 else _goal_text
+	_paint_money()
 	_update_hotbar()
 	_notice_key.text = GameSettings.key_text("toggle_phone")
 	_toast_label.text = _toast_text
@@ -490,7 +617,7 @@ func _apply_visibility() -> void:
 		_name_label.visible = target_name != "" and not _phone_open
 	_fps_panel.visible = GameSettings.show_fps
 	if _bar_panel != null:
-		_bar_panel.visible = not (dialog_panel != null and dialog_panel.visible)
+		_bar_panel.visible = not ((dialog_panel != null and dialog_panel.visible) or (phone != null and phone.visible) or (fitting_panel != null and fitting_panel.visible))
 
 
 func _on_ui_changed() -> void:
@@ -510,7 +637,8 @@ func _update_fps() -> void:
 	var fps := Engine.get_frames_per_second()
 	var ms := 1000.0 / maxf(1.0, float(fps))
 	var calls := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-	_fps_label.text = "%d FPS  ·  %.1f ms  ·  %d appels de rendu" % [fps, ms, calls]
+	_fps_label.text = "%d FPS  ·  %.1f ms
+%d appels de rendu" % [fps, ms, calls]
 
 
 func fps_text() -> String:
@@ -524,6 +652,7 @@ func _update_stamina(delta: float) -> void:
 	var show: bool = v < 0.995 or _player.sprinting
 	_stam_fade = move_toward(_stam_fade, 1.0 if show else 0.0, delta * (6.0 if show else 2.5))
 	_stam_root.modulate.a = _stam_fade
+	_stam_wrap.modulate.a = _stam_fade
 	_stam_fill.anchor_right = clampf(v, 0.0, 1.0)
 	_stam_fill.offset_right = 0.0
 	_stam_fill.color = Style.STAMINA_OUT if _player.exhausted else Style.STAMINA
@@ -572,22 +701,50 @@ func set_pursuit(state: String) -> void:
 	pursuit_state = state
 	if _pursuit_label == null:
 		return
-	_pursuit_label.visible = state != "none"
-	_pursuit_label.text = "Poursuivi" if state == "chase" else ("Recherché" if state == "search" else "")
-	_pursuit_label.add_theme_color_override("font_color", Style.ALERT if state == "chase" else Color(1.0, 0.7, 0.25))
+	_pursuit_panel.visible = state != "none"
+	if state == "chase":
+		# POURSUIVI : parallélogramme rouge plein, picto « urgent », consigne
+		_pursuit_panel.add_theme_stylebox_override("panel", Style.PolyBox.new(Style.ALERT, 10.0, true, Vector2(_s(14), _s(6))))
+		_pursuit_label.text = "POURSUIVI"
+		_pursuit_hint.text = "· sème-les"
+		_pursuit_icon.text = Style.icon_char("urgent")
+		for c in [_pursuit_label, _pursuit_icon, _pursuit_hint]:
+			c.add_theme_color_override("font_color", Color("#1A0B09"))
+	elif state == "search":
+		# RECHERCHÉ : contour orange, fond hachuré, œil ; jamais la couleur seule
+		var hb := Style.HatchBox.new(Style.BG_PANEL, 0, Vector2(_s(12), _s(5)), Color(Style.WARN, 0.2), Style.WARN)
+		_pursuit_panel.add_theme_stylebox_override("panel", hb)
+		_pursuit_label.text = "RECHERCHÉ"
+		_pursuit_hint.text = ""
+		_pursuit_icon.text = Style.icon_char("eye")
+		for c in [_pursuit_label, _pursuit_icon]:
+			c.add_theme_color_override("font_color", Style.WARN)
 
 
 func set_target_name(n: String) -> void:
 	target_name = n
 	if _name_label != null:
-		_name_label.text = n
+		_name_label.text = n.to_upper()
 		_name_label.visible = n != "" and not _phone_open
+
+
+func _paint_money() -> void:
+	# solde : sodium au positif, rouge sous zéro (avec la jauge de découvert) ; barre « million » proportionnelle
+	var neg := _money < 0
+	var col: Color = Style.ALERT if neg else Style.ACCENT
+	_money_label.text = Campaign.fmt(_money)
+	_money_label.add_theme_color_override("font_color", col)
+	_set_filet_color(_money_panel, col)
+	_debt_row.visible = neg
+	_debt_fill.anchor_right = clampf(float(-_money) / 200.0, 0.0, 1.0)
+	_goal_fill.color = col
+	_goal_fill.anchor_right = maxf(clampf(float(_money) / 1000000.0, 0.0, 1.0), 0.004)
+	_goal_label.add_theme_color_override("font_color", Style.TEXT_2)
 
 
 func _on_money_changed(total: int, delta: int) -> void:
 	_money = total
-	_money_label.text = Campaign.fmt(total)
-	_money_label.add_theme_color_override("font_color", Style.ALERT if total < 0 else Style.ACCENT)
+	_paint_money()
 	if delta == 0:
 		return
 	_gain_label.text = ("+%d €" % delta) if delta > 0 else ("−%d €" % -delta)
@@ -613,25 +770,41 @@ func set_overlay(phone_open: bool, pause_open: bool) -> void:
 # ---------- Téléphone ----------
 
 func _build_phone() -> void:
-	phone = Style.panel(Style.BG_SOLID, Style.BORDER_STRONG, 28, Vector2(0, 0))
+	# coque de téléphone : bords arrondis, cadre #1E2229 de 9 px, écran sombre (maquette « 5a Quai »)
+	phone = PanelContainer.new()
+	var shell := StyleBoxFlat.new()
+	shell.bg_color = Style.BG_SOLID
+	shell.border_color = Color("#1E2229")
+	shell.set_border_width_all(9)
+	shell.set_corner_radius_all(44)
+	shell.anti_aliasing = true
+	shell.content_margin_left = 0
+	shell.content_margin_right = 0
+	shell.content_margin_top = 0
+	shell.content_margin_bottom = 0
+	phone.add_theme_stylebox_override("panel", shell)
 	phone.theme = Style.theme()
+	phone.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	add_child(phone)
 	phone.anchor_left = 1
 	phone.anchor_right = 1
 	phone.anchor_top = 0.5
 	phone.anchor_bottom = 0.5
-	phone.offset_left = -440
+	phone.offset_left = -420
 	phone.offset_right = -Style.MARGIN
-	phone.offset_top = -340
-	phone.offset_bottom = 340
+	phone.offset_top = -350
+	phone.offset_bottom = 350
 	phone_body = VBoxContainer.new()
 	phone_body.add_theme_constant_override("separation", Style.SP_12)
 	var mc := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		mc.add_theme_constant_override("margin_" + side, 18)
+	mc.add_theme_constant_override("margin_left", 16)
+	mc.add_theme_constant_override("margin_right", 16)
+	mc.add_theme_constant_override("margin_top", 12)
+	mc.add_theme_constant_override("margin_bottom", 12)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 	phone_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(phone_body)
 	mc.add_child(scroll)
@@ -657,8 +830,8 @@ func refresh(st: Dictionary) -> void:
 
 func set_zone(zone_name: String) -> void:
 	_zone_name = zone_name
-	if _clock_label != null:
-		_clock_label.text = "%s  ·  %s  ·  %s" % [_day_text, _clock_text, _zone_name]
+	if _zone_label != null:
+		_zone_label.text = _zone_name.to_upper()
 
 
 func _build_metro() -> void:
@@ -725,9 +898,11 @@ func show_card(title: String, text: String, photo := "", buttons: Array = ["Cont
 	card_text = text
 	card_photo = photo
 	if title != "":
-		var tl := Style.title(title, Style.FS_DISPLAY + 12, Style.TEXT)
-		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		card_box.add_child(tl)
+		var tl := Style.banner(title, "", Style.FS_DISPLAY + 8)
+		var trow := HBoxContainer.new()
+		trow.alignment = BoxContainer.ALIGNMENT_CENTER
+		trow.add_child(tl)
+		card_box.add_child(trow)
 	if photo != "":
 		var ph: Control = PhotoScript.new()
 		ph.set_kind(photo)
@@ -1045,11 +1220,24 @@ func process_pad_focus(delta: float) -> void:
 func _phone_tab_ids() -> Array:
 	var ids: Array = ["daily", "demandes", "messages", "clients", "stock", "bank"]
 	if _last_state.get("crypto", false):
-		ids = ["dash", "daily", "messages", "clients", "stock", "bank"]
+		ids = ["dash", "daily", "demandes", "messages", "clients", "stock", "bank"]
 	return ids
 
 
 func _input(event: InputEvent) -> void:
+	# clavier : touches « aller à gauche » / « interagir » (Q / E par défaut) = onglet précédent / suivant quand le téléphone est ouvert
+	if phone != null and phone.visible and event is InputEventKey and event.pressed and not event.echo and not (dialog_panel != null and dialog_panel.visible):
+		var kd := 0
+		if event.is_action_pressed("move_left"):
+			kd = -1
+		elif event.is_action_pressed("interact"):
+			kd = 1
+		if kd != 0:
+			var kids := _phone_tab_ids()
+			var ki := kids.find(_tab)
+			show_tab(kids[posmod((ki if ki >= 0 else 0) + kd, kids.size())])
+			get_viewport().set_input_as_handled()
+			return
 	# LB / RB : onglet précédent / suivant du téléphone
 	if phone != null and phone.visible and event is InputEventJoypadButton and event.pressed:
 		var d := 0
@@ -1090,44 +1278,119 @@ func _portrait(id: String, px: int) -> Control:
 	return p
 
 
+const TAB_ICONS := {"dash": "layout-dashboard", "daily": "target", "demandes": "inbox", "messages": "message", "clients": "users", "stock": "package", "bank": "building-bank"}
+const TAB_TITLES := {"dash": "Tableau", "daily": "Objectifs", "demandes": "Demandes", "messages": "Messages", "clients": "Clients", "stock": "Stock", "bank": "Banque"}
+
+
 func _tab_button(label: String, id: String, badge := 0) -> Button:
+	# onglet du téléphone : pictogramme, sodium + soulignement quand il est actif, pastille s'il y a du nouveau
 	var b := Button.new()
-	b.text = ("● " if badge > 0 else "") + label
+	b.flat = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.toggle_mode = true
-	b.button_pressed = _tab == id
-	b.add_theme_font_size_override("font_size", Style.FS_CAPTION)
-	b.custom_minimum_size = Vector2(0, 36)
+	b.tooltip_text = label
+	b.custom_minimum_size = Vector2(38, 36)
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, empty)
+	b.set_meta("tab_id", id)
+	var ic := Style.icon(TAB_ICONS[id], 22, Style.ACCENT if _tab == id else Style.TEXT_3)
+	b.add_child(ic)
+	ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if _tab == id:
-		b.theme_type_variation = "AccentButton"
+		var bar := ColorRect.new()
+		bar.color = Style.ACCENT
+		b.add_child(bar)
+		bar.anchor_left = 0.2
+		bar.anchor_right = 0.8
+		bar.anchor_top = 1.0
+		bar.anchor_bottom = 1.0
+		bar.offset_top = -3
+	if badge > 0:
+		var dot := ColorRect.new()
+		dot.color = Style.ALERT
+		dot.custom_minimum_size = Vector2(8, 8)
+		b.add_child(dot)
+		dot.anchor_left = 1.0
+		dot.anchor_right = 1.0
+		dot.offset_left = -14
+		dot.offset_right = -6
+		dot.offset_top = 3
+		dot.offset_bottom = 11
 	b.pressed.connect(func(): show_tab(id))
 	return b
+
+
+func _phone_status_bar() -> Control:
+	# barre d'état : heure, caméra, réseau et batterie
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	_phone_clock = Style.mono(_clock_text, 14, Style.TEXT)
+	_phone_clock.add_theme_font_override("font", Style.mono_font())
+	_phone_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_phone_clock)
+	var cam := Panel.new()
+	var cs := StyleBoxFlat.new()
+	cs.bg_color = Color.BLACK
+	cs.set_corner_radius_all(6)
+	cs.anti_aliasing = true
+	cam.add_theme_stylebox_override("panel", cs)
+	cam.custom_minimum_size = Vector2(11, 11)
+	cam.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(cam)
+	var right := HBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.alignment = BoxContainer.ALIGNMENT_END
+	right.add_theme_constant_override("separation", 4)
+	right.add_child(Style.icon("antenna-bars-3", 16, Style.TEXT))
+	right.add_child(Style.icon("battery-2", 18, Style.TEXT))
+	right.add_child(Style.mono("23 %", 14, Style.TEXT))
+	top.add_child(right)
+	return top
+
+
+func _tab_title_text(id: String, st: Dictionary) -> String:
+	match id:
+		"demandes":
+			var n := 0
+			for k in st["demands"]:
+				if str(st["demands"][k]["state"]) == "new":
+					n += 1
+			return "%d en attente" % n
+		"messages":
+			var u := int(st["unread"]) + int(st.get("pending", 0))
+			return "%d à lire" % u if u > 0 else ""
+		"stock":
+			return "%d u." % int(st["stock"])
+		"bank":
+			return Campaign.fmt(int(st["money"]))
+	return ""
 
 
 func _build_phone_content(st: Dictionary) -> void:
 	for c in phone_body.get_children():
 		phone_body.remove_child(c)
 		c.queue_free()
-	var top := HBoxContainer.new()
-	_phone_clock = Style.mono(_clock_text, Style.FS_CAPTION, Style.TEXT)
-	_phone_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_phone_clock)
-	top.add_child(Style.mono("Rennes 4G", Style.FS_CAPTION, Style.TEXT_3))
-	phone_body.add_child(top)
+	phone_body.add_child(_phone_status_bar())
 	if st.get("crypto", false) and _tab == "demandes":
 		_tab = "dash"
-	var tabs := HFlowContainer.new()
-	tabs.add_theme_constant_override("h_separation", 6)
-	tabs.add_theme_constant_override("v_separation", 6)
-	if st.get("crypto", false):
-		tabs.add_child(_tab_button("Tableau", "dash"))
-	tabs.add_child(_tab_button("Objectifs", "daily"))
-	tabs.add_child(_tab_button("Demandes", "demandes"))
-	tabs.add_child(_tab_button("Messages", "messages", int(st["unread"]) + int(st.get("pending", 0))))
-	tabs.add_child(_tab_button("Clients", "clients"))
-	tabs.add_child(_tab_button("Stock", "stock"))
-	tabs.add_child(_tab_button("Banque", "bank"))
-	phone_body.add_child(tabs)
+	var ids := _phone_tab_ids()
+	if not ids.has(_tab):
+		_tab = ids[0]
+	# rangée de navigation : touche précédent, pictogrammes, touche suivant
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 4)
+	nav.add_child(Style.keycap(Pad.glyph("slot_prev") if Pad.pad_active() else GameSettings.key_text("move_left"), 15))
+	var strip := HBoxContainer.new()
+	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip.add_theme_constant_override("separation", 2)
+	for id in ids:
+		var badge := (int(st["unread"]) + int(st.get("pending", 0))) if id == "messages" else 0
+		strip.add_child(_tab_button(TAB_TITLES[id], id, badge))
+	nav.add_child(strip)
+	nav.add_child(Style.keycap(Pad.glyph("slot_next") if Pad.pad_active() else GameSettings.key_text("interact"), 15))
+	phone_body.add_child(nav)
+	phone_body.add_child(Style.banner(TAB_TITLES[_tab], _tab_title_text(_tab, st), 28))
 	shown_message = ""
 	match _tab:
 		"messages":
@@ -1144,8 +1407,10 @@ func _build_phone_content(st: Dictionary) -> void:
 			_stock_view(st)
 		_:
 			_offers_view(st)
-	phone_body.add_child(Style.mono("Solde : %s  ·  Weed : %d" % [Campaign.fmt(int(st["money"])), int(st["stock"])], Style.FS_CAPTION, Style.TEXT_2))
-	phone_body.add_child(Style.hint(GameSettings.key_text("toggle_phone"), "fermer", Style.TEXT_3))
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", Style.SP_12)
+	foot.add_child(Style.hint(GameSettings.key_text("toggle_phone"), "fermer", Style.TEXT_3))
+	phone_body.add_child(foot)
 
 
 func _gauge(label: String, value: float, color: Color) -> Control:
@@ -1180,7 +1445,7 @@ func _daily_view(st: Dictionary) -> void:
 	for t in tasks:
 		if t["done"]:
 			done += 1
-	phone_body.add_child(Style.label("Objectifs du jour : %d/%d" % [done, tasks.size()], Style.FS_LEAD, Style.TEXT))
+	phone_body.add_child(Style.mono("Objectifs du jour : %d/%d" % [done, tasks.size()], Style.FS_CAPTION, Style.TEXT_3))
 	for t in tasks:
 		var row := Style.wrap_label(("✓  " if t["done"] else "○  ") + str(t["text"]), Style.FS_CAPTION, Style.TEXT_2 if t["done"] else Style.TEXT, 300)
 		phone_body.add_child(row)
@@ -1190,7 +1455,6 @@ func _daily_view(st: Dictionary) -> void:
 
 func _dash_view(st: Dictionary) -> void:
 	# Téléphone chiffré : commandes, conversations et alertes regroupées.
-	phone_body.add_child(Style.label("Tableau chiffré", Style.FS_LEAD, Style.TEXT))
 	phone_body.add_child(Style.caption("Commandes"))
 	var any := false
 	for id in st["demands"]:
@@ -1235,7 +1499,6 @@ func _dash_view(st: Dictionary) -> void:
 
 
 func _clients_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Clients", Style.FS_LEAD, Style.TEXT))
 	for id in st["customers"]:
 		var c: Dictionary = st["customers"][id]
 		var cfg: Dictionary = Campaign.B.CUSTOMERS[id]
@@ -1277,7 +1540,6 @@ func _clients_view(st: Dictionary) -> void:
 
 
 func _stock_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Stock", Style.FS_LEAD, Style.TEXT))
 	if st["lots"].is_empty():
 		phone_body.add_child(Style.label("Aucun lot en poche.", Style.FS_CAPTION, Style.TEXT_2))
 	for l in st["lots"]:
@@ -1329,7 +1591,6 @@ func _stock_view(st: Dictionary) -> void:
 
 
 func _offers_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Demandes du jour", Style.FS_LEAD, Style.TEXT))
 	for id in st["demands"]:
 		phone_body.add_child(_offer_card(id, st))
 
@@ -1377,7 +1638,6 @@ func _offer_card(id: String, st: Dictionary) -> Control:
 
 
 func _messages_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Messages", Style.FS_LEAD, Style.TEXT))
 	var notifs: Array = st["notifs"]
 	var shown := 0
 	for i in range(notifs.size() - 1, -1, -1):
@@ -1424,7 +1684,6 @@ func _messages_view(st: Dictionary) -> void:
 
 
 func _bank_view(st: Dictionary) -> void:
-	phone_body.add_child(Style.label("Banque", Style.FS_LEAD, Style.TEXT))
 	var card := Style.panel(Style.BG_RAISED, Style.BORDER, 12, Vector2(12, 10))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
