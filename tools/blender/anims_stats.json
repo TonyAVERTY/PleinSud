@@ -1,0 +1,116 @@
+{
+ "ual_idle": {
+  "frames": 60,
+  "duration": 2.5,
+  "foot_range": 0.0018873810768127441,
+  "ref_speed": 0.0
+ },
+ "ual_talk": {
+  "frames": 70,
+  "duration": 2.9166666666666665,
+  "foot_range": 0.0011923760175704956,
+  "ref_speed": 0.0
+ },
+ "ual_walk": {
+  "frames": 32,
+  "duration": 1.3333333333333333,
+  "foot_range": 0.6830609440803528,
+  "ref_speed": 0.9102017283439636
+ },
+ "ual_walk_formal": {
+  "frames": 32,
+  "duration": 1.3333333333333333,
+  "foot_range": 0.6834460496902466,
+  "ref_speed": 0.9815561771392822
+ },
+ "ual_jog": {
+  "frames": 22,
+  "duration": 0.9166666666666666,
+  "foot_range": 1.1991542875766754,
+  "ref_speed": 1.4529032707214355
+ },
+ "ual_sprint": {
+  "frames": 16,
+  "duration": 0.6666666666666666,
+  "foot_range": 1.1086747348308563,
+  "ref_speed": 3.535567045211792
+ },
+ "ual_interact": {
+  "frames": 48,
+  "duration": 2.0,
+  "foot_range": 0.0019397586584091187,
+  "ref_speed": 0.0
+ },
+ "ual_pickup": {
+  "frames": 20,
+  "duration": 0.8333333333333334,
+  "foot_range": 0.010811269283294678,
+  "ref_speed": 0.0
+ },
+ "ual_hit": {
+  "frames": 8,
+  "duration": 0.3333333333333333,
+  "foot_range": 0.021375223994255066,
+  "ref_speed": 0.08245217800140381
+ },
+ "ual_hit_head": {
+  "frames": 10,
+  "duration": 0.4166666666666667,
+  "foot_range": 0.02494014799594879,
+  "ref_speed": 0.10582888126373291
+ },
+ "ual_pistol_aim": {
+  "frames": 4,
+  "duration": 0.16666666666666666,
+  "foot_range": 0.0,
+  "ref_speed": 0.0
+ },
+ "ual_pistol_shoot": {
+  "frames": 15,
+  "duration": 0.625,
+  "foot_range": 0.0,
+  "ref_speed": 0.0
+ },
+ "ual_pistol_reload": {
+  "frames": 40,
+  "duration": 1.6666666666666667,
+  "foot_range": 0.0010089725255966187,
+  "ref_speed": 0.0
+ },
+ "ual_punch": {
+  "frames": 21,
+  "duration": 0.875,
+  "foot_range": 0.0790361762046814,
+  "ref_speed": 0.22622573375701904
+ },
+ "ual_death": {
+  "frames": 58,
+  "duration": 2.4166666666666665,
+  "foot_range": 0.6739794760942459,
+  "ref_speed": 0.3668332099914551
+ },
+ "ual_sit_idle": {
+  "frames": 40,
+  "duration": 1.6666666666666667,
+  "foot_range": 0.0,
+  "ref_speed": 0.0
+ },
+ "ual_sit_talk": {
+  "frames": 70,
+  "duration": 2.9166666666666665,
+  "foot_range": 0.0,
+  "ref_speed": 0.0
+ },
+ "ual_crouch_idle": {
+  "frames": 70,
+  "duration": 2.9166666666666665,
+  "foot_range": 0.0020443499088287354,
+  "ref_speed": 0.0
+ },
+ "ual_crouch_walk": {
+  "frames": 48,
+  "duration": 2.0,
+  "foot_range": 0.8010000586509705,
+  "ref_speed": 0.6470489501953125
+ }
+}
