@@ -705,6 +705,9 @@ func _build_ui_tab() -> void:
 	var rm := _check("Mouvement réduit (sans glissement ni fondu)", func(v: bool): GameSettings.set_reduce_motion(v))
 	ctl["reduce_motion"] = rm
 	_row(t, "Animations", rm)
+	var bob := _check("Léger balancement de la caméra en marchant", func(v: bool): GameSettings.set_camera_bob(v))
+	ctl["camera_bob"] = bob
+	_row(t, "Caméra", bob)
 	_defaults_button(t, func():
 		GameSettings.reset_ui()
 		_sync_ui())
@@ -779,3 +782,4 @@ func _sync_ui() -> void:
 	(ctl["invert"] as CheckBox).set_pressed_no_signal(GameSettings.invert_y)
 	(ctl["cross"] as CheckBox).set_pressed_no_signal(GameSettings.crosshair)
 	(ctl["fps_show"] as CheckBox).set_pressed_no_signal(GameSettings.show_fps)
+	(ctl["camera_bob"] as CheckBox).set_pressed_no_signal(GameSettings.camera_bob)

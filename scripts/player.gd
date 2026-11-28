@@ -53,6 +53,17 @@ var _hand_tp: Node3D
 var _hand_fp: Node3D
 var _fist_fp: Node3D
 var _walk := 0.0
+# Caméra : position lissée entre deux pas de physique (la physique tourne à 60 Hz, l'affichage souvent plus vite),
+# rotation appliquée à chaque image, hauteur calée sur la posture plutôt que sur la tête animée.
+var _pos_prev := Vector3.ZERO
+var _pos_cur := Vector3.ZERO
+var _eye_stand_idle := -1.0      # yeux debout à l'arrêt (mesurés sur le squelette)
+var _eye_crouch_idle := -1.0     # yeux accroupi à l'arrêt
+var _move_w := 0.0               # 0 à l'arrêt (la caméra suit les yeux du squelette), 1 en mouvement (hauteur de posture)
+var _bob_phase := 0.0
+var _step_smooth := 0.0          # marche franchie : la caméra rattrape la hauteur en douceur
+const BOB_AMPL := 0.012          # balancement en marchant : ±1,2 cm, un cycle par pas
+const BOB_STEP := 0.75           # longueur d'un pas (m)
 
 
 func _ready() -> void:
@@ -72,6 +83,7 @@ func _ready() -> void:
 	add_child(head)
 	cam = Camera3D.new()
 	cam.fov = GameSettings.fov
+	cam.top_level = true              # placée à chaque image (_update_camera), indépendante du pas de physique
 	head.add_child(cam)
 	cam.make_current()
 	_build_model()
@@ -148,6 +160,8 @@ func set_character(kind: String) -> void:
 	_hand_tp = hero.hand_l
 	_torso_mi = hero.parts.get("Haut")
 	crouch_height = hero.crouch_capsule
+	_eye_stand_idle = -1.0
+	_eye_crouch_idle = -1.0
 	_set_body_height(body_height)
 	_sync_eye()
 	apply_outfit(outfit if not outfit.is_empty() else WardrobeScript.DEFAULT_WORN)
@@ -305,24 +319,44 @@ func set_fitting(on: bool, cam_pos: Vector3) -> void:
 
 
 func _place_camera() -> void:
+	_update_camera()
+
+
+func render_origin() -> Vector3:
+	# Position du joueur au moment de l'affichage : entre les deux derniers pas de physique.
+	if not is_inside_tree():
+		return global_position
+	if global_position.distance_to(_pos_cur) > 0.001:
+		_pos_prev = global_position          # déplacé hors du pas de physique (téléportation, métro, réveil) : pas de glissé
+		_pos_cur = global_position
+		_step_smooth = 0.0
+	return _pos_prev.lerp(_pos_cur, Engine.get_physics_interpolation_fraction())
+
+
+func _update_camera() -> void:
+	if cam == null or not is_inside_tree():
+		return
+	var base := render_origin()
+	# le corps visible suit la même position lissée que la caméra (sinon il tremble en vue extérieure)
+	if model != null:
+		model.position = global_basis.inverse() * (base - global_position)
 	if fitting:
 		cam.global_position = fit_cam
 		cam.look_at(global_position + Vector3(0, 0.95, 0), Vector3.UP)
 		return
+	var look := Basis(Vector3.UP, rotation.y) * Basis(Vector3.RIGHT, pitch)
+	var eye := base + Vector3(0, head.position.y + _step_smooth, 0)
 	if view_mode == 0:
-		cam.position = Vector3.ZERO
-		cam.rotation = Vector3.ZERO
+		cam.global_transform = Transform3D(look, eye)
 		return
 	var local := Vector3(0, 0.35, 3.2) if view_mode == 1 else Vector3(0, 0.15, -3.0)
-	cam.rotation = Vector3.ZERO if view_mode == 1 else Vector3(0, PI, 0)
-	var from := head.global_position
-	var to := head.to_global(local)
-	if is_inside_tree():
-		var q := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if not hit.is_empty():
-			to = hit["position"] + (from - to).normalized() * 0.25
-	cam.global_position = to
+	var basis := look if view_mode == 1 else look * Basis(Vector3.UP, PI)
+	var to := eye + look * local
+	var q := PhysicsRayQueryParameters3D.create(eye, to, 1, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		to = hit["position"] + (eye - to).normalized() * 0.25
+	cam.global_transform = Transform3D(basis, to)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -342,7 +376,14 @@ func _unhandled_input(event: InputEvent) -> void:
 const PAD_LOOK_SPEED := 2.9       # rad/s à pleine inclinaison du stick (avant le réglage de sensibilité)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var speed := Vector2(velocity.x, velocity.z).length() if is_on_floor() else 0.0
+	_move_w = move_toward(_move_w, clampf(speed / 1.0, 0.0, 1.0), 4.0 * delta)
+	if speed > 0.2:
+		_bob_phase = fmod(_bob_phase + speed * delta * PI / BOB_STEP, TAU)
+	else:
+		_bob_phase = lerpf(_bob_phase, 0.0 if _bob_phase < PI else TAU, minf(1.0, 6.0 * delta))
+	_step_smooth = move_toward(_step_smooth, 0.0, 2.5 * delta)
 	_sync_eye()            # après l'animation : la caméra suit les yeux du personnage, debout comme accroupi
 
 
@@ -397,7 +438,8 @@ func _physics_process(delta: float) -> void:
 	_try_step_up(delta)
 	move_and_slide()
 	_animate(delta)
-	_place_camera()
+	_pos_prev = _pos_cur
+	_pos_cur = global_position
 
 
 func wants_crouch() -> bool:
@@ -425,9 +467,28 @@ func _sync_eye() -> void:
 	# sans jamais sortir de la capsule.
 	if hero == null or not is_inside_tree():
 		return
-	var e := to_local(hero.eye_point()).y
-	eye_y = clampf(e, 0.5, body_height - 0.06)
+	var bone := clampf(to_local(hero.eye_point()).y - model.position.y, 0.5, body_height - 0.06)
+	var k := crouch_k()
+	if _move_w <= 0.001:
+		# à l'arrêt : on mémorise la vraie hauteur des yeux debout et accroupi
+		if k < 0.02:
+			_eye_stand_idle = bone
+		elif k > 0.98:
+			_eye_crouch_idle = bone
+	# en mouvement, l'animation penche la tête : la caméra garde la hauteur de la posture (debout → accroupi),
+	# avec un balancement régulier et léger (désactivable dans les paramètres)
+	var es: float = _eye_stand_idle if _eye_stand_idle > 0.0 else hero.eye_stand
+	var ec: float = _eye_crouch_idle if _eye_crouch_idle > 0.0 else hero.eye_crouch
+	var ref := lerpf(es, ec, k * k * (3.0 - 2.0 * k))
+	if GameSettings.camera_bob:
+		ref += sin(_bob_phase * 2.0) * BOB_AMPL * _move_w
+	# à l'arrêt la caméra suit les yeux réels ; dès qu'on bouge, l'écart à la posture est borné à 3 cm puis s'efface
+	var dev := bone - ref
+	if _move_w > 0.0:
+		dev = clampf(dev, -0.03, 0.03) * (1.0 - _move_w)
+	eye_y = clampf(ref + dev, 0.5, body_height - 0.06)
 	head.position.y = eye_y
+	_update_camera()
 
 
 func head_point() -> Vector3:
@@ -495,6 +556,7 @@ func _try_step_up(delta: float) -> void:
 		var gain := STEP_HEIGHT + down.get_travel().y
 		if gain > 0.02 and gain <= STEP_HEIGHT and down.get_normal().y > 0.7:
 			global_position.y += gain + 0.01
+			_step_smooth -= gain + 0.01          # la caméra monte la marche en douceur, sans saut
 
 
 func _animate(delta: float) -> void:

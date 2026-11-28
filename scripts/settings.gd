@@ -50,6 +50,7 @@ var invert_y := false
 var hud_scale := 1.0
 var crosshair := true
 var show_fps := true
+var camera_bob := true                   # léger balancement de la caméra en marchant (première personne)
 var reduce_motion := false               # « Mouvement réduit » : pas de glissement ni de fondu à l'ouverture des panneaux
 var fov := 75.0
 var map_on := true                       # minicarte affichée en jeu (Tab) : conservée d'une partie et d'une scène à l'autre
@@ -127,6 +128,7 @@ func save_now() -> int:
 	c.set_value("ui", "crosshair", crosshair)
 	c.set_value("ui", "show_fps", show_fps)
 	c.set_value("ui", "reduce_motion", reduce_motion)
+	c.set_value("ui", "camera_bob", camera_bob)
 	c.set_value("ui", "fov", fov)
 	c.set_value("ui", "map_on", map_on)
 	return c.save(cfg_path)
@@ -168,6 +170,7 @@ func _load() -> void:
 	crosshair = bool(c.get_value("ui", "crosshair", true))
 	show_fps = bool(c.get_value("ui", "show_fps", true))
 	reduce_motion = bool(c.get_value("ui", "reduce_motion", false))
+	camera_bob = bool(c.get_value("ui", "camera_bob", true))
 	fov = clampf(float(c.get_value("ui", "fov", 75.0)), 60.0, 110.0)
 	map_on = bool(c.get_value("ui", "map_on", true))
 
@@ -500,6 +503,11 @@ func set_reduce_motion(v: bool) -> void:
 	save_soon()
 
 
+func set_camera_bob(v: bool) -> void:
+	camera_bob = v
+	save_soon()
+
+
 func set_show_fps(v: bool) -> void:
 	show_fps = v
 	ui_changed.emit()
@@ -508,6 +516,7 @@ func set_show_fps(v: bool) -> void:
 
 func reset_ui() -> void:
 	reduce_motion = false
+	camera_bob = true
 	show_fps = true
 	fov = 75.0
 	fov_changed.emit()
