@@ -639,6 +639,20 @@ func _set_mouse(captured: bool) -> void:
 			Input.warp_mouse(_ui_mouse_pos)
 
 
+func _menus_open() -> bool:
+	# un écran ou une séquence qui garde la main : le joueur ne bouge pas derrière
+	return creating_hero or fitting_open or finished or phone_open or pause_open or busy or metro_open or dialog_open or card_open or map_open
+
+
+func _release_controls() -> void:
+	# Rend la main au joueur (déplacements, regard, curseur capturé) seulement quand plus rien n'est affiché
+	# par-dessus le jeu : fermer la pause ou le téléphone au-dessus d'un autre menu laisse ce menu aux commandes.
+	var free := not _menus_open()
+	player.controls_enabled = free
+	if free:
+		_set_mouse(true)
+
+
 func _can_act() -> bool:
 	return not creating_hero and not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open and not map_open
 
@@ -745,19 +759,19 @@ func close_pause() -> void:
 	pause_open = false
 	pause_menu.close()
 	get_tree().paused = false
-	player.controls_enabled = not phone_open
-	_set_mouse(not phone_open and not metro_open and not dialog_open and not card_open)
+	_release_controls()
 	ui.set_overlay(phone_open, false)
 
 
 func toggle_phone() -> void:
 	if finished or pause_open or busy:
 		return
+	if not phone_open and (dialog_open or card_open or metro_open or map_open or fitting_open or creating_hero):
+		return                     # le téléphone ne s'ouvre pas par-dessus une conversation, un récit, le métro ou la carte
 	if phone_open:
 		phone_open = false
 		ui.show_phone(false)
-		player.controls_enabled = true
-		_set_mouse(true)
+		_release_controls()
 		_missions_check.call_deferred()
 	else:
 		phone_open = true
@@ -984,8 +998,7 @@ func close_metro() -> void:
 	metro_open = false
 	ui.hide_metro()
 	if not busy:
-		player.controls_enabled = true
-		_set_mouse(true)
+		_release_controls()
 
 
 func _add_minutes(m: float) -> void:
@@ -1034,8 +1047,7 @@ func ride(opt: Dictionary) -> bool:
 	_refresh()
 	await ui.fade_to(0.0, 0.45)
 	busy = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	rode.emit(dest)
 	return true
 
@@ -1767,8 +1779,7 @@ func _arrest_sequence() -> void:
 	_refresh()
 	await ui.fade_to(0.0, 0.7)
 	busy = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	money_changed.emit(camp.money, -ARREST_FINE)
 	ui.toast("Garde à vue : trois heures perdues, %s d'amende, ta weed est saisie%s. Tu es relâché devant chez toi." % [Campaign.fmt(ARREST_FINE), " et ton plant détruit" if plant_lost else ""], 9.0)
 
@@ -1836,8 +1847,7 @@ func _die() -> void:
 	await ui.fade_to(0.0, 0.7)
 	busy = false
 	dying = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	respawned.emit()
 
 
@@ -1884,8 +1894,7 @@ func _rest(mins: float) -> void:
 	await get_tree().create_timer(0.2).timeout
 	await ui.fade_to(0.0, 0.4)
 	busy = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	ui.toast("Le temps a passé. Il est %02d:%02d." % [int(minutes) / 60, int(minutes) % 60], 4.0)
 
 
@@ -1911,8 +1920,7 @@ func _sleep_sequence() -> void:
 		last_wake_save = "skip"
 		slept.emit()
 		return
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	_wake_save()
 	slept.emit()
 
@@ -2048,8 +2056,7 @@ func _start_epilogue() -> void:
 
 
 func _epi_release() -> void:
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 
 
 # ---------- découvert maximal : fin de partie « abandon » ----------
@@ -2119,6 +2126,8 @@ func _on_card(i: int) -> void:
 	ui.hide_card()
 	if cb.is_valid():
 		cb.call(i)
+	if not card_open:
+		_release_controls()          # rien d'autre n'a pris la main : le joueur la retrouve
 
 
 func _play_cards(list: Array, final: Callable, idx := 0) -> void:
@@ -2677,9 +2686,7 @@ func choose_dialog(i: int) -> void:
 func _resume_after_dialog() -> void:
 	if fitting_open:
 		return                                  # la cabine garde la main : curseur libre, joueur figé
-	if not busy and not phone_open and not pause_open and not metro_open and not card_open and not finished:
-		player.controls_enabled = true
-		_set_mouse(true)
+	_release_controls()
 
 
 func _close_dialog(keep_cursor := false) -> void:
@@ -3094,8 +3101,7 @@ func _fitting_exit() -> void:
 	player.set_fitting(false, Vector3.ZERO)
 	player.global_position = world.rennes.FIT_POS + Vector3(0, 0, 1.9)
 	player.rotation.y = PI
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	_emit_interaction(true)
 
 
@@ -3435,8 +3441,7 @@ func _on_hero_created(kind: String, first_name: String) -> void:
 	set_hero(kind, first_name)
 	SaveManager.current_data["hero"] = {"kind": hero_kind, "name": hero_name}
 	creating_hero = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	if SaveManager.active_slot > 0:
 		save_game()
 	ui.toast("Bienvenue, %s. Ta partie reprend là où tu l'avais laissée." % hero_name, 5.0)
@@ -3515,8 +3520,7 @@ func close_map_full() -> void:
 	map_open = false
 	ui.hide_map_full()
 	if not busy:
-		player.controls_enabled = true
-		_set_mouse(true)
+		_release_controls()
 
 
 func _plant_second(first: String) -> void:
