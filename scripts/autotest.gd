@@ -147,6 +147,18 @@ func run(game: Node, mode: String) -> void:
 			await _shots_hero(game)
 		"shots_accroupi":
 			await _shots_accroupi(game)
+		"sonde_camera":
+			await _sonde_camera(game)
+		"shots_ombres":
+			await _shots_ombres(game)
+		"sonde_zfight":
+			await _sonde_zfight(game)
+		"shots_interieurs":
+			await _shots_interieurs(game)
+		"menus":
+			await _sonde_menus(game)
+		"sonde_yeux":
+			await _sonde_yeux(game)
 		"reveil2":
 			await _test_reveil2(game)
 		"persist2":
@@ -6337,3 +6349,279 @@ func run_loading(loader: Node) -> void:
 	await _frames(90)
 	_wipe_sandbox()
 	_finish("chargement")
+
+
+# ---------- sonde caméra (mesures en rendu réel) ----------
+
+func _cam_series(game: Node, pos: Vector3, yaw: float, move: String, turn_rate: float, n: int, view := 0, crouch := false) -> Dictionary:
+	# Mesure, image par image, ce que la caméra fait réellement au moment du rendu.
+	var p = game.player
+	p.set_view(view)
+	p.global_position = pos
+	p.velocity = Vector3.ZERO
+	p.rotation.y = yaw
+	p.set_pitch(0.0)
+	if crouch:
+		Input.action_press("crouch")
+	await _frames(30)
+	if move != "":
+		Input.action_press(move)
+	if move == "sprint":
+		Input.action_press("move_forward")
+	await _frames(20)
+	var speeds: Array = []
+	var stalls := 0
+	var behind := 0
+	var clip := 0
+	var last: Vector3 = p.cam.global_position
+	var last_t := Time.get_ticks_usec()
+	var last_eye: float = p.cam.global_position.y
+	var eye_jump := 0.0
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	var sph := SphereShape3D.new()
+	sph.radius = 0.06
+	for i in range(n):
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var dt := float(now - last_t) / 1.0e6
+		last_t = now
+		p.rotate_y(-turn_rate * maxf(dt, 0.001))     # comme la souris : une rotation par image
+		var c: Vector3 = p.cam.global_position
+		var d := Vector2(c.x - last.x, c.z - last.z).length()
+		if move != "" and dt > 0.0:
+			speeds.append(d / dt)
+			if d < 0.0005:
+				stalls += 1
+		eye_jump = maxf(eye_jump, absf(c.y - last_eye))
+		last_eye = c.y
+		last = c
+		if view != 0:
+			var q := PhysicsRayQueryParameters3D.create(p.head.global_position, c, 1, [p.get_rid()])
+			if not space.intersect_ray(q).is_empty():
+				behind += 1
+		var sq := PhysicsShapeQueryParameters3D.new()
+		sq.shape = sph
+		sq.transform = Transform3D(Basis(), c)
+		sq.collision_mask = 1
+		sq.exclude = [p.get_rid()]
+		if not space.intersect_shape(sq, 1).is_empty():
+			clip += 1
+	for a in ["move_forward", "sprint", "crouch", "move_left"]:
+		Input.action_release(a)
+	var mean := 0.0
+	for s in speeds:
+		mean += s
+	mean = mean / maxf(1.0, speeds.size())
+	var dev := 0.0
+	for s in speeds:
+		dev += (s - mean) * (s - mean)
+	dev = sqrt(dev / maxf(1.0, speeds.size()))
+	p.set_view(0)
+	return {"mean": mean, "cv": dev / maxf(mean, 0.001), "stalls": stalls, "n": n, "behind": behind, "clip": clip, "eye_jump": eye_jump}
+
+
+func _sonde_camera(game: Node) -> void:
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	print("  physique : %d Hz, interpolation : %s" % [Engine.physics_ticks_per_second, str(get_tree().physics_interpolation)])
+	var street := Vector3(-6.0, 0.05, 3.4)
+	for fps in [60, 144, 0]:
+		Engine.max_fps = fps
+		for sc in [["marche", "move_forward", false], ["course", "sprint", false], ["accroupi", "move_forward", true], ["arret", "", false]]:
+			var r: Dictionary = await _cam_series(game, street, -PI / 2.0, sc[1], 1.2, 180, 0, sc[2])
+			print("  [fps %s] %-9s vitesse cam. %.2f m/s, variation image à image %.0f %%, images figées %d/%d, saut vertical max %.3f m, caméra dans un mur %d" % [
+				("illimité" if fps == 0 else str(fps)), sc[0], r["mean"], r["cv"] * 100.0, r["stalls"], r["n"], r["eye_jump"], r["clip"]])
+		print("  [fps %s] fps mesurés : %.0f" % [("illimité" if fps == 0 else str(fps)), Engine.get_frames_per_second()])
+	Engine.max_fps = 144
+	# près des murs et dans l'encadrement : rotations lentes et rapides, 1re personne et vue de dos / face
+	var places := {
+		"encadrement porte studio": Vector3(0.0, 0.05, -1.1),
+		"contre mur studio": Vector3(2.83, 0.05, -4.0),
+		"coin studio": Vector3(2.83, 0.05, -6.6),
+		"rue contre façade": Vector3(-6.0, 0.05, 0.0),
+	}
+	for k in places:
+		for view in [0, 1, 2]:
+			for rate in [1.0, 9.0]:
+				var r: Dictionary = await _cam_series(game, places[k], 0.0, "", rate, 120, view, false)
+				print("  %-26s vue %d rotation %.0f rad/s : caméra derrière un mur %d/120, caméra dans un mur %d/120" % [k, view, rate, r["behind"], r["clip"]])
+	# captures en rotation dans l'encadrement et contre le mur (repérer visuellement un défaut)
+	var p = game.player
+	for k in ["encadrement porte studio", "contre mur studio"]:
+		for view in [0, 1]:
+			p.set_view(view)
+			p.global_position = places[k]
+			for i in range(8):
+				p.rotation.y = i * PI / 4.0
+				await _frames(4)
+				await _shot("sonde_%s_v%d_%d" % [k.replace(" ", "_"), view, i])
+	p.set_view(0)
+	print("  sonde caméra terminée")
+
+func _sonde_yeux(game: Node) -> void:
+	var p = game.player
+	Engine.max_fps = 60
+	for mv in ["move_forward", "sprint"]:
+		p.global_position = Vector3(-6.0, 0.05, 3.4)
+		p.rotation.y = -PI / 2.0
+		await _frames(30)
+		Input.action_press("move_forward")
+		if mv == "sprint":
+			Input.action_press("sprint")
+		await _frames(30)
+		var line := ""
+		for i in range(40):
+			await get_tree().process_frame
+			line += "%.3f/%.3f " % [p.head.position.y, p.to_local(p.hero.eye_point()).y]
+		print("  ", mv, " : ", line, " anim ", p.hero.anim)
+		Input.action_release("move_forward")
+		Input.action_release("sprint")
+
+func _sonde_menus(game: Node) -> void:
+	# Commandes derrière les menus : pause, téléphone, perte de manette au-dessus de la carte agrandie, du métro,
+	# d'une carte de récit et d'un dialogue. Le joueur ne doit jamais avoir la main tant qu'un menu est affiché.
+	await _frames(10)
+	var p = game.player
+	var opens := {
+		"carte agrandie": func(): game.open_map_full(),
+		"métro": func(): game.open_metro("gares"),
+		"carte de récit": func(): game._card("Test", "texte", "", ["OK"], func(_i): pass),
+		"dialogue": func(): game.open_dialog("Test", "Bonjour.", [{"label": "Au revoir", "do": ""}]),
+	}
+	for k in opens:
+		p.global_position = Vector3(2.0, 0.05, 3.0)
+		opens[k].call()
+		await _frames(3)
+		_check(not p.controls_enabled, "%s : le joueur n'a pas la main pendant le menu" % k)
+		game.open_pause()
+		await _frames(3)
+		game.close_pause()
+		await _frames(3)
+		_check(not p.controls_enabled, "%s : après pause puis reprise, le joueur n'a toujours pas la main" % k)
+		game.toggle_phone()
+		await _frames(2)
+		_check(not game.phone_open, "%s : T n'ouvre pas le téléphone par-dessus" % k)
+		game.toggle_phone()
+		await _frames(2)
+		_check(not p.controls_enabled, "%s : après deux appuis sur T, le joueur n'a toujours pas la main" % k)
+		game._on_pad_plugged("Manette", false, true)
+		await _frames(2)
+		if game.pause_open:
+			game.close_pause()
+		await _frames(2)
+		_check(not p.controls_enabled, "%s : après une perte de manette puis reprise, toujours pas la main" % k)
+		if game.map_open:
+			game.close_map_full()
+		if game.metro_open:
+			game.close_metro()
+		if game.card_open:
+			game._on_card(0)
+		if game.dialog_open:
+			game._close_dialog()
+		await _frames(3)
+		_check(p.controls_enabled, "%s : menu fermé, le joueur retrouve la main" % k)
+	# téléphone ouvert : pause puis reprise, le téléphone garde la main ; fermé, le joueur la retrouve
+	game.toggle_phone()
+	await _frames(2)
+	game.open_pause()
+	await _frames(2)
+	game.close_pause()
+	await _frames(2)
+	_check(game.phone_open and not p.controls_enabled, "téléphone : après pause, le téléphone garde la main")
+	game.toggle_phone()
+	await _frames(2)
+	_check(p.controls_enabled, "téléphone fermé : le joueur retrouve la main")
+
+
+func _shots_ombres(game: Node) -> void:
+	# Acné d'ombre : devant et dans la laverie, en plein jour, qualités Moyen et Élevé, plusieurs angles.
+	_size_from_args()
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var p = game.player
+	for qi in [1, 2]:
+		GameSettings.quality = qi
+		GameSettings.apply_quality()
+		game.world.apply_quality()
+		var views := [[Vector3(10.0, 0.05, 6.4), PI, 0.05], [Vector3(8.0, 0.05, 6.8), PI * 0.8, 0.1], [Vector3(12.0, 0.05, 7.0), PI * 1.15, 0.0], [Vector3(10.5, 0.05, 12.5), PI * 0.5, 0.15]]
+		for i in range(views.size()):
+			p.global_position = views[i][0]
+			p.rotation.y = views[i][1]
+			p.set_pitch(views[i][2])
+			await _frames(8)
+			await _shot("ombres_q%d_%d" % [qi, i])
+
+
+func _sonde_zfight(game: Node) -> void:
+	# Surfaces superposées : une face de boîte du décor au même endroit (à 5 mm près) qu'une surface plane d'un modèle
+	# importé, sur plus de 0,2 m². Ces paires scintillent en rayures quand la caméra bouge.
+	await _frames(5)
+	var boxes: Array = []
+	var flats: Array = []
+	for mi in game.world.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or not m.is_visible_in_tree():
+			continue
+		var bb: AABB = m.global_transform * m.get_aabb()
+		if m.mesh is BoxMesh:
+			boxes.append([bb, m])
+		else:
+			var anc: Node = m
+			var prop := ""
+			while anc != null:
+				if anc.has_meta("prop"):
+					prop = str(anc.get_meta("prop"))
+					break
+				anc = anc.get_parent()
+			if prop != "":
+				for ax in range(3):
+					if bb.size[ax] < 0.004:
+						flats.append([bb, ax, prop, m.name])
+	var found := {}
+	for f in flats:
+		var fb: AABB = f[0]
+		var ax: int = f[1]
+		var c: float = fb.position[ax]
+		for b in boxes:
+			var bb: AABB = b[0]
+			for face in [bb.position[ax], bb.end[ax]]:
+				if absf(face - c) > 0.005:
+					continue
+				var a1 := (ax + 1) % 3
+				var a2 := (ax + 2) % 3
+				var o1 := minf(fb.end[a1], bb.end[a1]) - maxf(fb.position[a1], bb.position[a1])
+				var o2 := minf(fb.end[a2], bb.end[a2]) - maxf(fb.position[a2], bb.position[a2])
+				if o1 > 0.0 and o2 > 0.0 and o1 * o2 > 0.2:
+					var key := "%s / %s (axe %s à %.2f)" % [f[2].get_file(), f[3], "xyz"[ax], c]
+					found[key] = found.get(key, 0.0) + o1 * o2
+	for k in found:
+		print("  superposition : %s, %.1f m²" % [k, found[k]])
+	print("  %d surfaces superposées" % found.size())
+
+
+func _shots_interieurs(game: Node) -> void:
+	# Intérieurs visitables, quatre directions, en plein jour : repérer les surfaces qui scintillent.
+	_size_from_args()
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	GameSettings.quality = 2
+	GameSettings.apply_quality()
+	game.world.apply_quality()
+	var p = game.player
+	for id in ["studio", "laverie", "graineterie", "vetements"]:
+		var poi: Dictionary = game.world.poi(id)
+		if poi.is_empty() or not poi.has("inside"):
+			print("  pas d'intérieur pour ", id)
+			continue
+		var r: Rect2 = poi["inside"]
+		var c := r.get_center()
+		for i in range(4):
+			p.global_position = Vector3(c.x, 0.05, c.y)
+			p.rotation.y = i * PI / 2.0
+			p.set_pitch(0.25)
+			await _frames(8)
+			await _shot("int_%s_%d" % [id, i])
