@@ -437,3 +437,9 @@
 - Sondes rendues fiables : voie dégagée cherchée automatiquement, mesure juste avant le dessin, touches maintenues sans les ré-appuyer. Une fenêtre sans focus relâche les touches simulées : les mesures en fenêtre restent bruitées quand le PC est utilisé en même temps.
 - Test `--autotest=camera` : hauteur en marche et en course pour les deux personnages, balancement désactivé, marche de 30 cm, lissage. Le test `view` est adapté à la caméra indépendante.
 - Non vérifié : le ressenti réel à la souris et sur un écran 144 Hz. À tester à la main.
+
+## 2026-11-29 — Corrections de jouabilité, lot 3 : vue extérieure sans traverser les murs
+- La caméra de vue de dos et de face est une sphère de 22 cm, lancée depuis les yeux, au lieu d'un simple rayon, et elle est recalculée à chaque image. Elle se rapproche aussitôt qu'un mur se présente et ne recule qu'en douceur quand il disparaît. Les passants ne la poussent pas, seul le décor compte.
+- Quand la caméra est à moins de 75 cm de la tête, le corps est masqué : plus de nuque ni de bonnet plein écran dans le studio.
+- Mesure (cadence imposée à 144 images par seconde, encadrement de porte, contre un mur, dans un coin, contre une façade, rotations à 1 et 9 rad/s) : avant, 1 à 25 images sur 120 avec la caméra dans un mur ; après, 0. Le test `camera` contrôle désormais ces 1 440 images.
+- Suite complète : 60 modes sur 60.

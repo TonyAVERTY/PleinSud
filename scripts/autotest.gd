@@ -6457,7 +6457,8 @@ func _sonde_camera(game: Node) -> void:
 			break
 	print("  voie dégagée : z = %.1f" % street.z)
 	var quick := OS.get_cmdline_user_args().has("--rapide")
-	for fps in ([60] if quick else [60, 144, 0]):
+	var walls_only := OS.get_cmdline_user_args().has("--murs")
+	for fps in ([] if walls_only else ([60] if quick else [60, 144, 0])):
 		Engine.max_fps = fps
 		for sc in [["marche", "move_forward", false], ["course", "sprint", false], ["accroupi", "move_forward", true], ["arret", "", false]]:
 			var r: Dictionary = await _cam_series(game, street, -PI / 2.0, sc[1], 1.2, 180, 0, sc[2])
@@ -6741,4 +6742,34 @@ func _test_camera(game: Node) -> void:
 			between = false
 	Input.action_release("move_forward")
 	_check(between, "caméra lissée entre deux pas de physique (pas d'avance ni de retard au-delà d'un pas)")
+	# vue extérieure : jamais dans un mur ni derrière, rotations lentes et rapides, corps masqué quand la caméra est collée
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	var sph := SphereShape3D.new()
+	sph.radius = 0.06
+	var bad := 0
+	var hidden_ok := true
+	for place in [Vector3(0.0, 0.05, -1.1), Vector3(2.83, 0.05, -4.0), Vector3(2.83, 0.05, -6.6), Vector3(-6.0, 0.05, 0.0)]:
+		for view in [1, 2]:
+			for rate in [1.0, 9.0]:
+				p.set_view(view)
+				p.global_position = place
+				await _frames(10)
+				for i in range(90):
+					p.rotate_y(rate / 60.0)
+					await get_tree().process_frame
+					var c: Vector3 = p.cam.global_position
+					var rq := PhysicsRayQueryParameters3D.create(p.head.global_position, c, 1, [p.get_rid()])
+					var sq := PhysicsShapeQueryParameters3D.new()
+					sq.shape = sph
+					sq.transform = Transform3D(Basis(), c)
+					sq.collision_mask = 1
+					sq.exclude = [p.get_rid()]
+					if not space.intersect_ray(rq).is_empty() or not space.intersect_shape(sq, 1).is_empty():
+						bad += 1
+					var close: bool = c.distance_to(p.head.global_position) < p.CAM_CLOSE - 0.01
+					if close and p.body_shown():
+						hidden_ok = false
+	p.set_view(0)
+	_check(bad == 0, "vue extérieure : caméra jamais dans un mur ni derrière (%d images fautives sur 1440)" % bad)
+	_check(hidden_ok, "vue extérieure : corps masqué quand la caméra est collée à la tête")
 	game.set_hero("h", "Alex")
