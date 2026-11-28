@@ -64,6 +64,13 @@ var _bob_phase := 0.0
 var _step_smooth := 0.0          # marche franchie : la caméra rattrape la hauteur en douceur
 const BOB_AMPL := 0.012          # balancement en marchant : ±1,2 cm, un cycle par pas
 const BOB_STEP := 0.75           # longueur d'un pas (m)
+# Vue extérieure : la caméra est une petite sphère qui ne traverse pas les murs ; elle se rapproche aussitôt
+# qu'un obstacle se présente et ne recule qu'en douceur quand il disparaît.
+const CAM_RADIUS := 0.22
+const CAM_CLOSE := 0.75          # en deçà (m de la tête), le corps est masqué
+var _cam_dist := -1.0
+var _cam_close := false
+var _cam_frame := -1
 
 
 func _ready() -> void:
@@ -257,6 +264,8 @@ func set_held(id: String) -> void:
 
 func set_view(mode: int) -> void:
 	view_mode = posmod(mode, 3)
+	_cam_dist = -1.0
+	_cam_close = false
 	viewmodel.visible = view_mode == 0
 	_apply_cull()
 	_place_camera()
@@ -268,8 +277,9 @@ func cycle_view() -> int:
 
 
 func body_shown() -> bool:
-	# corps entier visible à la caméra (vue extérieure, cabine) ; en première personne il reste animé et projette son ombre
-	return fitting or view_mode != 0
+	# corps entier visible à la caméra (vue extérieure, cabine) ; en première personne il reste animé et projette son ombre.
+	# En vue extérieure, quand un mur ramène la caméra contre la tête, le corps est masqué (pas de nuque plein écran).
+	return fitting or (view_mode != 0 and not _cam_close)
 
 
 func _apply_cull() -> void:
@@ -351,12 +361,34 @@ func _update_camera() -> void:
 		return
 	var local := Vector3(0, 0.35, 3.2) if view_mode == 1 else Vector3(0, 0.15, -3.0)
 	var basis := look if view_mode == 1 else look * Basis(Vector3.UP, PI)
-	var to := eye + look * local
-	var q := PhysicsRayQueryParameters3D.create(eye, to, 1, [get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	if not hit.is_empty():
-		to = hit["position"] + (eye - to).normalized() * 0.25
-	cam.global_transform = Transform3D(basis, to)
+	var offset := look * local
+	var full := offset.length()
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = CAM_RADIUS
+	q.shape = sph
+	q.transform = Transform3D(Basis(), eye)
+	q.motion = offset
+	q.collision_mask = 1                  # décor seulement : un passant ne pousse pas la caméra
+	q.exclude = [get_rid()]
+	var space := get_world_3d().direct_space_state
+	var free := full
+	if not space.intersect_shape(q, 1).is_empty():
+		free = 0.0                        # la tête touche déjà un mur : caméra aux yeux
+	else:
+		free = full * float(space.cast_motion(q)[0])
+	# rapprochement immédiat (jamais dans le mur), recul progressif (pas de saut quand l'obstacle disparaît)
+	var frame := Engine.get_process_frames()
+	if _cam_dist < 0.0 or free < _cam_dist:
+		_cam_dist = free
+	elif frame != _cam_frame:
+		_cam_dist = minf(free, move_toward(_cam_dist, free, 4.0 * get_process_delta_time()))
+	_cam_frame = frame
+	var close := _cam_dist < CAM_CLOSE
+	if close != _cam_close:
+		_cam_close = close
+		_apply_cull()
+	cam.global_transform = Transform3D(basis, eye + offset.normalized() * _cam_dist)
 
 
 func _unhandled_input(event: InputEvent) -> void:
