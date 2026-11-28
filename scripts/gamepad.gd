@@ -36,7 +36,12 @@ const STICK_USE := 0.6                # un stick doit dépasser ce seuil pour co
 const RESET_HOLD := 3.0               # Retour + Menu maintenus : réinitialise la manette (secours après un mauvais remappage)
 
 var bindings := {}                    # action -> {"k","i","s"}
-var look_sens := 1.0                  # 0,3 à 3
+var look_sens := 1.0                  # sensibilité horizontale (0,3 à 4)
+var look_sens_y := 1.0                # sensibilité verticale (0,3 à 4)
+var curve := 0                        # 0 progressive (précision au centre), 1 linéaire
+const CURVE_NAMES := ["Progressive (précise au centre)", "Linéaire (directe)"]
+const SENS_MIN := 0.3
+const SENS_MAX := 4.0
 var invert_y := false
 var dz_left := 0.2
 var dz_right := 0.15
@@ -67,6 +72,8 @@ func _defaults() -> void:
 	for a in ACTIONS:
 		bindings[a["id"]] = (a["default"] as Dictionary).duplicate()
 	look_sens = 1.0
+	look_sens_y = 1.0
+	curve = 0
 	invert_y = false
 	dz_left = 0.2
 	dz_right = 0.15
@@ -137,7 +144,8 @@ func look_vector() -> Vector2:
 	if v == Vector2.ZERO:
 		return v
 	var m := v.length()
-	return v / m * (m * m) * look_sens * (Vector2(1, -1) if invert_y else Vector2.ONE)
+	var shaped := v / m * (m * m if curve == 0 else m)
+	return Vector2(shaped.x * look_sens, shaped.y * look_sens_y * (-1.0 if invert_y else 1.0))
 
 
 # ---------- réattribution ----------
@@ -231,6 +239,8 @@ func write_to(c: ConfigFile) -> void:
 		var b: Dictionary = bindings[a["id"]]
 		c.set_value("gamepad", a["id"], "%s:%d:%d" % [b["k"], int(b["i"]), int(signf(float(b.get("s", 1.0))))])
 	c.set_value("gamepad", "look_sens", look_sens)
+	c.set_value("gamepad", "look_sens_y", look_sens_y)
+	c.set_value("gamepad", "curve", curve)
 	c.set_value("gamepad", "invert_y", invert_y)
 	c.set_value("gamepad", "dz_left", dz_left)
 	c.set_value("gamepad", "dz_right", dz_right)
@@ -256,7 +266,9 @@ func _load() -> void:
 			_defaults()
 			break
 		seen[key] = true
-	look_sens = clampf(float(c.get_value("gamepad", "look_sens", 1.0)), 0.3, 3.0)
+	look_sens = clampf(float(c.get_value("gamepad", "look_sens", 1.0)), SENS_MIN, SENS_MAX)
+	look_sens_y = clampf(float(c.get_value("gamepad", "look_sens_y", look_sens)), SENS_MIN, SENS_MAX)     # ancien fichier : même valeur
+	curve = clampi(int(c.get_value("gamepad", "curve", 0)), 0, 1)
 	invert_y = bool(c.get_value("gamepad", "invert_y", false))
 	dz_left = clampf(float(c.get_value("gamepad", "dz_left", 0.2)), 0.05, 0.5)
 	dz_right = clampf(float(c.get_value("gamepad", "dz_right", 0.15)), 0.05, 0.5)
@@ -265,7 +277,24 @@ func _load() -> void:
 
 
 func set_look_sens(v: float) -> void:
-	look_sens = clampf(v, 0.3, 3.0)
+	# règle les deux axes d'un coup (la valeur horizontale sert de référence)
+	look_sens = clampf(v, SENS_MIN, SENS_MAX)
+	look_sens_y = look_sens
+	save_soon()
+
+
+func set_look_sens_x(v: float) -> void:
+	look_sens = clampf(v, SENS_MIN, SENS_MAX)
+	save_soon()
+
+
+func set_look_sens_y(v: float) -> void:
+	look_sens_y = clampf(v, SENS_MIN, SENS_MAX)
+	save_soon()
+
+
+func set_curve(i: int) -> void:
+	curve = clampi(i, 0, 1)
 	save_soon()
 
 

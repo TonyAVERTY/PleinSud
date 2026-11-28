@@ -58,7 +58,7 @@ func _ready() -> void:
 	ctl["confirm_keep"] = keep
 
 	tabs = TabContainer.new()
-	tabs.custom_minimum_size = Vector2(820, 370)
+	tabs.custom_minimum_size = Vector2(820, 470)
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(tabs)
 	tabs.get_tab_bar().focus_mode = Control.FOCUS_ALL
@@ -90,9 +90,16 @@ func _process(delta: float) -> void:
 # ---------- helpers de construction ----------
 
 func _tab() -> VBoxContainer:
+	# Chaque onglet défile : rien n'est hors d'atteinte en 1280 × 720 ni à la manette (le focus fait défiler).
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	tabs.add_child(sc)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
-	tabs.add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	v.renamed.connect(func(): sc.name = v.name)       # le titre d'onglet est le nom du conteneur défilant
 	return v
 
 
@@ -163,13 +170,18 @@ func _build_controls_tab() -> void:
 	var t := _tab()
 	t.name = "Commandes"
 	t.add_child(Style.wrap_label("Clique sur une commande, puis appuie sur la nouvelle touche. Échap annule la saisie.", Style.FS_SMALL, Style.TEXT_2, 760))
+	var kgrid := GridContainer.new()
+	kgrid.columns = 2
+	kgrid.add_theme_constant_override("h_separation", 24)
+	kgrid.add_theme_constant_override("v_separation", 6)
+	t.add_child(kgrid)
 	for a in GameSettings.ACTIONS:
 		var id: String = a["id"]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(300, 40)
+		b.custom_minimum_size = Vector2(140, 38)
 		b.add_theme_font_override("font", Style.mono_font())
 		b.pressed.connect(func(): _on_key_button(id))
-		_row(t, a["label"], b)
+		_row(kgrid, a["label"], b, 230)
 		key_buttons[id] = b
 	var fixed := Style.label("Non modifiables : Échap = pause · clic gauche = frapper · touches 1 à 9 ou molette = inventaire", Style.FS_SMALL, Style.TEXT_3)
 	t.add_child(fixed)
@@ -335,21 +347,18 @@ const PAD_CAPTURE_SECONDS := 8.0
 
 
 func _build_pad_tab() -> void:
+	# Onglet défilant (tout reste atteignable à la manette) : réglages du stick en premier, puis les boutons sur deux colonnes.
 	var t := _tab()
 	t.name = "Manette"
 	pad_info = Style.wrap_label("", Style.FS_SMALL, Style.TEXT_2, 760)
 	t.add_child(pad_info)
-	for a in Pad.ACTIONS:
-		var id: String = a["id"]
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(300, 40)
-		b.add_theme_font_override("font", Style.mono_font())
-		b.pressed.connect(func(): begin_pad_capture(id))
-		_row(t, a["label"], b)
-		pad_buttons[id] = b
-	t.add_child(Style.label("Fixes : sticks = déplacement et regard · croix directionnelle = navigation · Menu = pause", Style.FS_SMALL, Style.TEXT_3))
-	_slider(t, "Sensibilité du regard", "pad_sens", 0.3, 3.0, 0.05, func(v: float) -> String: return "×%.2f" % v, func(v: float): Pad.set_look_sens(v))
-	var inv := _check("Inverser l'axe vertical du stick droit", func(v: bool): Pad.set_invert_y(v))
+	t.add_child(Style.bold("Stick droit : regard", Style.FS_BODY, Style.TEXT))
+	_slider(t, "Sensibilité horizontale", "pad_sens", Pad.SENS_MIN, Pad.SENS_MAX, 0.05, func(v: float) -> String: return "×%.2f" % v, func(v: float): Pad.set_look_sens_x(v))
+	_slider(t, "Sensibilité verticale", "pad_sensy", Pad.SENS_MIN, Pad.SENS_MAX, 0.05, func(v: float) -> String: return "×%.2f" % v, func(v: float): Pad.set_look_sens_y(v))
+	var curve := _option(Pad.CURVE_NAMES, func(i: int): Pad.set_curve(i))
+	ctl["pad_curve"] = curve
+	_row(t, "Courbe de réponse", curve)
+	var inv := _check("Inverser l'axe vertical", func(v: bool): Pad.set_invert_y(v))
 	ctl["pad_invert"] = inv
 	_row(t, "Axe vertical", inv)
 	_slider(t, "Zone morte du stick gauche", "pad_dzl", 0.05, 0.5, 0.01, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float): Pad.set_deadzone(true, v))
@@ -360,7 +369,22 @@ func _build_pad_tab() -> void:
 	_slider(t, "Intensité de la vibration", "pad_vibl", 0.0, 1.0, 0.05, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float):
 		Pad.set_vibration_level(v)
 		if v > 0.0 and not _pad_syncing:
-			Pad.rumble(0.6, 0.4, 0.2))       # petit essai à chaque réglage
+			Pad.rumble(0.6, 0.4, 0.2))
+	t.add_child(Style.bold("Boutons", Style.FS_BODY, Style.TEXT))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 6)
+	t.add_child(grid)
+	for a in Pad.ACTIONS:
+		var id: String = a["id"]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 38)
+		b.add_theme_font_override("font", Style.mono_font())
+		b.pressed.connect(func(): begin_pad_capture(id))
+		_row(grid, a["label"], b, 200)
+		pad_buttons[id] = b
+	t.add_child(Style.label("Fixes : sticks = déplacement et regard · croix directionnelle = navigation · Menu = pause", Style.FS_SMALL, Style.TEXT_3))
 	pad_status = Style.label("", Style.FS_SMALL, Style.TEXT_2)
 	t.add_child(pad_status)
 	var reset := Button.new()
@@ -443,6 +467,8 @@ func _sync_pad() -> void:
 		(ctl["pad_vib"] as CheckBox).set_pressed_no_signal(Pad.vibration)
 		_pad_syncing = false
 		_set_slider("pad_sens", Pad.look_sens)
+		_set_slider("pad_sensy", Pad.look_sens_y)
+		(ctl["pad_curve"] as OptionButton).select(Pad.curve)
 		(ctl["pad_invert"] as CheckBox).set_pressed_no_signal(Pad.invert_y)
 		_set_slider("pad_dzl", Pad.dz_left)
 		_set_slider("pad_dzr", Pad.dz_right)

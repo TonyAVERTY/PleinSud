@@ -185,6 +185,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_auto(game)
 		"vitres":
 			await _test_glass(game)
+		"captures_manette":
+			await _shots_pad_tab(game)
 		"auto_reel":
 			await _auto_real(game)
 		"fenetre_bureau":
@@ -553,6 +555,39 @@ func _test_pad(game: Node) -> void:
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
 	await _frames(4)
 	_check(turned2 > turned * 1.4, "sensibilité ×2 : le regard tourne nettement plus vite (%.2f contre %.2f rad)" % [turned2, turned])
+	# sensibilités horizontale et verticale indépendantes, courbe de réponse
+	Pad.set_look_sens(1.0)
+	Pad.set_look_sens_y(2.0)
+	p.set_pitch(0.0)
+	yaw0 = p.rotation.y
+	pitch0 = p.pitch
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.8))
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, -0.8))
+	await _frames(15)
+	var dyaw: float = absf(p.rotation.y - yaw0)
+	var dpitch: float = absf(p.pitch - pitch0)
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, 0.0))
+	await _frames(3)
+	Pad.set_look_sens_y(1.0)
+	p.set_pitch(0.0)
+	pitch0 = p.pitch
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, -0.8))
+	await _frames(15)
+	var dpitch1: float = absf(p.pitch - pitch0)
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, 0.0))
+	await _frames(3)
+	_check(dpitch > dpitch1 * 1.6, "sensibilité verticale ×2 seule : le regard monte nettement plus vite sans changer la rotation (%.2f contre %.2f rad)" % [dpitch, dpitch1])
+	Pad.set_curve(1)
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.5))
+	await _frames(2)
+	var lin: float = Pad.look_vector().x
+	Pad.set_curve(0)
+	var prog: float = Pad.look_vector().x
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
+	await _frames(2)
+	_check(lin > prog * 1.5, "courbe linéaire : réponse directe à mi-course (%.2f contre %.2f en progressive)" % [lin, prog])
+	_check(Pad.SENS_MAX >= 4.0 and Pad.SENS_MIN <= 0.3, "plage de sensibilité : ×%.1f à ×%.1f" % [Pad.SENS_MIN, Pad.SENS_MAX])
 	Pad.set_look_sens(1.0)
 	Pad.set_deadzone(false, 0.5)
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.4))
@@ -727,17 +762,19 @@ func _test_pad(game: Node) -> void:
 	_check(Pad.bindings["interact"]["i"] == before_j["i"], "le remappage est conservé après rechargement des réglages")
 	Pad.assign("sprint", {"k": "b", "i": JOY_BUTTON_RIGHT_STICK})
 	Pad.set_look_sens(2.4)
+	Pad.set_look_sens_y(3.1)
+	Pad.set_curve(1)
 	Pad.set_invert_y(true)
 	GameSettings.save_now()
 	Pad._defaults()
 	Pad._load()
-	_check(Pad.bindings["sprint"]["i"] == JOY_BUTTON_RIGHT_STICK and absf(Pad.look_sens - 2.4) < 0.01 and Pad.invert_y, "sensibilité, inversion et boutons sauvegardés")
+	_check(Pad.bindings["sprint"]["i"] == JOY_BUTTON_RIGHT_STICK and absf(Pad.look_sens - 2.4) < 0.01 and absf(Pad.look_sens_y - 3.1) < 0.01 and Pad.curve == 1 and Pad.invert_y, "sensibilités H/V, courbe, inversion et boutons sauvegardés")
 	# récupération : mauvais remappage → combo de secours, ou bouton « rétablir »
 	Pad.assign("view", {"k": "b", "i": JOY_BUTTON_X})
 	Pad.test_combo = true
 	await get_tree().create_timer(Pad.RESET_HOLD + 0.5).timeout
 	Pad.test_combo = false
-	_check(Pad.bindings["interact"]["i"] == JOY_BUTTON_X and Pad.bindings["view"]["i"] == JOY_BUTTON_BACK and Pad.look_sens == 1.0, "Retour + Menu maintenus : tout revient aux réglages d'origine")
+	_check(Pad.bindings["interact"]["i"] == JOY_BUTTON_X and Pad.bindings["view"]["i"] == JOY_BUTTON_BACK and Pad.look_sens == 1.0 and Pad.look_sens_y == 1.0 and Pad.curve == 0, "Retour + Menu maintenus : tout revient aux réglages d'origine")
 	# l'onglet « Manette » des réglages
 	var sp = game.pause_menu.settings_panel
 	_check(sp.tabs.get_tab_count() == 5 and sp.tabs.get_tab_control(1).name == "Manette", "onglet « Manette » présent dans les réglages")
@@ -1274,6 +1311,24 @@ func _test_glass(game: Node) -> void:
 	for mi in w.find_children("Enseigne*", "Node3D", true, false):
 		sh += 1
 	_check(sh >= 5, "les devantures de commerces sont vitrées et signées (%d enseignes)" % sh)
+
+
+func _shots_pad_tab(game: Node) -> void:
+	_size_from_args()
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	game.open_pause()
+	await _frames(5)
+	game.pause_menu.show_page("settings")
+	var names := ["commandes", "manette", "video", "audio", "interface"]
+	for i in range(names.size()):
+		game.pause_menu.settings_panel.tabs.current_tab = i
+		await _frames(20)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/reglages_%s.png" % [dir, names[i]])
+	print("  vues enregistrées")
 
 
 func _sim_day(c, day: int) -> int:
