@@ -1435,9 +1435,9 @@ func cop_sees_player(cop: Node3D) -> bool:
 		var fwd := Vector3(-sin(cop.rotation.y), 0.0, -cos(cop.rotation.y))   # le modèle regarde -Z ; rotation.y = atan2(-x, -z)
 		if fwd.dot(flat.normalized()) < Balance.COP_VIEW_COS:
 			return false
-	var h: float = player.body_height
-	for f in [0.92, 0.55]:
-		if _clear_view(eye, player.global_position + Vector3(0, h * f, 0), player):
+	# tête et torse réels du personnage (pose animée, accroupi compris) : ce que l'agent peut apercevoir
+	for pt in [player.head_point(), player.chest_point()]:
+		if _clear_view(eye, pt, player):
 			return true
 	return false
 

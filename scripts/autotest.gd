@@ -131,6 +131,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_missions(game)
 		"personnage":
 			await _test_personnage(game)
+		"accroupi":
+			await _test_accroupi(game)
 		"ancienne1":
 			await _test_ancienne1(game)
 		"ancienne2":
@@ -143,6 +145,8 @@ func run(game: Node, mode: String) -> void:
 			await _shots_commerces(game)
 		"shots_hero":
 			await _shots_hero(game)
+		"shots_accroupi":
+			await _shots_accroupi(game)
 		"reveil2":
 			await _test_reveil2(game)
 		"persist2":
@@ -412,10 +416,10 @@ func _test_posture(game: Node) -> void:
 	_check(InputMap.has_action("crouch") and GameSettings.key_text("crouch") == "C", "action « S'accroupir » = C par défaut (remappable)")
 	p.global_position = Vector3(2.0, 0.05, 5.0)
 	await _frames(3)
-	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - 1.62) < 0.01, "debout : capsule 1,75 m, œil 1,62 m")
+	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - p.hero.eye_stand) < 0.09, "debout : capsule 1,75 m, œil %.2f m (yeux du personnage au repos %.2f m, posture naturelle)" % [p.eye_height(), p.hero.eye_stand])
 	Input.action_press("crouch")
 	await _frames(25)
-	_check(p.crouching and absf(p.body_height - p.CROUCH_HEIGHT) < 0.02 and p.eye_height() < 1.05, "accroupi : capsule %.2f m, œil %.2f m" % [p.body_height, p.eye_height()])
+	_check(p.crouching and absf(p.body_height - p.crouch_height) < 0.02 and p.eye_height() < p.hero.eye_stand * 0.7, "accroupi : capsule %.2f m, œil %.2f m" % [p.body_height, p.eye_height()])
 	Input.action_press("move_forward")
 	Input.action_press("sprint")
 	await _frames(20)
@@ -428,7 +432,7 @@ func _test_posture(game: Node) -> void:
 	await _frames(3)
 	Input.action_release("crouch")
 	await _frames(25)
-	_check(p.crouching and p.crouch_blocked and p.body_height < 1.2, "plafond trop bas : impossible de se relever")
+	_check(p.crouching and p.crouch_blocked and p.body_height < p.crouch_height + 0.02, "plafond trop bas (1,25 m) : impossible de se relever")
 	ceil_b.queue_free()
 	await _frames(30)
 	_check(not p.crouching and absf(p.body_height - 1.75) < 0.02, "plafond retiré : le joueur se relève")
@@ -1046,7 +1050,7 @@ func _test_clothes(game: Node) -> void:
 	game.interact()
 	await _frames(4)
 	_check(game.fitting_open and not game._can_act() and not p.controls_enabled, "cabine : mode essayage, déplacements et coups gelés")
-	_check(p.global_position.distance_to(game.world.rennes.FIT_POS) < 0.2 and p.model.visible and not p.viewmodel.visible, "le personnage est dans la cabine, corps entier visible, bras de 1re personne masqués")
+	_check(p.global_position.distance_to(game.world.rennes.FIT_POS) < 0.2 and p.body_shown() and not p.viewmodel.visible, "le personnage est dans la cabine, corps entier visible, bras de 1re personne masqués")
 	_check(game.ui.fitting_panel.visible and p.cam.global_position.distance_to(game.world.rennes.FIT_CAM) < 0.05, "panneau de la cabine affiché, caméra en face")
 	# le corps entier est dans le champ de la caméra
 	var head_y: float = p.global_position.y + 1.95
@@ -2494,9 +2498,9 @@ func _test_view(game: Node) -> void:
 	game.player.rotation.y = 0.0
 	await _frames(3)
 	var p = game.player
-	_check(p.view_mode == 0 and p.model.visible == false and p.viewmodel.visible, "départ : première personne (bras visibles, corps masqué)")
+	_check(p.view_mode == 0 and not p.body_shown() and p.viewmodel.visible, "départ : première personne (bras visibles, corps masqué)")
 	await _tap(KEY_F5)
-	_check(p.view_mode == 1 and p.model.visible and not p.viewmodel.visible, "F5 : vue de dos (corps visible)")
+	_check(p.view_mode == 1 and p.body_shown() and not p.viewmodel.visible, "F5 : vue de dos (corps visible)")
 	var d1: float = p.cam.global_position.distance_to(p.head.global_position)
 	_check(d1 > 1.5, "caméra reculée (%.1f m)" % d1)
 	_aim(game, "laverie")
@@ -5108,12 +5112,13 @@ func _test_personnage(game: Node) -> void:
 	p.hero.locomotion(4.2, 0.0, 0.016)
 	var jog_ok: bool = p.hero.anim == "ual_jog" and absf(p.hero.ap.speed_scale - 4.2 / 2.7) < 0.01
 	p.hero.locomotion(0.0, 1.0, 0.016)
-	var cr_ok: bool = p.hero.anim == "ual_crouch_idle"
+	var cr_ok: bool = p.hero.anim == "ual_idle" and is_equal_approx(p.hero.crouch.amount, 1.0)
 	p.hero.locomotion(1.2, 1.0, 0.016)
-	var crw_ok: bool = p.hero.anim == "ual_crouch_walk"
+	var crw_ok: bool = p.hero.anim == "ual_walk" and absf(p.hero.ap.speed_scale - clampf(1.2 / (0.91 * p.hero.crouch.stride), 0.4, 2.6)) < 0.01
 	p.gesture("ual_interact")
 	var int_ok: bool = p.hero.anim == "ual_interact"
-	_check(walk_ok and jog_ok and cr_ok and crw_ok and int_ok, "animations : marche, course (cadence %.2f), accroupi, marche accroupie, interaction" % p.hero.ap.speed_scale)
+	_check(walk_ok and jog_ok and cr_ok and crw_ok and int_ok, "animations : marche, course, accroupi (pose), marche accroupie à pas courts, interaction %s" % [[walk_ok, jog_ok, cr_ok, crw_ok, int_ok]])
+	p.hero.set_crouch(0.0)
 	# cabine : même personne, même tenue
 	game.camp.money = 100
 	p.global_position = Vector3(611.5, 0.05, -8.0)
@@ -5169,6 +5174,151 @@ func _test_ancienne2(game: Node) -> void:
 	var data: Dictionary = SaveManager.read_slot(3)["data"]
 	_check(data.has("hero") and data["hero"]["name"] == "Zoé" and int(data["day"]) == 3 and data["fresh"] == false, "enregistré dans l'emplacement, sans recommencer l'introduction")
 	_restore_slot3()
+
+
+func _test_accroupi(game: Node) -> void:
+	# Accroupi réaliste sur les deux personnages : caméra, pose, capsule, pas, transitions, comptoir, téléphone.
+	var p = game.player
+	game._spy_cd = 1.0e9
+	for kind in ["h", "f"]:
+		game.set_hero(kind, "Test")
+		p.global_position = Vector3(2.0, 0.05, 3.0)
+		p.rotation.y = 0.0
+		p.set_pitch(0.0)
+		p.set_view(0)
+		p.set_held("cles")
+		await _frames(20)
+		var hm = p.hero
+		var stand_eye: float = p.eye_height()
+		var g0: Dictionary = hm.feet_points()
+		# 1. descente progressive : la caméra suit les yeux du modèle, sans saut, dans la capsule
+		var samples: Array = []
+		var inside := true
+		var synced := true
+		var worst := 0.0
+		var worst_i := -1
+		var phone_ok := true
+		Input.action_press("crouch")
+		for i in range(40):
+			await get_tree().process_frame
+			var e: float = p.eye_height()
+			samples.append(e)
+			var model_eye: float = p.to_local(hm.eye_point()).y
+			var gap := absf(e - clampf(model_eye, 0.5, p.body_height - 0.06))
+			if gap > worst:
+				worst = gap
+				worst_i = i
+			if gap > 0.03:
+				synced = false
+			if p.to_local(p.head_point()).y > p.body_height + 0.12:
+				inside = false
+			var hp: Vector3 = p.cam.to_local(p._hand_fp.global_position)
+			if hp.z > -0.15:
+				phone_ok = false
+		var max_step := 0.0
+		var mono := true
+		for i in range(1, samples.size()):
+			max_step = maxf(max_step, absf(samples[i] - samples[i - 1]))
+			if samples[i] > samples[i - 1] + 0.01:
+				mono = false
+		var crouch_eye: float = samples[samples.size() - 1]
+		_check(mono and max_step < 0.1, "[%s] descente progressive du point de vue (pas maximal %.3f m par image)" % [kind, max_step])
+		_check(synced, "[%s] la caméra reste à la hauteur des yeux du personnage pendant la transition (écart max %.3f m, image %d)" % [kind, worst, worst_i])
+		_check(inside, "[%s] la tête reste dans la capsule (pas de tête dans le plafond)" % kind)
+		_check(phone_ok, "[%s] l'objet tenu reste devant la caméra (ne traverse pas le visage)" % kind)
+		var acc_ok := true
+		for e in hm._extras:
+			if is_instance_valid(e) and ((e as VisualInstance3D).layers & p.cam.cull_mask) != 0:
+				acc_ok = false
+		_check(acc_ok and (p.cam.cull_mask & hm.BODY_LAYER) == 0, "[%s] première personne : corps et accessoires (bonnet…) invisibles à la caméra" % kind)
+		_check(crouch_eye < stand_eye * 0.7 and crouch_eye > 0.75, "[%s] yeux accroupi : %.2f m (debout %.2f m)" % [kind, crouch_eye, stand_eye])
+		# 2. pose : pieds au sol, bassin descendu, genoux pliés, buste peu incliné
+		var fp: Dictionary = hm.feet_points()
+		var ankle: float = hm.crouch._len["anklel"]
+		var lowest: float = minf(fp["l"].y, fp["r"].y) - float(hm.skeleton.global_position.y)
+		_check(lowest > ankle - 0.03 and lowest < ankle + 0.03, "[%s] pieds au sol (cheville à %.3f m, repos %.3f m)" % [kind, lowest, ankle])
+		var pd: Dictionary = hm.pose_debug()
+		_check(pd["pelvis_drop"] > 0.35, "[%s] bassin descendu de %.2f m" % [kind, pd["pelvis_drop"]])
+		_check(pd["knee_deg"] > 70.0, "[%s] genoux pliés (%.0f°)" % [kind, pd["knee_deg"]])
+		_check(pd["lean_deg"] > 8.0 and pd["lean_deg"] < 30.0, "[%s] buste légèrement incliné (%.0f°)" % [kind, pd["lean_deg"]])
+		# 3. marche accroupie : pas courts, cadence liée à la vitesse ; changement de direction
+		Input.action_press("move_forward")
+		var zs: Array = []
+		var cad: Array = []
+		for i in range(70):
+			await get_tree().physics_frame
+			if i == 35:
+				p.rotation.y += PI / 2.0                  # changement de direction en marchant accroupi
+			var f2: Dictionary = hm.feet_points()
+			zs.append(p.to_local(f2["l"]).z - p.to_local(f2["r"]).z)
+			cad.append(hm.ap.speed_scale)
+		Input.action_release("move_forward")
+		var spread := 0.0
+		for v in zs:
+			spread = maxf(spread, absf(v))
+		var spd: float = Vector2(p.velocity.x, p.velocity.z).length()
+		_check(hm.anim == "ual_walk" or spd < 0.2, "[%s] marche accroupie (cycle de marche raccourci)" % kind)
+		_check(spread < 0.55, "[%s] pas courts : écart maximal des pieds %.2f m" % [kind, spread])
+		var exp_cad: float = clampf(p.CROUCH_SPEED / (0.91 * hm.crouch.stride), 0.4, 2.6)
+		_check(absf(float(cad[50]) - exp_cad) < 0.15, "[%s] cadence calée sur la vitesse (%.2f, attendu %.2f)" % [kind, cad[50], exp_cad])
+		await _frames(20)
+		_check(hm.anim == "ual_idle" and p.crouching, "[%s] arrêt : reste accroupi, à l'attente" % kind)
+		# 4. relevé progressif
+		Input.action_release("crouch")
+		var up: Array = []
+		for i in range(40):
+			await get_tree().process_frame
+			up.append(p.eye_height())
+		var up_step := 0.0
+		for i in range(1, up.size()):
+			up_step = maxf(up_step, absf(up[i] - up[i - 1]))
+		_check(not p.crouching and absf(float(up[up.size() - 1]) - stand_eye) < 0.03 and up_step < 0.1, "[%s] relevé progressif jusqu'à la hauteur debout (pas maximal %.3f m)" % [kind, up_step])
+		p.set_held("")
+	# 5. derrière le comptoir de la graineterie : ce que voit le joueur = ce que voit le vendeur
+	game.set_hero("h", "Test")
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	var counter_top := 1.05
+	var seller := Node3D.new()
+	game.world.add_child(seller)
+	seller.global_position = Vector3(gs.x - 0.05, 0.0, gs.z - 1.0)
+	p.global_position = Vector3(gs.x - 0.25, 0.05, gs.z + 0.7)
+	p.rotation.y = 0.0
+	var d := Vector3(p.global_position.x - seller.global_position.x, 0, p.global_position.z - seller.global_position.z)
+	seller.rotation.y = atan2(-d.x, -d.z)
+	await _frames(15)
+	var stand_sees: bool = game.cop_sees_player(seller)
+	var eye_s: float = p.global_position.y + p.eye_height()
+	Input.action_press("crouch")
+	await _frames(40)
+	var crouch_sees: bool = game.cop_sees_player(seller)
+	var seye: Vector3 = seller.global_position + Vector3(0, 1.6, 0)
+	var crouch_truth := false
+	for pt in [p.head_point(), p.chest_point()]:
+		var q := PhysicsRayQueryParameters3D.create(seye, pt, 1, [p.get_rid()])
+		if p.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			crouch_truth = true
+	var eye_c: float = p.global_position.y + p.eye_height()
+	var head_c: float = p.head_point().y
+	Input.action_release("crouch")
+	await _frames(40)
+	_check(stand_sees and eye_s > counter_top + 0.3, "debout au comptoir : yeux à %.2f m, au-dessus du comptoir (%.2f m), le vendeur te voit" % [eye_s, counter_top])
+	_check(eye_c < counter_top, "accroupi au comptoir : yeux à %.2f m, sous le plateau (%.2f m) : le joueur ne voit plus par-dessus" % [eye_c, counter_top])
+	_check(crouch_sees == crouch_truth, "vision du vendeur cohérente avec la pose réelle : %s (rayons vers la tête %.2f m et le torse)" % ["vu" if crouch_sees else "caché", head_c])
+	seller.queue_free()
+	# 6. sous un obstacle bas, pour la silhouette féminine aussi
+	game.set_hero("f", "Test")
+	p.global_position = Vector3(2.0, 0.05, 5.0)
+	Input.action_press("crouch")
+	await _frames(30)
+	var ceil_b := _wall(game, Vector3(2.0, p.crouch_height + 0.15, 5.0), Vector3(3.0, 0.2, 3.0))
+	await _frames(3)
+	Input.action_release("crouch")
+	await _frames(25)
+	_check(p.crouching and p.crouch_blocked, "[f] sous un obstacle bas : reste accroupie tant qu'il n'y a pas la place")
+	ceil_b.queue_free()
+	await _frames(40)
+	_check(not p.crouching, "[f] obstacle retiré : se relève")
+	game.set_hero("h", "Alex")
 
 
 func _test_persist2(game: Node) -> void:
@@ -5794,6 +5944,64 @@ func _shots_hero(game: Node) -> void:
 		await _frames(10)
 	p.set_character("h")
 	print("  captures des personnages enregistrées")
+
+
+func _shots_accroupi(game: Node) -> void:
+	# Accroupi des deux personnages : profil debout / accroupi / marche accroupie, face, première personne au comptoir.
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var p = game.player
+	for kind in ["h", "f"]:
+		game.set_hero(kind, "Test")
+		var base := Vector3(4.0, 0.05, 4.0)
+		p.global_position = base
+		p.rotation.y = PI / 2.0                      # regarde vers -X : profil vu depuis +Z
+		p.set_pitch(0.0)
+		p.set_fitting(true, base + Vector3(0.0, 0.9, 3.2))
+		await _frames(30)
+		await _shot("accroupi_%s_profil_debout" % kind)
+		Input.action_press("crouch")
+		await _frames(40)
+		await _shot("accroupi_%s_profil_accroupi" % kind)
+		p.set_fitting(true, base + Vector3(-3.0, 0.7, 0.4))
+		await _frames(10)
+		await _shot("accroupi_%s_face_accroupi" % kind)
+		p.set_fitting(true, base + Vector3(-0.6, 0.8, 3.2))
+		p.controls_enabled = true
+		Input.action_press("move_forward")
+		for i in range(3):
+			await _frames(9)
+			await _shot("accroupi_%s_marche_%d" % [kind, i])
+		Input.action_release("move_forward")
+		Input.action_release("crouch")
+		p.set_fitting(false, Vector3.ZERO)
+		p.set_view(0)
+		await _frames(30)
+	# première personne au comptoir de la graineterie, debout puis accroupi
+	game.set_hero("h", "Test")
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	var rec := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "republique":
+			rec = i
+	game.camp.money = 100
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	_face_from(game, Vector3(gs.x - 0.25, 0, gs.z + 0.75), Vector3(gs.x - 0.3, 1.25, gs.z - 0.9))
+	await _frames(40)
+	await _shot("accroupi_comptoir_debout")
+	Input.action_press("crouch")
+	await _frames(40)
+	p.set_pitch(0.12)
+	await _frames(5)
+	await _shot("accroupi_comptoir_accroupi")
+	Input.action_release("crouch")
+	print("  captures de l'accroupi enregistrées")
 
 
 func _size_from_args() -> void:

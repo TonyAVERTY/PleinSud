@@ -19,8 +19,8 @@ const STAND_HEIGHT := 1.75        # capsule debout
 const CROUCH_HEIGHT := 1.05       # capsule accroupie
 const EYE_STAND := 1.62
 const EYE_CROUCH := 0.98
-const CROUCH_SPEED := 2.0
-const CROUCH_BLEND := 9.0         # vitesse de transition (par seconde)
+const CROUCH_SPEED := 1.3        # accroupi : pas courts, allure lente
+const CROUCH_BLEND := 2.8         # transition d'environ 0,35 s : le point de vue descend sans à-coup
 
 var controls_enabled := true
 var head: Node3D            # pivot de la tête : porte le tangage et la caméra
@@ -38,6 +38,8 @@ var punch_t := -1.0
 var crouching := false      # posture réellement prise (pas seulement demandée)
 var crouch_blocked := false # relevage refusé : plafond trop bas
 var body_height := STAND_HEIGHT
+var crouch_height := CROUCH_HEIGHT  # capsule accroupie du personnage choisi (sa tête y tient)
+var eye_y := EYE_STAND               # hauteur réelle des yeux (lue sur le squelette)
 var _shape: CollisionShape3D
 var _cap: CapsuleShape3D
 
@@ -132,8 +134,10 @@ func _build_model() -> void:
 	hero = HeroModel.new()
 	model.add_child(hero)
 	hero.setup(character)
+	hero.pose_ready.connect(_sync_eye)
 	_hand_tp = hero.hand_l
 	_torso_mi = hero.parts.get("Haut")
+	crouch_height = hero.crouch_capsule
 
 
 func set_character(kind: String) -> void:
@@ -143,6 +147,9 @@ func set_character(kind: String) -> void:
 	hero.setup(character)
 	_hand_tp = hero.hand_l
 	_torso_mi = hero.parts.get("Haut")
+	crouch_height = hero.crouch_capsule
+	_set_body_height(body_height)
+	_sync_eye()
 	apply_outfit(outfit if not outfit.is_empty() else WardrobeScript.DEFAULT_WORN)
 	for a in _fp_arms:
 		(a as Node3D).scale = HeroModel.HAND_SCALE[character]
@@ -236,14 +243,26 @@ func set_held(id: String) -> void:
 
 func set_view(mode: int) -> void:
 	view_mode = posmod(mode, 3)
-	model.visible = view_mode != 0
 	viewmodel.visible = view_mode == 0
+	_apply_cull()
 	_place_camera()
 
 
 func cycle_view() -> int:
 	set_view(view_mode + 1)
 	return view_mode
+
+
+func body_shown() -> bool:
+	# corps entier visible à la caméra (vue extérieure, cabine) ; en première personne il reste animé et projette son ombre
+	return fitting or view_mode != 0
+
+
+func _apply_cull() -> void:
+	if cam == null:
+		return
+	var all := 0xFFFFF
+	cam.cull_mask = all if body_shown() else (all & ~HeroModel.BODY_LAYER)
 
 
 func view_name() -> String:
@@ -280,8 +299,8 @@ func set_fitting(on: bool, cam_pos: Vector3) -> void:
 	# Cabine d'essayage : caméra fixe en face, corps entier visible, bras de la première personne masqués.
 	fitting = on
 	fit_cam = cam_pos
-	model.visible = on or view_mode != 0
 	viewmodel.visible = not on and view_mode == 0
+	_apply_cull()
 	_place_camera()
 
 
@@ -321,6 +340,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 const PAD_LOOK_SPEED := 2.9       # rad/s à pleine inclinaison du stick (avant le réglage de sensibilité)
+
+
+func _process(_delta: float) -> void:
+	_sync_eye()            # après l'animation : la caméra suit les yeux du personnage, debout comme accroupi
 
 
 func _physics_process(delta: float) -> void:
@@ -385,8 +408,34 @@ func _set_body_height(h: float) -> void:
 	body_height = h
 	_cap.height = h
 	_shape.position.y = h * 0.5
-	var k := inverse_lerp(STAND_HEIGHT, CROUCH_HEIGHT, h)
-	head.position.y = lerpf(EYE_STAND, EYE_CROUCH, k)
+	var k := crouch_k()
+	if hero != null:
+		hero.set_crouch(k)
+	else:
+		head.position.y = lerpf(EYE_STAND, EYE_CROUCH, k)
+
+
+func crouch_k() -> float:
+	# 0 debout, 1 accroupi : un seul coefficient pour la capsule, la pose et la caméra
+	return clampf(inverse_lerp(STAND_HEIGHT, crouch_height, body_height), 0.0, 1.0)
+
+
+func _sync_eye() -> void:
+	# La caméra se place à la hauteur réelle des yeux du personnage (pose animée et accroupi compris),
+	# sans jamais sortir de la capsule.
+	if hero == null or not is_inside_tree():
+		return
+	var e := to_local(hero.eye_point()).y
+	eye_y = clampf(e, 0.5, body_height - 0.06)
+	head.position.y = eye_y
+
+
+func head_point() -> Vector3:
+	return hero.bone_point("head") + Vector3(0, 0.06, 0) if hero != null else global_position + Vector3(0, body_height * 0.92, 0)
+
+
+func chest_point() -> Vector3:
+	return hero.bone_point("spine_03") if hero != null else global_position + Vector3(0, body_height * 0.55, 0)
 
 
 func can_stand() -> bool:
@@ -406,8 +455,8 @@ func _update_crouch(delta: float) -> void:
 			crouching = false
 		else:
 			crouch_blocked = true           # reste accroupi tant que le plafond est trop bas
-	var target := CROUCH_HEIGHT if crouching else STAND_HEIGHT
-	var h := move_toward(body_height, target, (STAND_HEIGHT - CROUCH_HEIGHT) * CROUCH_BLEND * delta)
+	var target := crouch_height if crouching else STAND_HEIGHT
+	var h := move_toward(body_height, target, (STAND_HEIGHT - crouch_height) * CROUCH_BLEND * delta)
 	if h > body_height and not can_stand_to(h):
 		return                              # pas de place pour grandir davantage
 	if absf(h - body_height) > 0.0001:
@@ -454,9 +503,8 @@ func _animate(delta: float) -> void:
 		_walk += delta * speed * 2.2
 	else:
 		_walk = lerpf(_walk, round(_walk / PI) * PI, 8.0 * delta)
-	if hero != null and model.visible:
-		var crouch_k := inverse_lerp(STAND_HEIGHT, CROUCH_HEIGHT, body_height)
-		hero.locomotion(speed if is_on_floor() else 0.0, crouch_k, delta)
+	if hero != null:
+		hero.locomotion(speed if is_on_floor() else 0.0, crouch_k(), delta)
 	var fist_z := 0.0
 	if punch_t >= 0.0:
 		punch_t += delta

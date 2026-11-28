@@ -1292,7 +1292,7 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 	box(self, Vector3(x + SHOP_W * 0.5 - 0.15, 0.5, cz), Vector3(0.1, 1.0, 0.5), Color(0.48, 0.34, 0.22))      # battant du comptoir
 	var seller := Node3D.new()
 	seller.position = Vector3(x - 0.3, 0.0, inner.call(depth - 0.55))
-	seller.rotation.y = 0.0 if normal > 0.0 else PI
+	seller.rotation.y = PI if normal > 0.0 else 0.0        # face aux clients (les modèles regardent -Z)
 	add_child(seller)
 	attach_person_model(seller, "crowd_2", "")
 	spots["graineterie"] = {"point": Vector3(x - 0.25, 1.15, cz + normal * 0.2), "dot": 0.85}

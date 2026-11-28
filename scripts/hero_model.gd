@@ -7,6 +7,8 @@ const WardrobeScript := preload("res://scripts/wardrobe.gd")
 
 const PATHS := {"h": "res://assets/characters/joueur_h.glb", "f": "res://assets/characters/joueur_f.glb"}
 const KINDS := ["h", "f"]
+
+signal pose_ready               # pose finale calculée (animation + accroupi) : la caméra s'y cale dans la même image
 const KIND_NAMES := {"h": "Homme", "f": "Femme"}
 # teinte de peau des mains de la vue à la première personne (même carnation que le modèle)
 const SKIN := {"h": Color(0.86, 0.66, 0.54), "f": Color(0.9, 0.71, 0.6)}
@@ -15,6 +17,9 @@ const HAND_SCALE := {"h": Vector3.ONE, "f": Vector3(0.86, 0.88, 0.94)}
 # vitesse au sol de chaque cycle (m/s) : la cadence des pas suit la vitesse réelle
 const REF := {"ual_walk": 0.91, "ual_jog": 2.7, "ual_sprint": 3.5, "ual_crouch_walk": 0.65}
 const LIB := "g"
+const CrouchPose := preload("res://scripts/crouch_pose.gd")
+const BODY_LAYER := 1 << 19      # calque du corps : masqué à la caméra en première personne (l'ombre reste)
+const CROUCH_EYE_RATIO := 0.62   # yeux accroupi / yeux debout (accroupi sur les talons, buste à peine penché)
 
 var kind := "h"
 var body: Node3D               # instance du glb
@@ -30,6 +35,14 @@ var anim := ""                 # animation de locomotion en cours
 var _oneshot := ""
 var _oneshot_t := 0.0
 var _extras: Array = []
+var crouch: Node                 # pose accroupie procédurale (bassin, buste, jambes)
+var eye_stand := 1.62            # hauteur des yeux debout (sol → yeux)
+var eye_crouch := 1.0            # hauteur des yeux visée accroupi
+var crouch_capsule := 1.15       # capsule accroupie : la tête y tient
+var _eye_off := Vector3.ZERO     # position des yeux dans le repère de l'os de la tête
+var eye_local := Vector3.INF      # yeux (repère du squelette) lus après les modificateurs (pose finale)
+var modified_frames := 0          # nombre de poses finales calculées (diagnostic)
+var final_local := {}             # os -> position dans le repère du squelette, pose finale (suit le joueur même téléporté)
 var _mats := {}
 
 
@@ -51,6 +64,7 @@ func setup(p_kind: String) -> void:
 	for c in body.find_children("*", "MeshInstance3D", true, false):
 		parts[c.name] = c
 		(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		(c as MeshInstance3D).layers = BODY_LAYER
 	# semelles au sol, mesures pour les accessoires
 	if parts.has("Chaussures"):
 		sole = -(parts["Chaussures"] as MeshInstance3D).get_aabb().position.y
@@ -64,12 +78,120 @@ func setup(p_kind: String) -> void:
 	if ap != null and NpcMotion.library() != null and not ap.has_animation_library(LIB):
 		ap.add_animation_library(LIB, NpcMotion.library())
 	hand_l = _attach("hand_l", Vector3(0.0, 0.0, 0.0))
+	_measure()
+	crouch = CrouchPose.new()
+	crouch.name = "Accroupi"
+	skeleton.add_child(crouch)
+	crouch.drop = _crouch_drop()
+	crouch.lift = _idle_lift()
+	skeleton.skeleton_updated.connect(_on_skeleton_updated)
 	apply_outfit(outfit if not outfit.is_empty() else WardrobeScript.DEFAULT_WORN)
 	play("ual_idle", 1.0, 0.0)
 
 
 func height() -> float:
 	return head_top + sole
+
+
+func _measure() -> void:
+	# yeux au repos (maillage des yeux), bassin, puis cibles de l'accroupi
+	var eye := Vector3(0, head_top - 0.12, 0.08)
+	for k in parts:
+		if str(k).ends_with("low-poly"):
+			eye = (parts[k] as MeshInstance3D).get_aabb().get_center()
+	var hi := skeleton.find_bone("head")
+	if hi >= 0:
+		_eye_off = skeleton.get_bone_global_rest(hi).affine_inverse() * eye
+	eye_stand = eye.y + sole
+	eye_crouch = eye_stand * CROUCH_EYE_RATIO
+	crouch_capsule = eye_crouch + 0.15
+
+
+func _crouch_drop() -> float:
+	# descente du bassin pour que les yeux arrivent à eye_crouch (le buste incliné abaisse déjà un peu la tête)
+	var pi := skeleton.find_bone("pelvis")
+	var pel_y := skeleton.get_bone_global_rest(pi).origin.y if pi >= 0 else 0.95
+	var above := (eye_stand - sole) - pel_y
+	return maxf(0.0, eye_stand - eye_crouch - above * (1.0 - cos(crouch.lean)))
+
+
+func _idle_lift() -> float:
+	# écart entre le bassin au repos et le bassin de l'animation d'attente (genoux pliés par le reciblage)
+	var lib := NpcMotion.library()
+	var pi := skeleton.find_bone("pelvis")
+	if lib == null or pi < 0 or not lib.has_animation("ual_idle"):
+		return 0.0
+	var a: Animation = lib.get_animation("ual_idle")
+	var ti := a.find_track(NodePath("Human_rig/Skeleton3D:pelvis"), Animation.TYPE_POSITION_3D)
+	if ti < 0:
+		return 0.0
+	var par := skeleton.get_bone_parent(pi)
+	var pg: Transform3D = skeleton.get_bone_global_rest(par) if par >= 0 else Transform3D.IDENTITY
+	var anim_y: float = (pg * a.position_track_interpolate(ti, 0.0)).y       # en repère du squelette (le parent est tourné)
+	var rest_y: float = skeleton.get_bone_global_rest(pi).origin.y
+	return clampf(rest_y - anim_y, 0.0, 0.2)
+
+
+func set_crouch(k: float) -> void:
+	if crouch != null:
+		crouch.amount = clampf(k, 0.0, 1.0)
+
+
+func _on_skeleton_updated() -> void:
+	# pose finale (animation + accroupi) : on mémorise la position des yeux pour la caméra
+	modified_frames += 1
+	var hi := skeleton.find_bone("head")
+	if hi >= 0:
+		eye_local = skeleton.get_bone_global_pose(hi) * _eye_off
+	for b in ["head", "spine_01", "spine_03", "hand_l", "pelvis", "thigh_l", "calf_l", "foot_l", "foot_r"]:
+		var i := skeleton.find_bone(b)
+		if i >= 0:
+			final_local[b] = skeleton.get_bone_global_pose(i).origin
+	pose_ready.emit()
+
+
+func _final(bone: String) -> Vector3:
+	return skeleton.global_transform * (final_local[bone] as Vector3) if final_local.has(bone) else global_position
+
+
+func feet_points() -> Dictionary:
+	return {"l": _final("foot_l"), "r": _final("foot_r")}
+
+
+func pose_debug() -> Dictionary:
+	# mesures de la pose finale : descente du bassin, flexion du genou gauche, inclinaison du buste
+	var inv := skeleton.global_transform.affine_inverse()
+	var pel: Vector3 = inv * _final("pelvis")
+	var th: Vector3 = inv * _final("thigh_l")
+	var ca: Vector3 = inv * _final("calf_l")
+	var fo: Vector3 = inv * _final("foot_l")
+	var s1: Vector3 = inv * _final("spine_01")
+	var s3: Vector3 = inv * _final("spine_03")
+	var rest_pel := skeleton.get_bone_global_rest(skeleton.find_bone("pelvis")).origin.y
+	var r1 := skeleton.get_bone_global_rest(skeleton.find_bone("spine_01")).origin
+	var r3 := skeleton.get_bone_global_rest(skeleton.find_bone("spine_03")).origin
+	# inclinaison du buste vers l'avant par rapport au repos (le squelette féminin est déjà un peu penché au repos)
+	var lean := rad_to_deg(atan2((s3 - s1).z, (s3 - s1).y) - atan2((r3 - r1).z, (r3 - r1).y))
+	return {"pelvis_drop": rest_pel - pel.y, "knee_deg": 180.0 - rad_to_deg((th - ca).angle_to(fo - ca)), "lean_deg": lean}
+
+
+func eye_point() -> Vector3:
+	if eye_local != Vector3.INF:
+		return skeleton.global_transform * eye_local
+	# position réelle des yeux (monde), pose animée et accroupi compris
+	var hi := skeleton.find_bone("head")
+	if hi < 0:
+		return global_position + Vector3(0, eye_stand, 0)
+	return skeleton.global_transform * (skeleton.get_bone_global_pose(hi) * _eye_off)
+
+
+func bone_point(bone: String) -> Vector3:
+	if final_local.has(bone):
+		return _final(bone)
+	var i := skeleton.find_bone(bone)
+	if i < 0:
+		return global_position
+	return skeleton.global_transform * skeleton.get_bone_global_pose(i).origin
 
 
 func _attach(bone: String, model_pos: Vector3) -> Node3D:
@@ -106,6 +228,7 @@ func _prim(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color) -> MeshInstan
 	m.albedo_color = color
 	m.roughness = 0.85
 	mi.material_override = m
+	mi.layers = BODY_LAYER               # accessoire du corps : masqué en première personne comme le reste
 	parent.add_child(mi)
 	mi.position = pos
 	_extras.append(mi)
@@ -239,9 +362,14 @@ func locomotion(speed: float, crouch_k: float, delta: float) -> void:
 		if speed < 0.6:
 			return
 		_oneshot_t = 0.0
+	set_crouch(crouch_k)
 	var name := "ual_idle"
-	if crouch_k > 0.5:
-		name = "ual_crouch_walk" if speed > 0.15 else "ual_crouch_idle"
+	if crouch_k > 0.05:
+		# accroupi : la marche de base est raccourcie par la pose (foulée × stride) ; cadence calée sur la vitesse
+		name = "ual_walk" if speed > 0.12 else "ual_idle"
+		if name == "ual_walk":
+			play(name, clampf(speed / (0.91 * crouch.stride), 0.4, 2.6), 0.18)
+			return
 	elif speed > 5.2:
 		name = "ual_sprint"
 	elif speed > 1.8:
