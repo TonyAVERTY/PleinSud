@@ -123,6 +123,12 @@ func run(game: Node, mode: String) -> void:
 			await _test_persist1(game)
 		"reveil1":
 			await _test_reveil1(game)
+		"carte":
+			await _test_carte(game)
+		"carte2":
+			await _test_carte2(game)
+		"shots_carte":
+			await _shots_carte(game)
 		"reveil2":
 			await _test_reveil2(game)
 		"persist2":
@@ -1100,14 +1106,12 @@ func _test_clothes(game: Node) -> void:
 	_check(p.outfit["haut"] == "veste_marine", "autre emplacement : tenue d'origine")
 	p.apply_outfit(c.wardrobe_worn)
 	# ---- 10. carte : le magasin y figure
+	game.camp.map_discovered.append("sainte_anne")
 	game.open_map("sainte_anne")
 	await _frames(3)
-	var found := false
-	for ch in game.ui.metro_box.get_children():
-		if ch.get("marks") != null and (ch.marks as Dictionary).has("sainte_anne"):
-			found = true
-	_check(found, "la carte indique la boutique de vêtements à Sainte-Anne")
-	game.close_metro()
+	var found: bool = game.ui._map_data["pois"].any(func(q): return q["id"] == "vetements" and q["zone"] == "sainte_anne")
+	_check(found and game.ui._map_big.selected == "vetements", "la carte indique la boutique de vêtements à Sainte-Anne")
+	game.close_map_full()
 
 
 func _shots_clothes(game: Node) -> void:
@@ -1394,7 +1398,7 @@ func _shots_ui(game: Node) -> void:
 	game.close_metro()
 	game.open_map("republique")
 	await snap.call("carte")
-	game.close_metro()
+	game.close_map_full()
 	# carte plein écran
 	game._card("Chapitre 2", "Tout le monde se connaît.\nLes habitués parlent de toi sur les quais.", "", ["Continuer"], func(_i): pass)
 	await snap.call("carte_chapitre")
@@ -1624,8 +1628,8 @@ func _test_seeds(game: Node) -> void:
 	_check(labels.has("Voir sur la carte"), "bouton « Voir sur la carte » proposé")
 	game.choose_dialog(labels.find("Voir sur la carte"))
 	await _frames(4)
-	_check(game.metro_open and game.ui.metro_panel.visible, "la carte s'ouvre")
-	game.close_metro()
+	_check(game.map_open and game.ui.map_full_visible() and game.ui._map_big.selected == "graineterie", "la carte s'ouvre sur la graineterie")
+	game.close_map_full()
 	await _frames(2)
 	# 4. boutique : point d'interaction, confirmation, annulation, double validation
 	var sp: Dictionary = game.world.spots["graineterie"]
@@ -4556,6 +4560,180 @@ func _test_reveil2(game: Node) -> void:
 	_check(SaveManager.active_slot == REVEIL_SLOT, "emplacement 3 rendu aux autres tests")
 
 
+const CARTE_SLOT := 3
+const CARTE_EXPECT := "user://_test_carte.json"
+const CARTE_BACKUP := "user://_test_carte_slot3.json"
+
+
+func _rect_of(c: Control) -> Rect2:
+	return Rect2(c.global_position, c.size)
+
+
+func _test_carte(game: Node) -> void:
+	# Carte : touches, minicarte, plan praticable, marqueur, découvertes, suivi vers un autre quartier, carte agrandie.
+	var sp0 := SaveManager.slot_path(CARTE_SLOT)
+	if FileAccess.file_exists(CARTE_BACKUP):
+		DirAccess.remove_absolute(CARTE_BACKUP)
+	if FileAccess.file_exists(sp0):
+		DirAccess.copy_absolute(sp0, CARTE_BACKUP)
+	SaveManager.delete_slot(CARTE_SLOT)
+	var d0 := SaveManager.new_data("Carte")
+	d0["fresh"] = false
+	SaveManager.write_slot(CARTE_SLOT, d0)
+	SaveManager.active_slot = CARTE_SLOT
+	SaveManager.current_data = d0
+	GameSettings.map_on = true
+	# 1. touches
+	_check(GameSettings.key_text("toggle_map") == "Tab" and GameSettings.key_text("toggle_phone") == "T" and GameSettings.key_text("map_full") == "M", "touches : Tab = carte, T = téléphone, M = carte agrandie")
+	var pad_ok := false
+	for ev in InputMap.action_get_events("toggle_map"):
+		if ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_DPAD_UP:
+			pad_ok = true
+	_check(pad_ok, "manette : croix haut = carte")
+	_check(Pad.assign("toggle_map", {"k": "b", "i": JOY_BUTTON_DPAD_UP, "s": 1.0}) != "reserved", "manette : la croix haut est réattribuable (pas réservée)")
+	Pad.test_pad_name = "Xbox Wireless Controller"
+	# 2. plan praticable de Gares
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	var pl = game.map_plan("gares")
+	_check(pl != null, "plan de Gares construit (%d ms)" % (pl.build_ms if pl != null else -1))
+	var walk := 0
+	for v in pl.cells:
+		if v != 0:
+			walk += 1
+	_check(walk > pl.cells.size() / 5 and walk < pl.cells.size(), "rues praticables mesurées : %d cases sur %d" % [walk, pl.cells.size()])
+	_check(pl.walkable(pl.world_to_cell(Vector3(0, 0, 3.0))), "la rue devant le studio est praticable")
+	var inside_studio: int = pl.cells[pl.world_to_cell(Vector3(0.0, 0, -4.0)).y * pl.w + pl.world_to_cell(Vector3(0.0, 0, -4.0)).x]
+	_check(inside_studio == 2, "le studio est marqué comme intérieur")
+	# 3. minicarte visible dès la reprise du contrôle, Tab la masque et la réaffiche
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	await _frames(4)
+	_check(game.ui.minimap_visible(), "minicarte affichée en haut à gauche")
+	await _tap(KEY_TAB)
+	_check(not game.ui.minimap_visible() and not game.phone_open, "Tab : carte masquée (le téléphone reste fermé)")
+	await _tap(KEY_TAB)
+	_check(game.ui.minimap_visible(), "Tab : carte réaffichée")
+	await _tap(KEY_T)
+	_check(game.phone_open and not game.ui.minimap_visible(), "T : téléphone ouvert, la carte s'efface derrière")
+	await _tap(KEY_T)
+	await _frames(2)
+	_check(not game.phone_open and game.ui.minimap_visible(), "téléphone fermé : la carte revient")
+	# 4. superposition en 1280×720 : carte, objectif, horloge, solde
+	var vp: Vector2 = game.ui.hud_root.get_viewport_rect().size
+	var rm := _rect_of(game.ui._map_panel)
+	var ro := _rect_of(game.ui._obj_panel)
+	var rc := _rect_of(game.ui._clock_panel)
+	var rmo := _rect_of(game.ui._money_panel)
+	_check(Rect2(Vector2.ZERO, vp).encloses(rm) and rm.position.x < 40 and rm.position.y < 40, "carte en haut à gauche, dans l'écran (%s, écran %s)" % [rm, vp])
+	_check(not rm.intersects(ro) and not rm.intersects(rc) and not rm.intersects(rmo), "pas de chevauchement avec l'objectif, l'horloge et le solde")
+	_check(ro.end.y < vp.y * 0.75, "l'objectif reste au-dessus du bas de l'écran (%.0f px)" % ro.end.y)
+	game.open_dialog("Test", "Dialogue de test.", [{"label": "Fermer.", "do": "close"}])
+	await _frames(3)
+	_check(game.ui.minimap_visible() and not rm.intersects(_rect_of(game.ui.dialog_panel)), "dialogue : la carte reste visible sans le recouvrir")
+	game._close_dialog()
+	# 5. marqueur : position et orientation exactes
+	game.player.rotation.y = 0.0
+	await _frames(2)
+	var mv = game.ui._map_view
+	var expect: Vector2 = mv._off + (pl.world_to_unit(game.player.global_position) * pl.rect.size) * mv.scale_px
+	_check(mv.to_px(game.player.global_position).distance_to(expect) < 0.5, "marqueur à la position du joueur")
+	_check(game.camp.map_discovered == ["gares"], "au départ, seul Gares est découvert")
+	# 6. carte agrandie : M, lieux découverts seulement, quartiers grisés
+	await _tap(KEY_M)
+	_check(game.map_open and game.ui.map_full_visible() and not game.player.controls_enabled, "M : carte agrandie ouverte")
+	var ids: Array = game.ui._map_data["pois"].map(func(p): return p["id"])
+	_check(ids.has("laverie") and ids.has("studio") and ids.has("metro_gares") and not ids.has("graineterie") and not ids.has("vetements"), "lieux listés : ceux de Gares uniquement (%s)" % ", ".join(ids))
+	_check(_rect_of(game.ui.map_full.get_child(1)).size.x <= vp.x and _rect_of(game.ui.map_full.get_child(1)).size.y <= vp.y, "la carte agrandie tient en 1280×720 (%s)" % _rect_of(game.ui.map_full.get_child(1)).size)
+	await _tap(KEY_M)
+	_check(not game.map_open and game.player.controls_enabled, "M : carte agrandie refermée")
+	# 7. suivre la graineterie (autre quartier, grisé) : station à prendre, puis métro conseillé
+	var gr: Dictionary = game.world.poi("graineterie")
+	_check(gr["zone"] == "republique", "la graineterie est à République")
+	game.map_follow("graineterie")
+	await _frames(3)
+	var g1: String = game.map_guidance()
+	_check("ligne a direction Sainte-Anne jusqu'à République" in g1, "guidage : « %s »" % g1)
+	var pts: PackedVector3Array = game.map_route_points()
+	var mg: Vector3 = game.world.poi("metro_gares")["door"]
+	_check(pts.size() >= 2 and Vector2(pts[pts.size() - 1].x - mg.x, pts[pts.size() - 1].z - mg.z).length() < 0.6, "tracé jusqu'à la bouche de métro de Gares (%d points)" % pts.size())
+	_check(game.map_target_leg_poi() == "metro_gares", "le repère de la minicarte est la bouche de métro")
+	game.open_metro("gares")
+	await _frames(2)
+	var rec: int = game._recommended_ride(game.metro_options)
+	_check(rec >= 0 and game.metro_options[rec]["dest"] == "republique" and "conseillé" in game.ui.metro_buttons[rec].text, "métro : le trajet vers République est conseillé")
+	game.camp.money = 100
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	_check(game.zone == "republique" and game.camp.map_discovered.has("republique"), "arrivée à République : quartier découvert")
+	_check(game.ui._map_zone_label.text == "RÉPUBLIQUE" or game.ui._zone_name.to_upper() == "RÉPUBLIQUE", "la carte affiche le quartier")
+	await _wait_until(func(): return game.map_plan("republique") != null, 30)
+	pts = game.map_route_points()
+	game._route_t = -1.0
+	pts = game.map_route_points()
+	var gd: Vector3 = gr["door"]
+	_check(pts.size() >= 2 and Vector2(pts[pts.size() - 1].x - gd.x, pts[pts.size() - 1].z - gd.z).length() < 0.1, "tracé jusqu'à la porte de la graineterie (%d points, %.0f m)" % [pts.size(), game.map_distance()])
+	_check(pts.size() >= 2 and game.map_plan("republique").walkable(game.map_plan("republique").world_to_cell(pts[1])), "le tracé passe par des cases praticables")
+	_check(" m" in game.map_guidance() and "Graineterie" in game.map_guidance(), "guidage : « %s »" % game.map_guidance())
+	# 8. marqueur après changement de quartier et rotation
+	game.player.rotation.y = PI / 2.0
+	await _frames(2)
+	var pl2 = game.map_plan("republique")
+	expect = mv._off + (pl2.world_to_unit(game.player.global_position) * pl2.rect.size) * mv.scale_px
+	_check(mv.to_px(game.player.global_position).distance_to(expect) < 0.5, "marqueur exact après le métro")
+	# 9. on marche jusqu'à la porte (téléportation au bout du tracé) : « Tu es devant »
+	game.player.global_position = Vector3(gd.x, 0.05, gd.z) + (Vector3(pts[pts.size() - 2].x, 0, pts[pts.size() - 2].z) - Vector3(gd.x, 0, gd.z)).normalized() * 0.8
+	game._route_t = -1.0
+	await _frames(3)
+	_check(game.map_guidance().begins_with("Tu es devant"), "devant la porte : « %s »" % game.map_guidance())
+	# 10. carte agrandie : République découverte, Sainte-Anne grisée
+	game.open_map_full()
+	await _frames(2)
+	ids = game.ui._map_data["pois"].map(func(p): return p["id"])
+	_check(ids.has("graineterie") and not ids.has("vetements") and game.ui._map_net.discovered.has("republique") and not game.ui._map_net.discovered.has("sainte_anne"), "carte agrandie : République révélée, Sainte-Anne encore grisée")
+	game.close_map_full()
+	# 11. sauvegarde : découvertes, repère, position
+	game.player.rotation.y = 0.7
+	_check(game.save_game() == "", "sauvegarde")
+	var p: Vector3 = game.player.global_position
+	var f := FileAccess.open(CARTE_EXPECT, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"pos": [p.x, p.y, p.z], "yaw": 0.7}))
+	f.close()
+	var saved: Dictionary = SaveManager.read_slot(CARTE_SLOT)["data"]
+	_check(Array(saved["camp"]["map_discovered"]).has("republique") and saved["camp"]["map_target"] == "graineterie", "fichier : découvertes et repère enregistrés")
+	Pad.test_pad_name = ""
+
+
+func _test_carte2(game: Node) -> void:
+	# Relance : découvertes, repère et marqueur restaurés ; anciens réglages (Tab = téléphone) migrés.
+	var ex: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CARTE_EXPECT))
+	await _frames(4)
+	_check(game.zone == "republique" and game.camp.map_discovered.has("republique") and game.camp.map_discovered.has("gares"), "découvertes restaurées")
+	_check(game.camp.map_target == "graineterie", "repère suivi restauré")
+	await _wait_until(func(): return game.map_plan("republique") != null, 30)
+	await _frames(3)
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - float(ex["pos"][0]), gp.z - float(ex["pos"][2])).length() < 0.05, "position restaurée")
+	var mv = game.ui._map_view
+	var pl = game.map_plan("republique")
+	var expect: Vector2 = mv._off + (pl.world_to_unit(gp) * pl.rect.size) * mv.scale_px
+	_check(game.ui.minimap_visible() and mv.to_px(gp).distance_to(expect) < 0.5, "minicarte et marqueur exacts après rechargement")
+	_check(game.map_guidance().begins_with("Tu es devant"), "le guidage reprend : « %s »" % game.map_guidance())
+	# ancien fichier de réglages : Tab = téléphone → T = téléphone, Tab = carte
+	var c := ConfigFile.new()
+	c.set_value("controls", "toggle_phone", KEY_TAB)
+	c.save("user://_test_old_settings.cfg")
+	var keep := GameSettings.cfg_path
+	GameSettings.cfg_path = "user://_test_old_settings.cfg"
+	GameSettings._load()
+	_check(int(GameSettings.bindings["toggle_phone"]) == KEY_T and int(GameSettings.bindings["toggle_map"]) == KEY_TAB, "anciens réglages : le téléphone passe sur T, Tab devient la carte")
+	GameSettings.cfg_path = keep
+	GameSettings._load()
+	DirAccess.remove_absolute("user://_test_old_settings.cfg")
+	SaveManager.delete_slot(CARTE_SLOT)
+	if FileAccess.file_exists(CARTE_BACKUP):
+		DirAccess.rename_absolute(CARTE_BACKUP, SaveManager.slot_path(CARTE_SLOT))
+
+
 func _test_persist2(game: Node) -> void:
 	_check(SaveManager.active_slot == 2 and SaveManager.current_data["name"] == "Beta", "bon emplacement chargé (Beta)")
 	_check(game.camp.demands["laverie"]["state"] == "done" and game.stock == 0 and game.credits == 777, "vente terminée et argent restaurés")
@@ -5033,6 +5211,52 @@ func _photo_yanis(game: Node) -> void:
 	await _shot("photo_yanis_brut")
 	cam.current = false
 	game.ui.visible = true
+
+
+func _shots_carte(game: Node) -> void:
+	# Captures de la carte en fenêtre réelle : --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	GameSettings.map_on = true
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.player.rotation.y = -PI / 2.0
+	game._refresh()
+	await _frames(30)
+	await _shot("carte_mini_gares")
+	game.map_follow("graineterie")
+	await _frames(30)
+	await _shot("carte_mini_suivi_metro")
+	game.open_map_full("graineterie")
+	await _frames(20)
+	await _shot("carte_agrandie_gares")
+	game.close_map_full()
+	game.toggle_phone()
+	await _frames(20)
+	await _shot("carte_telephone_ouvert")
+	game.toggle_phone()
+	game.open_dialog("Loïc", "Tu passes à la laverie tout à l'heure ? J'ai un truc à te demander.", [{"label": "J'arrive.", "do": "close"}, {"label": "Pas maintenant.", "do": "close"}])
+	await _frames(20)
+	await _shot("carte_dialogue")
+	game._close_dialog()
+	game.camp.money = 100
+	game.open_metro("gares")
+	await _frames(20)
+	await _shot("carte_metro_conseille")
+	var rec: int = game._recommended_ride(game.metro_options)
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(40)
+	game.player.rotation.y = PI
+	await _frames(10)
+	await _shot("carte_mini_republique_itineraire")
+	game.open_map_full("graineterie")
+	await _frames(20)
+	await _shot("carte_agrandie_republique_itineraire")
+	game.close_map_full()
+	print("  captures de la carte enregistrées")
 
 
 func _size_from_args() -> void:

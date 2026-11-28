@@ -5,6 +5,7 @@ extends RefCounted
 const B := preload("res://scripts/balance.gd")
 const V := preload("res://scripts/variants.gd")
 const W := preload("res://scripts/wardrobe.gd")
+const Transit := preload("res://scripts/transit.gd")
 
 var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
 var wardrobe_worn: Dictionary = W.DEFAULT_WORN.duplicate()   # tenue portée : emplacement -> article
@@ -112,6 +113,8 @@ var door := {"open": false, "locked": false}
 var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, target}
 var earned_today := 0
 var visited_today: Array = []
+var map_discovered: Array = ["gares"]   # quartiers révélés sur la carte (Gares au départ)
+var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
 
 
@@ -1495,6 +1498,7 @@ func to_dict() -> Dictionary:
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
 		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
+		"map_discovered": map_discovered.duplicate(), "map_target": map_target,
 	}
 
 
@@ -1605,6 +1609,12 @@ func from_dict(d: Dictionary) -> void:
 		daily = {"day": int(dd.get("day", 0)), "tasks": Array(dd.get("tasks", []))}
 	earned_today = int(d.get("earned_today", 0))
 	visited_today = Array(d.get("visited_today", []))
+	# carte : ancienne sauvegarde sans découvertes = Gares + les quartiers déjà parcourus aujourd'hui (le quartier courant est ajouté au chargement)
+	map_discovered = ["gares"]
+	for z in Array(d.get("map_discovered", visited_today)):
+		if Transit.ZONES.has(str(z)) and not map_discovered.has(str(z)):
+			map_discovered.append(str(z))
+	map_target = str(d.get("map_target", ""))
 	daily_flags = {}
 	var fl: Variant = d.get("daily_flags", {})
 	if typeof(fl) == TYPE_DICTIONARY:

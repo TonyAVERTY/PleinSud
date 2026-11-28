@@ -9,7 +9,7 @@ Simulateur narratif à la première personne, Godot 4 (GDScript, rendu GL Compat
 En ligne de commande : `godot --path .`
 
 ## Commandes (modifiables dans Paramètres)
-ZQSD : se déplacer · Souris : regarder · Tab : téléphone · E : agir · Échap : pause (ferme d'abord le téléphone)
+ZQSD : se déplacer · Souris : regarder · T : téléphone · Tab : carte (afficher / masquer) · M : carte agrandie · E : agir · Échap : pause (ferme d'abord le téléphone)
 
 Les sauvegardes et réglages sont dans `%APPDATA%\Godot\app_userdata\Kerdalu - Brume (prototype)\`.
 

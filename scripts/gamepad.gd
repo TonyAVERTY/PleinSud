@@ -26,11 +26,15 @@ const ACTIONS := [
 	{"id": "crouch", "label": "S'accroupir (maintenir)", "default": {"k": "b", "i": JOY_BUTTON_B, "s": 1.0}},
 	{"id": "attack", "label": "Frapper", "default": {"k": "a", "i": JOY_AXIS_TRIGGER_RIGHT, "s": 1.0}},
 	{"id": "toggle_phone", "label": "Téléphone", "default": {"k": "b", "i": JOY_BUTTON_Y, "s": 1.0}},
+	{"id": "toggle_map", "label": "Carte (afficher / masquer)", "default": {"k": "b", "i": JOY_BUTTON_DPAD_UP, "s": 1.0}},
+	{"id": "map_full", "label": "Carte agrandie", "default": {"k": "b", "i": JOY_BUTTON_DPAD_DOWN, "s": 1.0}},
 	{"id": "view", "label": "Changer de vue", "default": {"k": "b", "i": JOY_BUTTON_BACK, "s": 1.0}},
 	{"id": "slot_prev", "label": "Objet précédent", "default": {"k": "b", "i": JOY_BUTTON_LEFT_SHOULDER, "s": 1.0}},
 	{"id": "slot_next", "label": "Objet suivant", "default": {"k": "b", "i": JOY_BUTTON_RIGHT_SHOULDER, "s": 1.0}},
 ]
-const RESERVED_BUTTONS := [JOY_BUTTON_START, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_GUIDE]
+# Haut et Bas de la croix servent aussi à la carte en jeu (Haut = afficher/masquer, Bas = carte agrandie) : réattribuables.
+# Dans les menus ils naviguent toujours (ui_up / ui_down ajoutés à part).
+const RESERVED_BUTTONS := [JOY_BUTTON_START, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_GUIDE]
 const SWITCH_COOLDOWN := 0.35         # pas d'aller-retour de glyphes : au moins 0,35 s entre deux changements
 const STICK_USE := 0.6                # un stick doit dépasser ce seuil pour compter comme « manette utilisée »
 const RESET_HOLD := 3.0               # Retour + Menu maintenus : réinitialise la manette (secours après un mauvais remappage)

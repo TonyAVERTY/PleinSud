@@ -28,6 +28,7 @@ var _hit_tweens := {}
 var _hit_base := {}
 var pickups := {}            # id -> {"node", "item", "qty", "name", "offset"}
 var bed_point := Vector3(-2.4, 0.6, -5.6)
+var map_pois: Array = []    # lieux de la carte : {"id", "zone", "name", "activity", "kind", "door": Vector3 (seuil de la porte, monde)}
 var spots := {}              # id -> {"point", "dot"} : endroits où l'on peut interagir
 var shutters: Node3D
 var front_shutters: Node3D
@@ -666,6 +667,20 @@ func set_door(open: bool) -> void:
 		door_body.collision_layer = 1      # le battant garde sa collision, ouvert (replié contre le jambage) comme fermé
 
 
+func add_poi(id: String, zone_id: String, pname: String, activity: String, kind: String, door: Vector3) -> void:
+	for p in map_pois:
+		if p["id"] == id:
+			return
+	map_pois.append({"id": id, "zone": zone_id, "name": pname, "activity": activity, "kind": kind, "door": door})
+
+
+func poi(id: String) -> Dictionary:
+	for p in map_pois:
+		if p["id"] == id:
+			return p
+	return {}
+
+
 func zone_id_at(pos: Vector3) -> String:
 	return Transit.zone_at(pos)
 
@@ -1258,6 +1273,7 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		add_child(seller)
 		attach_person_model(seller, "crowd_2", "")
 		spots["graineterie"] = {"point": Vector3(x, 1.25, face_z + normal * 0.85), "dot": 0.85}
+		add_poi("graineterie", Transit.zone_at(Vector3(x, 0.5, face_z + normal * 0.5)), sname, "Graines de culture : classiques et variétés", "shop", Vector3(x, 0, face_z + normal * 0.3))
 	# lumière de la vitrine sur le trottoir (de nuit)
 	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1333,6 +1349,7 @@ func _studio() -> void:
 		box(door_pivot, Vector3(1.0, 1.1, -0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
 		box(door_pivot, Vector3(1.0, 1.1, 0.06), Vector3(0.07, 0.07, 0.1), Color(0.85, 0.7, 0.3), false)
 	spots["door"] = {"point": Vector3(0, 1.1, -1.1), "dot": 0.8}
+	add_poi("studio", "gares", "Studio", "Chez toi : lit, bac de culture, ordinateur", "home", Vector3(0, 0, -0.85))
 	box(self, Vector3(0, 3.3, -4.05), Vector3(6.4, 0.2, 6.1), Color(0.88, 0.85, 0.8))
 	box(self, Vector3(0, 5.45, -4.05), Vector3(6.4, 4.1, 6.1), Color.WHITE, true, 0.0, 1.0, surf(0, Color(0.52, 0.54, 0.58), 0.9, 0.95, 0.4))
 	var roof := MeshInstance3D.new()
@@ -1486,6 +1503,7 @@ func _street_props_rest() -> void:
 
 
 func _laverie() -> void:
+	add_poi("laverie", "gares", "Laverie Ker Écume", "Laverie automatique · Loïc y attend ses commandes", "shop", Vector3(15.0, 0, 8.85))
 	var teal := Color(0.2, 0.52, 0.54)
 	var lav := surf(1, teal, 1.0, 0.8, 0.3)
 	var inside := model(self, "res://assets/props/laverie.glb", Vector3.ZERO, 0.0, 60.0)

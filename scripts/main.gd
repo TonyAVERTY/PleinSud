@@ -14,6 +14,7 @@ const Transit := preload("res://scripts/transit.gd")
 const Variants := preload("res://scripts/variants.gd")
 const YanisCalls := preload("res://scripts/yanis_calls.gd")
 const Chargement := preload("res://scripts/chargement.gd")
+const MapPlan := preload("res://scripts/map_plan.gd")
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -212,6 +213,7 @@ var accepted: String:
 		return camp.accepted_key()
 var phone_open := false
 var metro_open := false
+var map_open := false          # carte agrandie ouverte
 var epilogue := false
 var card_open := false
 var _card_cb: Callable = Callable()
@@ -310,6 +312,8 @@ func _ready() -> void:
 	Pad.device_changed.connect(func(_k): _emit_interaction(true))
 	Pad.pad_plugged.connect(_on_pad_plugged)
 
+	_register_metro_pois()
+	_phys0 = Engine.get_physics_frames()
 	var data: Dictionary = SaveManager.current_data if SaveManager.active_slot > 0 else {}
 	var fresh := false
 	if not data.is_empty():
@@ -323,11 +327,12 @@ func _ready() -> void:
 	clock_changed.emit(day, minutes)
 	if fresh:
 		player.rotation.y = PI
-		ui.toast("Un train passe derrière les murs. Ton téléphone vibre. [%s] : téléphone · [%s] : changer de vue." % [GameSettings.key_text("toggle_phone"), GameSettings.key_text("view")], 9.0)
+		ui.toast("Un train passe derrière les murs. Ton téléphone vibre. [%s] : téléphone · [%s] : carte · [%s] : changer de vue." % [GameSettings.key_text("toggle_phone"), GameSettings.key_text("toggle_map"), GameSettings.key_text("view")], 9.0)
 		GameSettings.play_sfx("phone")
 	if camp.unread() > 0:
 		ui.notify_message()
 	_update_zone()
+	_discover(zone, false)
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
 	for a in OS.get_cmdline_user_args():
@@ -608,7 +613,7 @@ func _set_mouse(captured: bool) -> void:
 
 
 func _can_act() -> bool:
-	return not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open
+	return not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open and not map_open
 
 
 func _input(event: InputEvent) -> void:
@@ -618,6 +623,20 @@ func _input(event: InputEvent) -> void:
 		if not event.is_echo():
 			toggle_phone()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("toggle_map") or event.is_action_pressed("map_full"):
+		# Tab (croix haut) : minicarte affichée / masquée ; M (croix bas) : carte agrandie. Ailleurs (téléphone, menus) :
+		# l'événement continue (la croix y sert à naviguer).
+		if event.is_echo():
+			return
+		if map_open:
+			close_map_full()
+			get_viewport().set_input_as_handled()
+		elif _can_act():
+			if event.is_action_pressed("toggle_map"):
+				toggle_map()
+			else:
+				open_map_full(camp.map_target)
+			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("interact"):
 		if not event.is_echo():
 			interact()
@@ -631,6 +650,8 @@ func _input(event: InputEvent) -> void:
 				fitting_cancel()
 			elif dialog_open and bool(_dialog.get("cancel", true)):
 				_close_dialog()
+			elif map_open:
+				close_map_full()
 			elif metro_open:
 				close_metro()
 			elif phone_open:
@@ -656,6 +677,8 @@ func _input(event: InputEvent) -> void:
 			elif dialog_open:
 				if bool(_dialog.get("cancel", true)):
 					_close_dialog()
+			elif map_open:
+				close_map_full()
 			elif metro_open:
 				close_metro()
 			elif phone_open:
@@ -907,6 +930,7 @@ func _update_zone() -> void:
 		world.set_zone(z)
 		_update_cue()
 		zone_changed.emit(z, Transit.station_name(z))
+		_discover(z, true)
 	elif z != "" and world.zone != z:
 		world.set_zone(z)
 	if z != "" and not camp.visited_today.has(z):
@@ -921,7 +945,7 @@ func open_metro(station: String) -> bool:
 	metro_open = true
 	player.controls_enabled = false
 	_set_mouse(false)
-	ui.show_metro(station, metro_options)
+	ui.show_metro(station, metro_options, "", _recommended_ride(metro_options))
 	GameSettings.play_sfx("click")
 	return true
 
@@ -3089,19 +3113,216 @@ func _buy_seed_now(id: String) -> void:
 # ---------- carte ----------
 
 func open_map(highlight := "") -> void:
-	if metro_open or busy:
+	# « Voir sur la carte » : ouvre la carte agrandie sur le lieu utile du quartier demandé (ex. la graineterie).
+	var sel := ""
+	for p in world.map_pois:
+		if p["zone"] == highlight and p["kind"] == "shop":
+			sel = p["id"]
+			break
+	if highlight == str(Balance.SEED_SHOP_ZONE):
+		sel = "graineterie"
+	open_map_full(sel)
+
+
+var _plans := {}
+var _phys0 := 0
+var _route_pts := PackedVector3Array()
+var _route_t := 0.0
+
+
+func _register_metro_pois() -> void:
+	for key in world.spots:
+		var k := str(key)
+		if k.begins_with("metro_"):
+			var z := k.substr(6)
+			var pt: Vector3 = world.spots[k]["point"]
+			world.add_poi(k, z, "Métro %s" % Transit.station_name(z), "Station de métro · ligne%s %s" % ["s" if Transit.lines_at(z).size() > 1 else "", " et ".join(Transit.lines_at(z))], "metro", Vector3(pt.x, 0.0, pt.z))
+
+
+func map_plan(z: String) -> MapPlan:
+	# Plan praticable du quartier, mesuré une fois sur les collisions (après l'installation de la physique).
+	if z == "" or not Transit.ZONES.has(z):
+		return null
+	if not _plans.has(z):
+		if Engine.get_physics_frames() < _phys0 + 2:
+			return null
+		var pl := MapPlan.new()
+		var ex: Array = [player.get_rid()]
+		if world.door_body != null:
+			ex.append(world.door_body.get_rid())        # la porte du studio, ouverte ou fermée, reste un passage
+		pl.build(player.get_world_3d().direct_space_state, z, ex)
+		_plans[z] = pl
+	return _plans[z]
+
+
+func map_pois_here() -> Array:
+	return world.map_pois.filter(func(p): return p["zone"] == zone)
+
+
+func map_target_poi() -> Dictionary:
+	return world.poi(camp.map_target) if camp.map_target != "" else {}
+
+
+func map_route_legs() -> Array:
+	var t := map_target_poi()
+	if t.is_empty() or t["zone"] == zone:
+		return []
+	return Transit.route(zone, str(t["zone"]))
+
+
+func map_target_leg_poi() -> String:
+	# repère vers un autre quartier : on guide d'abord jusqu'à la bouche de métro d'ici
+	var t := map_target_poi()
+	if not t.is_empty() and t["zone"] != zone and not world.poi("metro_" + zone).is_empty():
+		return "metro_" + zone
+	return ""
+
+
+func _route_dest() -> Vector3:
+	var t := map_target_poi()
+	if t.is_empty():
+		return Vector3.INF
+	if t["zone"] == zone:
+		return t["door"]
+	var m: Dictionary = world.poi("metro_" + zone)
+	return m["door"] if not m.is_empty() else Vector3.INF
+
+
+func map_route_points() -> PackedVector3Array:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _route_t > 0.25:
+		_route_t = now
+		_route_pts = PackedVector3Array()
+		var dest := _route_dest()
+		var pl := map_plan(zone)
+		if dest != Vector3.INF and pl != null:
+			_route_pts = pl.path(player.global_position, dest)
+	return _route_pts
+
+
+func map_distance() -> float:
+	var pts := map_route_points()
+	if pts.size() >= 2:
+		return MapPlan.path_length(pts)
+	var dest := _route_dest()
+	if dest == Vector3.INF:
+		return -1.0
+	return Vector2(dest.x - player.global_position.x, dest.z - player.global_position.z).length()
+
+
+func map_guidance() -> String:
+	var t := map_target_poi()
+	if t.is_empty():
+		return ""
+	var d := map_distance()
+	if t["zone"] == zone:
+		if d >= 0.0 and d < 2.5:
+			return "Tu es devant : %s." % t["name"]
+		return "%s · %d m" % [t["name"], int(round(maxf(d, 0.0)))]
+	var legs := map_route_legs()
+	var zn := Transit.station_name(str(t["zone"]))
+	if legs.is_empty():
+		return "%s est à %s : pas de liaison en métro d'ici." % [t["name"], zn]
+	return "%s (%s) : métro %s à %d m. %s" % [t["name"], zn, Transit.station_name(zone), int(round(maxf(d, 0.0))), Transit.route_text(legs)]
+
+
+func _recommended_ride(options: Array) -> int:
+	var legs := map_route_legs()
+	if legs.is_empty():
+		return -1
+	for i in range(options.size()):
+		var o: Dictionary = options[i]
+		if o["mode"] == "metro" and o["line"] == legs[0]["line"] and o["dest"] == legs[0]["to"]:
+			return i
+	return -1
+
+
+func _discover(z: String, announce: bool) -> void:
+	if z == "" or not Transit.ZONES.has(z) or camp.map_discovered.has(z):
+		return
+	camp.map_discovered.append(z)
+	if announce:
+		var names: Array = []
+		for p in world.map_pois:
+			if p["zone"] == z and p["kind"] == "shop":
+				names.append(p["name"])
+		ui.toast("Nouveau quartier sur ta carte : %s.%s" % [Transit.station_name(z), (" Commerces : %s." % ", ".join(names)) if not names.is_empty() else ""], 6.0)
+
+
+func toggle_map() -> void:
+	GameSettings.map_on = not GameSettings.map_on
+	GameSettings.save_soon()
+	ui._apply_visibility()
+
+
+func map_follow(id: String) -> void:
+	var p: Dictionary = world.poi(id)
+	if p.is_empty():
+		return
+	camp.map_target = id
+	_route_t = -1.0
+	GameSettings.play_sfx("click")
+	ui.toast("Repère : %s." % p["name"], 3.0)
+	if map_open:
+		_show_map_full(id)
+
+
+func map_unfollow() -> void:
+	camp.map_target = ""
+	_route_t = -1.0
+	if map_open:
+		_show_map_full("")
+
+
+func open_map_full(selected := "") -> void:
+	if map_open or busy or finished or pause_open or fitting_open or card_open:
 		return
 	if dialog_open:
-		_close_dialog()
+		_close_dialog(true)
+	if metro_open:
+		metro_open = false
+		ui.hide_metro()
 	if phone_open:
 		phone_open = false
 		ui.show_phone(false)
-	metro_open = true
+	map_open = true
 	player.controls_enabled = false
 	_set_mouse(false)
-	var marks := {str(Balance.SEED_SHOP_ZONE): [{"text": "Graines", "color": Color(0.55, 0.85, 0.45)}],
-		"sainte_anne": [{"text": "Vêtements", "color": Color(0.9, 0.6, 0.75)}]}
-	ui.show_map(zone, marks, highlight)
+	_show_map_full(selected)
+
+
+func _show_map_full(selected: String) -> void:
+	var pois: Array = []
+	for z in Transit.ZONES:
+		if not camp.map_discovered.has(z) and z != zone:
+			continue
+		for p in world.map_pois:
+			if p["zone"] == z:
+				var q: Dictionary = p.duplicate()
+				q["zone_name"] = Transit.station_name(z)
+				pois.append(q)
+	var t := map_target_poi()
+	if not t.is_empty() and not pois.any(func(q): return q["id"] == t["id"]):
+		var q2: Dictionary = t.duplicate()
+		q2["zone_name"] = Transit.station_name(str(t["zone"])) + " (à découvrir)"
+		pois.append(q2)                      # le lieu suivi reste consultable même si son quartier est encore grisé
+	var marks := {}
+	if not t.is_empty():
+		marks[str(t["zone"])] = [{"text": str(t["name"]), "color": Color("#F5B840")}]
+	ui.show_map_full({"zone_name": Transit.station_name(zone), "here": zone, "discovered": camp.map_discovered.duplicate(),
+		"pois": pois, "target": camp.map_target, "selected": selected if selected != "" else camp.map_target,
+		"route": map_route_legs(), "highlight": str(t.get("zone", "")) if not t.is_empty() and t["zone"] != zone else "",
+		"marks": marks, "guidance": map_guidance()})
+
+
+func close_map_full() -> void:
+	if not map_open:
+		return
+	map_open = false
+	ui.hide_map_full()
+	if not busy:
+		player.controls_enabled = true
+		_set_mouse(true)
 
 
 func _plant_second(first: String) -> void:

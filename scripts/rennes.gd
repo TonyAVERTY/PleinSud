@@ -385,6 +385,7 @@ func _gares_additions() -> void:
 	var csign = w.text3d(w, "COMMISSARIAT", Vector3(21.75, 2.9, 1.5), 0.005, Color(0.9, 0.95, 1.0), false, 4)
 	csign.rotation.y = -PI / 2.0
 	w.spots["commissariat"] = {"point": Vector3(21.6, 1.2, 1.5), "dot": 0.8}
+	w.add_poi("commissariat", "gares", "Commissariat", "Commissariat de quartier", "service", Vector3(21.3, 0, 1.5))
 	# portillon des quais : train pour Montpellier (ouvert pour la dernière soirée)
 	w.box(w, Vector3(21.2, 0.6, 7.6), Vector3(0.5, 1.2, 1.6), Color(0.2, 0.22, 0.28), false)
 	var tsign = w.text3d(w, "QUAIS · TGV MONTPELLIER", Vector3(21.55, 2.3, 7.6), 0.0045, Color(0.9, 0.95, 1.0), false, 4)
@@ -752,6 +753,7 @@ func _boutique_vetements(ox: float) -> void:
 	w.box(w, Vector3(cx + hw, h * 0.5, cz), Vector3(0.2, h, hd * 2.0), wall)
 	var zs := cz + hd
 	var door_l := cx - 1.9          # porte : 1,4 m de large
+	w.add_poi("vetements", "sainte_anne", "Fil & Aiguille", "Vêtements et cabine d'essayage", "shop", Vector3(cx - 1.2, 0, cz + hd + 0.3))
 	var door_r := cx - 0.5
 	for seg in [[cx - hw, door_l], [door_r, cx + hw]]:
 		var x0: float = seg[0]

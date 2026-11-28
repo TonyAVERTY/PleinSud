@@ -106,6 +106,53 @@ static func options(station: String, bus_links: Array = BUS_LINKS) -> Array:
 	return out
 
 
+static func route(from: String, to: String) -> Array:
+	# Itinéraire en métro entre deux stations : 1 trajet direct (le moins d'arrêts) ou 2 avec une correspondance.
+	# Chaque étape : {"line", "from", "to", "toward", "stops"}. [] si même station ou pas de liaison.
+	if from == to or not STATION_NAMES.has(from) or not STATION_NAMES.has(to):
+		return []
+	var best: Array = []
+	for l in LINES:
+		var leg := _leg(l, from, to)
+		if not leg.is_empty() and (best.is_empty() or int(leg["stops"]) < int(best[0]["stops"])):
+			best = [leg]
+	if not best.is_empty():
+		return best
+	var best_n := 1 << 20
+	for t in TRANSFERS:
+		for l1 in LINES:
+			for l2 in LINES:
+				if l1 == l2:
+					continue
+				var a := _leg(l1, from, t)
+				var b := _leg(l2, t, to)
+				if a.is_empty() or b.is_empty():
+					continue
+				var n := int(a["stops"]) + int(b["stops"])
+				if n < best_n:
+					best_n = n
+					best = [a, b]
+	return best
+
+
+static func _leg(line: String, from: String, to: String) -> Dictionary:
+	var st: Array = LINES[line]
+	var i := st.find(from)
+	var j := st.find(to)
+	if i < 0 or j < 0 or i == j:
+		return {}
+	return {"line": line, "from": from, "to": to, "stops": absi(j - i),
+		"toward": station_name(st[st.size() - 1] if j > i else st[0])}
+
+
+static func route_text(legs: Array) -> String:
+	var parts: Array = []
+	for i in range(legs.size()):
+		var g: Dictionary = legs[i]
+		parts.append("%s ligne %s direction %s jusqu'à %s" % ["Prends la" if i == 0 else "puis la", str(g["line"]), g["toward"], station_name(g["to"])])
+	return ", ".join(parts) + "."
+
+
 static func ride_text(opt: Dictionary) -> String:
 	if opt["mode"] == "car":
 		return "Voiture → %s · %d min · %d € d'essence" % [station_name(opt["dest"]), opt["minutes"], opt["fare"]]
