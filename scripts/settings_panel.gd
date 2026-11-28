@@ -4,6 +4,7 @@ extends VBoxContainer
 signal back_requested
 
 const Style := preload("res://scripts/style.gd")
+const AutoQualityScript := preload("res://scripts/auto_quality.gd")
 const CONFIRM_SECONDS := 15.0
 
 var tabs: TabContainer
@@ -447,6 +448,89 @@ func _sync_pad() -> void:
 		_set_slider("pad_dzr", Pad.dz_right)
 
 
+# ---------- réglage graphique automatique ----------
+
+var auto_row: HBoxContainer
+var auto_btn: Button
+var auto_label: Label
+var auto_choice: HBoxContainer
+var auto_q: Node
+var auto_target := 0
+
+
+func _auto_clear_choice() -> void:
+	for c in auto_choice.get_children():
+		auto_choice.remove_child(c)
+		c.queue_free()
+	auto_choice.visible = false
+
+
+func _auto_add_choice(text: String, cb: Callable, accent := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	if accent:
+		b.theme_type_variation = "AccentButton"
+	b.custom_minimum_size = Vector2(150, 40)
+	b.pressed.connect(cb)
+	auto_choice.add_child(b)
+	auto_choice.visible = true
+	return b
+
+
+func _auto_pressed() -> void:
+	if auto_q != null and auto_q.running:
+		auto_q.cancel()
+		return
+	_auto_clear_choice()
+	var lim: int = GameSettings.fps_limit
+	if lim == 30 or lim == 60:
+		auto_start(lim)
+		return
+	# « Illimitée » (ou 120/144) : il faut une cible pour savoir quoi viser
+	auto_label.text = "Limite de FPS « %s » : quelle cible veux-tu tenir ?" % ("Illimitée" if lim == 0 else "%d FPS" % lim)
+	var abort := func():
+		_auto_clear_choice()
+		auto_label.text = "Calibration annulée."
+	var b30 := _auto_add_choice("Viser 30 FPS", func(): auto_start(30))
+	var b60 := _auto_add_choice("Viser 60 FPS", func(): auto_start(60), true)
+	_auto_add_choice("Annuler", abort)
+	ctl["auto_30"] = b30
+	ctl["auto_60"] = b60
+
+
+func auto_start(tgt: int) -> bool:
+	_auto_clear_choice()
+	if auto_q == null:
+		auto_q = AutoQualityScript.new()
+		add_child(auto_q)
+		auto_q.progress.connect(func(t: String): auto_label.text = t)
+		auto_q.finished.connect(_auto_finished)
+	auto_target = tgt
+	var started: bool = auto_q.start(tgt)
+	if started:
+		auto_btn.text = "Annuler"
+	return started
+
+
+func _auto_finished(r: Dictionary) -> void:
+	auto_btn.text = "Auto"
+	auto_label.text = AutoQualityScript.describe(r)
+	_sync_video()
+	_auto_clear_choice()
+	if r.get("cancelled", false) or r.has("reason"):
+		return
+	var keep := func():
+		_auto_clear_choice()
+		auto_label.text = "Réglage conservé : %s." % GameSettings.QUALITY[GameSettings.quality]["name"]
+	var back := func():
+		auto_q.revert()
+		_sync_video()
+		_auto_clear_choice()
+		auto_label.text = "Retour au préréglage d'avant : %s." % GameSettings.QUALITY[GameSettings.quality]["name"]
+	_auto_add_choice("Conserver", keep, true)
+	_auto_add_choice("Revenir en arrière", back)
+
+
 # ---------- onglet Vidéo ----------
 
 func _build_video_tab() -> void:
@@ -497,6 +581,24 @@ func _build_video_tab() -> void:
 	var desc := Style.wrap_label("", Style.FS_SMALL, Style.TEXT_2, 760)
 	ctl["quality_desc"] = desc
 	t.add_child(desc)
+	# ---- réglage automatique (Auto)
+	auto_row = HBoxContainer.new()
+	auto_row.add_theme_constant_override("separation", Style.SP_12)
+	auto_btn = Button.new()
+	auto_btn.text = "Auto"
+	auto_btn.theme_type_variation = "AccentButton"
+	auto_btn.custom_minimum_size = Vector2(120, 42)
+	auto_btn.pressed.connect(_auto_pressed)
+	auto_row.add_child(auto_btn)
+	auto_label = Style.wrap_label("Mesure ta machine et choisit le plus beau préréglage qui tient 30 ou 60 FPS.", Style.FS_SMALL, Style.TEXT_2, 560)
+	auto_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	auto_row.add_child(auto_label)
+	t.add_child(auto_row)
+	auto_choice = HBoxContainer.new()
+	auto_choice.add_theme_constant_override("separation", Style.SP_12)
+	auto_choice.visible = false
+	t.add_child(auto_choice)
+	ctl["auto"] = auto_btn
 	_defaults_button(t, func():
 		if not confirm_box.visible:
 			snapshot = GameSettings.video_snapshot()

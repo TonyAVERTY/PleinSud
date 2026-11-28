@@ -74,6 +74,7 @@ func _ready() -> void:
 	cam.make_current()
 	_build_model()
 	_build_viewmodel()
+	apply_outfit(outfit)
 	set_view(0)
 	GameSettings.fov_changed.connect(apply_fov)
 
@@ -112,6 +113,18 @@ func _mesh_ball(parent: Node, pos: Vector3, r: float, color: Color) -> MeshInsta
 	return mi
 
 
+const WardrobeScript := preload("res://scripts/wardrobe.gd")
+
+var _torso_mi: MeshInstance3D
+var _legs_mi: Array = []           # jambes (haut du pantalon)
+var _shoes_mi: Array = []
+var _sleeves_mi: Array = []
+var _extras: Node3D                # détails de tenue (pans du manteau, revers, bord de chapeau…) reconstruits à chaque changement
+var _hat_root: Node3D
+var _fp_materials: Array = []      # matériaux des manches à la première personne (recolorés avec le haut)
+var outfit := {}                   # tenue appliquée : emplacement -> article
+
+
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
@@ -121,21 +134,25 @@ func _build_model() -> void:
 	_leg_l = Node3D.new()
 	_leg_l.position = Vector3(-0.11, 0.85, 0)
 	model.add_child(_leg_l)
-	_mesh_box(_leg_l, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans)
-	_mesh_box(_leg_l, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1))
+	_legs_mi.append(_mesh_box(_leg_l, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans))
+	_shoes_mi.append(_mesh_box(_leg_l, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1)))
 	_leg_r = Node3D.new()
 	_leg_r.position = Vector3(0.11, 0.85, 0)
 	model.add_child(_leg_r)
-	_mesh_box(_leg_r, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans)
-	_mesh_box(_leg_r, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1))
-	_mesh_box(model, Vector3(0, 1.18, 0), Vector3(0.5, 0.65, 0.28), jacket)
+	_legs_mi.append(_mesh_box(_leg_r, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans))
+	_shoes_mi.append(_mesh_box(_leg_r, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1)))
+	_torso_mi = _mesh_box(model, Vector3(0, 1.18, 0), Vector3(0.5, 0.65, 0.28), jacket)
 	_mesh_ball(model, Vector3(0, 1.72, 0), 0.16, skin)
 	_mesh_box(model, Vector3(0, 1.72, -0.15), Vector3(0.06, 0.06, 0.06), Color(0.75, 0.58, 0.46))
-	_mesh_box(model, Vector3(0, 1.86, 0), Vector3(0.34, 0.08, 0.34), Color(0.1, 0.1, 0.12))   # bonnet
+	_hat_root = Node3D.new()
+	_hat_root.position = Vector3(0, 1.86, 0)
+	model.add_child(_hat_root)
+	_extras = Node3D.new()
+	model.add_child(_extras)
 	_arm_l = Node3D.new()
 	_arm_l.position = Vector3(-0.32, 1.45, 0)
 	model.add_child(_arm_l)
-	_mesh_box(_arm_l, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket)
+	_sleeves_mi.append(_mesh_box(_arm_l, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket))
 	_mesh_ball(_arm_l, Vector3(0, -0.6, 0), 0.07, skin)
 	_hand_tp = Node3D.new()
 	_hand_tp.position = Vector3(0, -0.66, -0.04)
@@ -143,8 +160,68 @@ func _build_model() -> void:
 	_arm_r = Node3D.new()
 	_arm_r.position = Vector3(0.32, 1.45, 0)
 	model.add_child(_arm_r)
-	_mesh_box(_arm_r, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket)
+	_sleeves_mi.append(_mesh_box(_arm_r, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket))
 	_mesh_ball(_arm_r, Vector3(0, -0.6, 0), 0.07, skin)
+	apply_outfit(WardrobeScript.DEFAULT_WORN)
+
+
+func _tint(mi: MeshInstance3D, c: Color) -> void:
+	(mi.material_override as StandardMaterial3D).albedo_color = c
+
+
+func apply_outfit(worn: Dictionary) -> void:
+	# Habille le corps (3e personne) et les manches (1re personne) : couleurs, formes (short, manteau long, casquette, chapeau, costume).
+	var W := WardrobeScript
+	outfit = W.clean_worn(worn)
+	var top: Dictionary = W.ITEMS[outfit["haut"]]
+	var bot: Dictionary = W.ITEMS[outfit["bas"]]
+	var hat: Dictionary = W.ITEMS[outfit["tete"]]
+	var sho: Dictionary = W.ITEMS[outfit["pieds"]]
+	_tint(_torso_mi, top["color"])
+	for m in _sleeves_mi:
+		_tint(m, top["color"] if str(top["style"]) != "court" else Color(0.85, 0.68, 0.56))     # t-shirt : bras nus
+	for m in _legs_mi:
+		_tint(m, bot["color"])
+		var short: bool = str(bot["style"]) == "short"
+		(m as MeshInstance3D).scale = Vector3(1, 0.5, 1) if short else Vector3.ONE
+		(m as MeshInstance3D).position.y = -0.2 if short else -0.4
+	for m in _shoes_mi:
+		_tint(m, sho["color"])
+		(m as MeshInstance3D).scale = Vector3(1.0, 2.2, 1.0) if str(sho["style"]) == "botte" else Vector3.ONE
+		(m as MeshInstance3D).position.y = -0.76 if str(sho["style"]) == "botte" else -0.82
+	for c in _hat_root.get_children():
+		_hat_root.remove_child(c)
+		c.queue_free()
+	for c in _extras.get_children():
+		_extras.remove_child(c)
+		c.queue_free()
+	var hc: Color = hat["color"]
+	match str(hat["style"]):
+		"bonnet":
+			_mesh_box(_hat_root, Vector3.ZERO, Vector3(0.34, 0.08, 0.34), hc)
+		"casquette":
+			_mesh_box(_hat_root, Vector3(0, -0.01, 0), Vector3(0.34, 0.09, 0.34), hc)
+			_mesh_box(_hat_root, Vector3(0, -0.04, -0.24), Vector3(0.3, 0.025, 0.16), hat["accent"])
+		"chapeau":
+			_mesh_box(_hat_root, Vector3(0, -0.03, 0), Vector3(0.62, 0.025, 0.62), hc)
+			_mesh_box(_hat_root, Vector3(0, 0.07, 0), Vector3(0.34, 0.16, 0.34), hc)
+			_mesh_box(_hat_root, Vector3(0, 0.03, 0), Vector3(0.345, 0.03, 0.345), hat["accent"])
+	var ts: String = str(top["style"])
+	if ts == "long" or ts == "costume":
+		_mesh_box(_extras, Vector3(0, 0.62, 0), Vector3(0.54, 0.62 if ts == "long" else 0.4, 0.3), top["color"])
+	if ts == "costume":
+		_mesh_box(_extras, Vector3(0, 1.28, -0.145), Vector3(0.1, 0.42, 0.02), Color(0.92, 0.92, 0.9))      # chemise
+		_mesh_box(_extras, Vector3(0, 1.22, -0.16), Vector3(0.05, 0.34, 0.02), top["accent"])                  # cravate
+	if ts == "raye":
+		for k in range(4):
+			_mesh_box(_extras, Vector3(0, 0.98 + k * 0.15, -0.141), Vector3(0.505, 0.05, 0.005), top["accent"])
+	# manches à la première personne : le matériau « Manche_veste » prend la couleur du haut
+	for fm in _fp_materials:
+		(fm as StandardMaterial3D).albedo_color = (top["color"] as Color) if str(top["style"]) != "court" else Color(0.8, 0.6, 0.48)
+	outfit_changed.emit()
+
+
+signal outfit_changed
 
 
 func _build_viewmodel() -> void:
@@ -180,7 +257,16 @@ func _arm_model(parent: Node3D, path: String) -> bool:
 	var m := (load(path) as PackedScene).instantiate() as Node3D
 	parent.add_child(m)
 	for c in m.find_children("*", "MeshInstance3D", true, false):
-		(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mi := c as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for si in range(mi.mesh.get_surface_count()):
+			var sm := mi.mesh.surface_get_material(si)
+			if sm is StandardMaterial3D and str(sm.resource_name).begins_with("Manche"):
+				var dup := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				dup.albedo_texture = null          # la teinte bleue est cuite dans la texture : on part d'une couleur unie
+				dup.roughness = 0.9
+				mi.set_surface_override_material(si, dup)
+				_fp_materials.append(dup)
 	return true
 
 
@@ -233,7 +319,24 @@ func set_pitch(p: float) -> void:
 
 # ---------- caméra ----------
 
+var fitting := false
+var fit_cam := Vector3.ZERO
+
+
+func set_fitting(on: bool, cam_pos: Vector3) -> void:
+	# Cabine d'essayage : caméra fixe en face, corps entier visible, bras de la première personne masqués.
+	fitting = on
+	fit_cam = cam_pos
+	model.visible = on or view_mode != 0
+	viewmodel.visible = not on and view_mode == 0
+	_place_camera()
+
+
 func _place_camera() -> void:
+	if fitting:
+		cam.global_position = fit_cam
+		cam.look_at(global_position + Vector3(0, 0.95, 0), Vector3.UP)
+		return
 	if view_mode == 0:
 		cam.position = Vector3.ZERO
 		cam.rotation = Vector3.ZERO

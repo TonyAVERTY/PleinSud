@@ -4,7 +4,10 @@ extends RefCounted
 
 const B := preload("res://scripts/balance.gd")
 const V := preload("res://scripts/variants.gd")
+const W := preload("res://scripts/wardrobe.gd")
 
+var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
+var wardrobe_worn: Dictionary = W.DEFAULT_WORN.duplicate()   # tenue portée : emplacement -> article
 var contacts: Dictionary = {}                  # clients recommandés déjà connus : clé -> {"from": parrain, "day": jour}
 var classic_seeds := B.START_CLASSIC_SEEDS    # graines de Weed classique (les variétés sont dans `ingredients`)
 var money_c := B.START_MONEY * 100     # solde en centimes : seule représentation exacte pour comparer le seuil
@@ -35,6 +38,26 @@ func _check_overdraft() -> void:
 		overdraft_breached = true
 
 
+func owns_clothing(id: String) -> bool:
+	return wardrobe_owned.has(id)
+
+
+func buy_clothing(id: String) -> bool:
+	# Achat d'un vêtement : refusé s'il est inconnu ou déjà possédé (pas de double débit). Le prix passe par la règle du découvert.
+	if not W.ITEMS.has(id) or owns_clothing(id) or not can_pay(W.price_of(id)):
+		return false
+	money -= W.price_of(id)
+	wardrobe_owned.append(id)
+	return true
+
+
+func wear_clothing(id: String) -> bool:
+	if not W.ITEMS.has(id) or not owns_clothing(id):
+		return false
+	wardrobe_worn[W.ITEMS[id]["slot"]] = id
+	return true
+
+
 func would_breach(cost_euros: int) -> bool:
 	return money_c - cost_euros * 100 < B.OVERDRAFT_LIMIT_CENTS
 
@@ -48,7 +71,7 @@ func can_pay(cost_euros: int) -> bool:
 static func fmt_cents(c: int) -> String:
 	var neg := c < 0
 	var a := absi(c)
-	var s := fmt(a / 100)
+	var s := fmt(a / 100).trim_suffix(" €")      # fmt ajoute déjà « € » : on le remet une seule fois à la fin
 	var cents := a % 100
 	return "%s%s%s €" % ["−" if neg else "", s, (",%02d" % cents) if cents != 0 else ""]
 var act := 1
@@ -1462,7 +1485,7 @@ func daily_all_done(day: int) -> bool:
 
 func to_dict() -> Dictionary:
 	return {
-		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
+		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
 		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
@@ -1490,6 +1513,17 @@ func from_dict(d: Dictionary) -> void:
 	# Valeurs par défaut pour les anciennes sauvegardes (clés absentes).
 	money_c = int(d["money_c"]) if d.has("money_c") else int(d.get("money", B.START_MONEY)) * 100
 	classic_seeds = int(d.get("classic_seeds", B.START_CLASSIC_SEEDS))
+	wardrobe_owned = W.default_owned()
+	wardrobe_worn = W.clean_worn(null)
+	var wd: Variant = d.get("wardrobe", null)
+	if typeof(wd) == TYPE_DICTIONARY:
+		for id in Array(wd.get("owned", [])):
+			if W.ITEMS.has(str(id)) and not wardrobe_owned.has(str(id)):
+				wardrobe_owned.append(str(id))
+		wardrobe_worn = W.clean_worn(wd.get("worn", null))
+		for sl in W.SLOTS:                           # on ne porte que ce qu'on possède
+			if not wardrobe_owned.has(wardrobe_worn[sl]):
+				wardrobe_worn[sl] = W.DEFAULT_WORN[sl]
 	contacts = {}
 	var ct: Variant = d.get("contacts", {})
 	if typeof(ct) == TYPE_DICTIONARY:

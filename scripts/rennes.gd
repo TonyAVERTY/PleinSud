@@ -725,6 +725,109 @@ func _republique() -> void:
 
 # ---------- Sainte-Anne : place, terrasses, façades anciennes ----------
 
+# ---------- boutique de vêtements de Sainte-Anne (pavillon visitable : comptoir, portants, cabine d'essayage) ----------
+
+const SHOP_CX := 614.5        # centre du pavillon, en abscisse monde (Sainte-Anne : origine 600)
+const SHOP_CZ := -8.0
+const FIT_POS := Vector3(611.5, 0.05, -10.3)      # où le joueur se tient dans la cabine
+const FIT_CAM := Vector3(611.5, 1.45, -6.7)       # caméra de la cabine : en face, dans la boutique, tout le corps visible
+
+
+func _boutique_vetements(ox: float) -> void:
+	var cx := SHOP_CX
+	var cz := SHOP_CZ
+	var wall := Color(0.9, 0.86, 0.78)
+	var wood := Color(0.55, 0.4, 0.28)
+	var dark := Color(0.2, 0.15, 0.12)
+	var h := 3.7
+	var hw := 4.5            # demi-largeur
+	var hd := 4.0            # demi-profondeur
+	var gl: StandardMaterial3D = w.glass_material(0.1)
+	# parquet et plafond
+	w.box(w, Vector3(cx, 0.02, cz), Vector3(hw * 2.0, 0.04, hd * 2.0), wood, false)
+	w.box(w, Vector3(cx, h + 0.1, cz), Vector3(hw * 2.0 + 0.6, 0.2, hd * 2.0 + 0.6), Color(0.78, 0.74, 0.66), false)
+	# murs nord, ouest, est (pleins) ; sud : allège, vitrines, porte
+	w.box(w, Vector3(cx, h * 0.5, cz - hd), Vector3(hw * 2.0, h, 0.2), wall)
+	w.box(w, Vector3(cx - hw, h * 0.5, cz), Vector3(0.2, h, hd * 2.0), wall)
+	w.box(w, Vector3(cx + hw, h * 0.5, cz), Vector3(0.2, h, hd * 2.0), wall)
+	var zs := cz + hd
+	var door_l := cx - 1.9          # porte : 1,4 m de large
+	var door_r := cx - 0.5
+	for seg in [[cx - hw, door_l], [door_r, cx + hw]]:
+		var x0: float = seg[0]
+		var x1: float = seg[1]
+		var mx := (x0 + x1) * 0.5
+		var wx := x1 - x0
+		w.box(w, Vector3(mx, 0.45, zs), Vector3(wx, 0.9, 0.2), wall)                                           # allège
+		var pane: MeshInstance3D = w.box(w, Vector3(mx, 1.95, zs), Vector3(wx - 0.1, 2.1, 0.04), Color.WHITE, true, 0.0, 1.0, gl)  # vitrine
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		w.box(w, Vector3(mx, h - 0.35, zs), Vector3(wx, 0.7, 0.2), wall)                                       # linteau
+		for k in range(1, int(wx / 1.4)):
+			w.box(w, Vector3(x0 + k * (wx / float(int(wx / 1.4))), 1.95, zs), Vector3(0.06, 2.1, 0.08), dark, false)   # meneaux
+	w.box(w, Vector3((door_l + door_r) * 0.5, h - 0.2, zs), Vector3(door_r - door_l, 0.4, 0.2), wall)         # linteau de la porte
+	w.box(w, Vector3(door_l - 0.03, 1.1, zs), Vector3(0.06, 2.2, 0.12), dark, false)
+	w.box(w, Vector3(door_r + 0.03, 1.1, zs), Vector3(0.06, 2.2, 0.12), dark, false)
+	# enseigne
+	var sign: MeshInstance3D = w.box(w, Vector3(cx, h - 0.35, zs + 0.13), Vector3(hw * 2.0 + 0.2, 0.5, 0.06), Color(0.16, 0.2, 0.3), false)
+	sign.name = "EnseigneVetements"
+	var lb: Label3D = w.text3d(w, "FIL & AIGUILLE · VÊTEMENTS", Vector3(cx, h - 0.35, zs + 0.17), 0.0058, Color(0.97, 0.93, 0.82), false, 0)
+	lb.name = "Enseigne"
+	# portants le long du mur ouest (cintres et vêtements colorés)
+	var cols := [Color(0.7, 0.2, 0.2), Color(0.25, 0.4, 0.6), Color(0.85, 0.75, 0.4), Color(0.25, 0.45, 0.35), Color(0.55, 0.3, 0.5), Color(0.8, 0.8, 0.78), Color(0.15, 0.15, 0.2)]
+	var rx := cx - hw + 0.55
+	w.cyl(w, Vector3(rx, 1.55, cz + 1.2), 0.02, 4.2, Color(0.7, 0.7, 0.72), 0.0, Vector3(PI / 2.0, 0, 0), 1.0, 0.3)
+	for k in range(9):
+		var hz := cz - 0.8 + k * 0.4
+		w.box(w, Vector3(rx, 1.2, hz), Vector3(0.5, 0.75, 0.05), cols[k % cols.size()], false).rotation.y = PI / 2.0 + 0.12
+	# étagères de pliés le long du mur est
+	for lv in range(3):
+		w.box(w, Vector3(cx + hw - 0.35, 0.55 + lv * 0.7, cz - 0.5), Vector3(0.5, 0.04, 4.8), wood)
+		for k in range(5):
+			w.box(w, Vector3(cx + hw - 0.35, 0.65 + lv * 0.7, cz - 2.5 + k * 0.95), Vector3(0.38, 0.16, 0.7), cols[(k + lv * 2) % cols.size()], false)
+	# table centrale de pliés
+	w.box(w, Vector3(cx + 0.3, 0.42, cz + 0.4), Vector3(1.8, 0.84, 1.0), wood)
+	for k in range(4):
+		w.box(w, Vector3(cx - 0.3 + k * 0.45, 0.94, cz + 0.4), Vector3(0.36, 0.2, 0.5), cols[(k + 1) % cols.size()], false)
+	# mannequins (deux en vitrine, un près du comptoir)
+	for mp in [Vector3(cx - 3.3, 0, zs - 0.8), Vector3(cx + 1.8, 0, zs - 0.8), Vector3(cx + 3.4, 0, zs - 0.8)]:
+		var tone: Color = cols[int(mp.x) % cols.size()]
+		w.cyl(w, mp + Vector3(0, 0.04, 0), 0.22, 0.08, dark)
+		w.cyl(w, mp + Vector3(0, 0.55, 0), 0.03, 1.0, dark)
+		w.box(w, mp + Vector3(0, 1.3, 0), Vector3(0.44, 0.6, 0.24), tone, false)
+		w.ball(w, mp + Vector3(0, 1.75, 0), 0.11, Color(0.82, 0.78, 0.72))
+	# comptoir + vendeur
+	var ccx := cx + 2.4
+	w.box(w, Vector3(ccx, 0.5, cz - 2.9), Vector3(2.6, 1.0, 0.8), wood)
+	w.box(w, Vector3(ccx, 1.02, cz - 2.9), Vector3(2.7, 0.05, 0.9), Color(0.2, 0.2, 0.22), false)
+	w.box(w, Vector3(ccx - 0.6, 1.1, cz - 2.9), Vector3(0.4, 0.06, 0.3), Color(0.1, 0.1, 0.1), false)         # caisse
+	var seller := Node3D.new()
+	seller.position = Vector3(ccx, 0.0, cz - 3.75)
+	seller.rotation.y = PI
+	w.add_child(seller)
+	w.attach_person_model(seller, "crowd_5", "")
+	w.spots["vetements"] = {"point": Vector3(ccx, 1.25, cz - 2.3), "dot": 0.85}
+	# cabine d'essayage : alcôve au fond à gauche, rideaux ouverts, miroir au fond, tabouret
+	var bx := FIT_POS.x
+	var bz := FIT_POS.z
+	w.box(w, Vector3(bx + 1.2, 1.2, bz), Vector3(0.1, 2.4, 2.8), Color(0.38, 0.3, 0.26))                          # cloison côté boutique
+	w.box(w, Vector3(bx, 2.45, bz + 1.35), Vector3(2.5, 0.2, 0.2), Color(0.38, 0.3, 0.26), false)                # bandeau d'entrée
+	w.box(w, Vector3(bx - 1.0, 1.15, bz + 1.35), Vector3(0.3, 2.3, 0.12), Color(0.5, 0.12, 0.2), false)          # rideau gauche
+	w.box(w, Vector3(bx + 1.0, 1.15, bz + 1.35), Vector3(0.3, 2.3, 0.12), Color(0.5, 0.12, 0.2), false)          # rideau droit
+	var mir: MeshInstance3D = w.box(w, Vector3(bx, 1.35, cz - hd + 0.13), Vector3(1.7, 2.3, 0.04), Color(0.78, 0.84, 0.9), false, 0.15)
+	mir.name = "Miroir"
+	w.box(w, Vector3(bx - 0.95, 0.25, bz - 0.9), Vector3(0.45, 0.5, 0.45), Color(0.45, 0.3, 0.2))                 # tabouret
+	w.box(w, Vector3(bx, 0.03, bz), Vector3(2.0, 0.02, 2.4), Color(0.5, 0.12, 0.2), false)                         # tapis
+	w.omni(Vector3(bx, 2.8, bz), Color(1.0, 0.92, 0.78), 1.0, 5.0)
+	w.spots["cabine"] = {"point": Vector3(bx, 1.3, bz + 1.1), "dot": 0.8}
+	# lumière générale
+	w.omni(Vector3(cx, 3.2, cz + 0.5), Color(1.0, 0.9, 0.7), 1.3, 9.0)
+	w.omni(Vector3(cx, 3.2, cz - 2.5), Color(1.0, 0.9, 0.7), 1.0, 8.0)
+	# reflet de la vitrine sur le pavé (de nuit)
+	var glow: MeshInstance3D = w.box(w, Vector3(cx, 0.045, zs + 1.3), Vector3(hw * 2.0, 0.004, 2.0), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	w.front_glows.append(glow)
+
+
 func _sainte_anne() -> void:
 	var ox := 600.0
 	var n0 := _begin()
@@ -777,5 +880,6 @@ func _sainte_anne() -> void:
 	_bikes(ox - 9.0, 14.6, PI / 2.0, 3)
 	_player_car("sainte_anne", ox)
 	_friend("nino", "Nino", Vector3(ox - 8.0, 0, 9.0), Color(0.9, 0.6, 0.15), 0.0)
+	_boutique_vetements(ox)
 	w.spots["nourrice_sainte_anne"] = {"point": Vector3(ox - 14.0, 1.4, 14.8), "dot": 0.8}
 	_end("sainte_anne", n0)

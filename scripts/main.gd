@@ -295,6 +295,7 @@ func _ready() -> void:
 	ui.ingredient_bought.connect(buy_ingredient)
 	ui.map_requested.connect(func(z: String): open_map(z))
 	ui.dialog_choice.connect(choose_dialog)
+	ui.fitting_action.connect(_on_fitting_action)
 	ui.purchase_requested.connect(buy)
 	ui.card_choice.connect(_on_card)
 	ui.offer_cancelled.connect(cancel_offer)
@@ -457,6 +458,7 @@ func _apply_save(d: Dictionary) -> void:
 	if typeof(d.get("camp")) == TYPE_DICTIONARY:
 		camp.from_dict(d["camp"])
 	_sync_referrals()
+	player.apply_outfit(camp.wardrobe_worn)
 	if d.has("inventory") and typeof(d["inventory"]) == TYPE_ARRAY:
 		inventory.from_array(d["inventory"], int(d.get("selected", 0)))
 	else:
@@ -606,7 +608,7 @@ func _set_mouse(captured: bool) -> void:
 
 
 func _can_act() -> bool:
-	return not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open
+	return not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open
 
 
 func _input(event: InputEvent) -> void:
@@ -625,7 +627,9 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pause"):
 		# Menu / Options de la manette : ferme ce qui est ouvert, sinon ouvre la pause
 		if not event.is_echo() and not busy and not pause_open:
-			if dialog_open and bool(_dialog.get("cancel", true)):
+			if fitting_open and not dialog_open:
+				fitting_cancel()
+			elif dialog_open and bool(_dialog.get("cancel", true)):
 				_close_dialog()
 			elif metro_open:
 				close_metro()
@@ -647,7 +651,9 @@ func _input(event: InputEvent) -> void:
 			cycle_slot(-1 if event.is_action_pressed("slot_prev") else 1)
 	elif event.is_action_pressed("ui_cancel"):
 		if not event.is_echo() and not busy:
-			if dialog_open:
+			if fitting_open and not dialog_open:
+				fitting_cancel()
+			elif dialog_open:
 				if bool(_dialog.get("cancel", true)):
 					_close_dialog()
 			elif metro_open:
@@ -1757,6 +1763,9 @@ func _wake_up(toast_text: String) -> void:
 
 
 func _die() -> void:
+	if fitting_open:
+		player.apply_outfit(camp.wardrobe_worn)
+		_fitting_exit()
 	dying = true
 	busy = true
 	player.controls_enabled = false
@@ -2565,6 +2574,8 @@ func choose_dialog(i: int) -> void:
 
 
 func _resume_after_dialog() -> void:
+	if fitting_open:
+		return                                  # la cabine garde la main : curseur libre, joueur figé
 	if not busy and not phone_open and not pause_open and not metro_open and not card_open and not finished:
 		player.controls_enabled = true
 		_set_mouse(true)
@@ -2673,6 +2684,8 @@ func _do(action: String) -> void:
 			ui.toast(str(r["text"]), 6.0)
 		"map":
 			call_deferred("open_map", arg)
+		"fit_enter":
+			call_deferred("enter_fitting")
 		"seed_buy":
 			_buy_seed(arg)
 		"buy_confirm":
@@ -2849,6 +2862,150 @@ func _plant_menu() -> void:
 	open_dialog("Bac de culture", "Choisis la graine à planter (une seule graine est consommée). Prête dans %d jours." % int(Balance.GROW_MINUTES / 1440.0), ch)
 
 
+# ---------- magasin de vêtements : comptoir, cabine d'essayage ----------
+
+const Wardrobe := preload("res://scripts/wardrobe.gd")
+var fitting_open := false
+var _fit_worn: Dictionary = {}        # tenue en cours d'essayage (pas encore validée)
+var _fit_entry: Dictionary = {}       # tenue portée à l'entrée de la cabine : « Annuler » la restaure
+var _fit_slot := "haut"
+var _fit_back := {}
+
+
+func _clothes_counter() -> void:
+	open_dialog("Vendeuse · Fil & Aiguille", "« Bonjour. Tout est à l'essai en cabine, du T-shirt à %s. Prenez votre temps. »" % Campaign.fmt(Wardrobe.max_price()),
+		[{"label": "Essayer des vêtements (cabine)", "do": "fit_enter"}, {"label": "Partir.", "do": "close"}])
+
+
+func enter_fitting() -> bool:
+	if fitting_open or not _can_act() and not dialog_open:
+		return false
+	if dialog_open:
+		_close_dialog(true)
+	fitting_open = true
+	_fit_entry = camp.wardrobe_worn.duplicate()
+	_fit_worn = camp.wardrobe_worn.duplicate()
+	_fit_slot = "haut"
+	_fit_back = {"pos": player.global_position, "yaw": player.rotation.y, "view": player.view_mode}
+	player.controls_enabled = false
+	player.global_position = world.rennes.FIT_POS
+	player.velocity = Vector3.ZERO
+	player.rotation.y = PI                       # face à la caméra de la cabine
+	player.set_pitch(0.0)
+	player.set_fitting(true, world.rennes.FIT_CAM)
+	_set_mouse(false)
+	_fit_refresh()
+	return true
+
+
+func _fit_refresh() -> void:
+	var items: Array = []
+	for id in Wardrobe.ids_in(_fit_slot):
+		var it: Dictionary = Wardrobe.ITEMS[id]
+		items.append({"id": id, "name": it["name"], "price": it["price"], "owned": camp.owns_clothing(id), "selected": _fit_worn[_fit_slot] == id})
+	var sel: String = _fit_worn[_fit_slot]
+	var owned := camp.owns_clothing(sel)
+	var price := Wardrobe.price_of(sel)
+	var info := "%s\n" % Wardrobe.name_of(sel)
+	if owned:
+		info += "Déjà à toi. Solde : %s." % Campaign.fmt_cents(camp.money_c)
+	else:
+		info += "Prix : %s · Solde : %s · après achat : %s" % [Campaign.fmt(price), Campaign.fmt_cents(camp.money_c), Campaign.fmt_cents(camp.money_c - price * 100)]
+	var hint := "%s / %s : tourner · %s : retour" % [GameSettings.key_text("move_left"), GameSettings.key_text("move_right"), GameSettings.key_text("ui_cancel") if Pad.pad_active() else "Échap"]
+	ui.show_fitting({"slot": _fit_slot, "items": items, "info": info, "sel_owned": owned, "buy_text": "Acheter · %s" % Campaign.fmt(price), "hint": hint})
+
+
+func fitting_select(id: String) -> void:
+	if not fitting_open or not Wardrobe.ITEMS.has(id) or Wardrobe.ITEMS[id]["slot"] != _fit_slot:
+		return
+	_fit_worn[_fit_slot] = id
+	player.apply_outfit(_fit_worn)
+	GameSettings.play_sfx("click")
+	_fit_refresh()
+
+
+func fitting_slot(slot: String) -> void:
+	if fitting_open and Wardrobe.SLOTS.has(slot):
+		_fit_slot = slot
+		_fit_refresh()
+
+
+func fitting_buy() -> void:
+	if not fitting_open or dialog_open:
+		return
+	var id: String = _fit_worn[_fit_slot]
+	if camp.owns_clothing(id):
+		return
+	confirm_purchase("Cabine d'essayage", Wardrobe.name_of(id), Wardrobe.price_of(id), func(): _buy_clothing_now(id))
+
+
+func _buy_clothing_now(id: String) -> void:
+	if camp.owns_clothing(id) or not Wardrobe.ITEMS.has(id):
+		return                                  # double validation : un seul débit
+	var before := camp.money
+	if camp.buy_clothing(id):
+		GameSettings.play_sfx("click")
+		ui.toast("Acheté : %s (−%s)." % [Wardrobe.name_of(id), Campaign.fmt(Wardrobe.price_of(id))], 3.0)
+		_money_event(before)
+		_refresh()
+	if fitting_open:
+		_fit_refresh()
+
+
+func fitting_validate() -> void:
+	if not fitting_open or dialog_open:
+		return
+	var kept := {}
+	var left: Array = []
+	for sl in Wardrobe.SLOTS:
+		var id: String = _fit_worn[sl]
+		if camp.owns_clothing(id):
+			kept[sl] = id
+		else:
+			kept[sl] = _fit_entry[sl]            # article essayé mais pas acheté : remis en rayon
+			left.append(Wardrobe.name_of(id))
+	camp.wardrobe_worn = kept
+	player.apply_outfit(kept)
+	_fitting_exit()
+	if left.is_empty():
+		ui.toast("Tenue validée.", 3.0)
+	else:
+		ui.toast("Tenue validée. Remis en rayon (non achetés) : %s." % ", ".join(left), 5.0)
+
+
+func fitting_cancel() -> void:
+	if not fitting_open or dialog_open:
+		return
+	player.apply_outfit(camp.wardrobe_worn)
+	_fitting_exit()
+	ui.toast("Tu reprends ta tenue.", 2.5)
+
+
+func _fitting_exit() -> void:
+	fitting_open = false
+	ui.hide_fitting()
+	player.set_fitting(false, Vector3.ZERO)
+	player.global_position = world.rennes.FIT_POS + Vector3(0, 0, 1.9)
+	player.rotation.y = PI
+	player.controls_enabled = true
+	_set_mouse(true)
+	_emit_interaction(true)
+
+
+func _on_fitting_action(kind: String, arg: String) -> void:
+	match kind:
+		"slot":
+			fitting_slot(arg)
+		"select":
+			fitting_select(arg)
+		"buy":
+			fitting_buy()
+		"validate":
+			fitting_validate()
+		"cancel":
+			fitting_cancel()
+
+
 # ---------- boutique de graines ----------
 
 func _seed_shop() -> void:
@@ -2891,7 +3048,8 @@ func open_map(highlight := "") -> void:
 	metro_open = true
 	player.controls_enabled = false
 	_set_mouse(false)
-	var marks := {str(Balance.SEED_SHOP_ZONE): [{"text": "Graines", "color": Color(0.55, 0.85, 0.45)}]}
+	var marks := {str(Balance.SEED_SHOP_ZONE): [{"text": "Graines", "color": Color(0.55, 0.85, 0.45)}],
+		"sainte_anne": [{"text": "Vêtements", "color": Color(0.9, 0.6, 0.75)}]}
 	ui.show_map(zone, marks, highlight)
 
 
@@ -3086,6 +3244,12 @@ func _use_spot(id: String) -> String:
 		"graineterie":
 			_seed_shop()
 			return "graineterie"
+		"vetements":
+			_clothes_counter()
+			return "vetements"
+		"cabine":
+			enter_fitting()
+			return "cabine"
 		"pot":
 			var now := Campaign.abs_time(day, minutes)
 			if camp.pot_ready(now):
@@ -3289,6 +3453,10 @@ func _interaction_now() -> Array:
 					return ["interact", "Consulter tes comptes"]
 				"graineterie":
 					return ["interact", "Boutique de graines"]
+				"vetements":
+					return ["interact", "Parler à la vendeuse"]
+				"cabine":
+					return ["interact", "Essayer des vêtements"]
 				"pot":
 					var now := Campaign.abs_time(day, minutes)
 					if camp.pot_ready(now):

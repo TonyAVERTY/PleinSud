@@ -34,6 +34,8 @@ var front_shutters: Node3D
 var window_panes := {}          # abscisse -> vitrage cassable de la façade du studio
 var broken_windows: Array = []
 var front_glows: Array = []
+var windows_total := 0           # fenêtres de façade posées
+var windows_glass := 0           # dont vitrées (transparentes) : doit être égal au total
 var curtain_panels: Array = []
 var plant_node: Node3D
 var door_pivot: Node3D
@@ -964,6 +966,7 @@ const SHELL_T := 2.2         # épaisseur de la façade creusée : profondeur de
 
 
 func _window(x: float, y: float, face_z: float, normal: float, lit: bool, shutters: bool, hollow := true) -> void:
+	windows_total += 1
 	var z := face_z + normal * 0.04
 	var frame := Color(0.86, 0.84, 0.78)
 	if hollow:
@@ -977,13 +980,18 @@ func _window(x: float, y: float, face_z: float, normal: float, lit: bool, shutte
 		box(self, Vector3(x, y + 0.2, zf), Vector3(1.3, 0.04, 0.1), frame, false)
 		var pane := box(self, Vector3(x, y, zf), Vector3(1.24, 1.44, 0.05), Color.WHITE, true, 0.0, 1.0, glass_material(0.1))
 		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		windows_glass += 1
 		_window_interior(x, y, face_z, normal, lit)
 	else:
 		box(self, Vector3(x, y, z), Vector3(1.3, 1.6, 0.08), frame, false)
+		# Fenêtre d'étage non ouverte sur une pièce : fond de pièce (allumé ou sombre) derrière un vrai vitrage transparent.
 		var glass_col := _pick(WINDOW_TINTS) if lit else Color(0.05, 0.08, 0.14)
-		var glass := box(self, Vector3(x, y, z + normal * 0.03), Vector3(1.04, 1.34, 0.04), glass_col, false, 0.75 if lit else 0.0, 1.0)
+		var back := box(self, Vector3(x, y, z), Vector3(1.04, 1.34, 0.03), glass_col, false, 0.75 if lit else 0.0, 1.0)
 		if not lit:
-			glass.material_override = _mat(glass_col, 0.0, 1.0, 0.1)
+			back.material_override = _mat(glass_col, 0.0, 1.0, 0.1)
+		var glass := box(self, Vector3(x, y, z + normal * 0.045), Vector3(1.1, 1.4, 0.02), Color.WHITE, false, 0.0, 1.0, glass_material(0.12))
+		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		windows_glass += 1
 		box(self, Vector3(x, y, z + normal * 0.06), Vector3(0.06, 1.34, 0.04), frame, false)
 		box(self, Vector3(x, y + 0.1, z + normal * 0.06), Vector3(1.04, 0.06, 0.04), frame, false)
 	box(self, Vector3(x, y - 0.86, z + normal * 0.08), Vector3(1.6, 0.1, 0.26), Color(0.55, 0.55, 0.58), false)

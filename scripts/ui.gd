@@ -120,6 +120,7 @@ func setup(offers_data: Dictionary) -> void:
 	_build_metro()
 	_build_dialog()
 	_build_card()
+	_build_fitting()
 	_flash = ColorRect.new()
 	_flash.color = Color(0.8, 0.05, 0.08, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -479,7 +480,7 @@ func prompt_key_text() -> String:
 
 
 func _apply_visibility() -> void:
-	hud_root.visible = not _pause_open and not _ended
+	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible)
 	_money_panel.visible = not _phone_open
 	_notice_panel.visible = _notice_time > 0.0 and not _phone_open
 	_toast_panel.visible = _toast_text != "" and not _phone_open
@@ -787,9 +788,124 @@ func show_dialog(speaker: String, text: String, labels: Array) -> void:
 	_apply_visibility()
 
 
+# ---------- cabine d'essayage ----------
+
+signal fitting_action(kind: String, arg: String)
+const WardrobeScript := preload("res://scripts/wardrobe.gd")
+var fitting_panel: PanelContainer
+var fitting_box: VBoxContainer
+var fitting_buttons: Array = []
+
+
+func _build_fitting() -> void:
+	fitting_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
+	fitting_panel.theme = Style.theme()
+	add_child(fitting_panel)
+	fitting_panel.visible = false
+	fitting_panel.anchor_left = 0.0
+	fitting_panel.anchor_right = 0.0
+	fitting_panel.anchor_top = 0.5
+	fitting_panel.anchor_bottom = 0.5
+	fitting_panel.offset_left = Style.MARGIN
+	fitting_panel.offset_right = Style.MARGIN + 440
+	fitting_panel.offset_top = -330
+	fitting_panel.offset_bottom = 330
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, Style.SP_16)
+	fitting_panel.add_child(mc)
+	fitting_box = VBoxContainer.new()
+	fitting_box.add_theme_constant_override("separation", Style.SP_8)
+	mc.add_child(fitting_box)
+
+
+func show_fitting(d: Dictionary) -> void:
+	# d : slot, items [{id, name, price, owned, worn, selected}], selected, money_c, after_c, sel_owned, sel_price, hint
+	for c in fitting_box.get_children():
+		fitting_box.remove_child(c)
+		c.queue_free()
+	fitting_buttons.clear()
+	fitting_box.add_child(Style.title("Cabine d'essayage", Style.FS_TITLE, Style.TEXT))
+	fitting_box.add_child(Style.label("Fil & Aiguille · Sainte-Anne", Style.FS_CAPTION, Style.TEXT_3))
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 4)
+	for sl in WardrobeScript.SLOTS:
+		var tb := Button.new()
+		tb.text = WardrobeScript.SLOT_NAMES[sl]
+		tb.toggle_mode = true
+		tb.button_pressed = sl == d["slot"]
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var slv: String = sl
+		tb.pressed.connect(func(): fitting_action.emit("slot", slv))
+		tabs.add_child(tb)
+		fitting_buttons.append(tb)
+	fitting_box.add_child(tabs)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 200)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	scroll.add_child(list)
+	for it in d["items"]:
+		var b := Button.new()
+		var state: String
+		if it["selected"]:
+			state = "porté" if it["owned"] else "à l'essai · %s" % Campaign.fmt(int(it["price"]))
+		else:
+			state = "possédé" if it["owned"] else Campaign.fmt(int(it["price"]))
+		b.text = "%s  ·  %s" % [it["name"], state]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.button_pressed = it["selected"]
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, Style.TARGET_H)
+		b.clip_text = true
+		var idv: String = it["id"]
+		b.pressed.connect(func(): fitting_action.emit("select", idv))
+		list.add_child(b)
+		fitting_buttons.append(b)
+	fitting_box.add_child(scroll)
+	var info := Style.wrap_label(str(d["info"]), Style.FS_SMALL, Style.TEXT, 390)
+	fitting_box.add_child(info)
+	var buy := Button.new()
+	buy.text = str(d["buy_text"])
+	buy.theme_type_variation = "AccentButton"
+	buy.visible = not bool(d["sel_owned"])
+	buy.focus_mode = Control.FOCUS_NONE
+	buy.pressed.connect(func(): fitting_action.emit("buy", ""))
+	fitting_box.add_child(buy)
+	fitting_buttons.append(buy)
+	var ok := Button.new()
+	ok.text = "Valider la tenue"
+	ok.focus_mode = Control.FOCUS_NONE
+	ok.pressed.connect(func(): fitting_action.emit("validate", ""))
+	fitting_box.add_child(ok)
+	fitting_buttons.append(ok)
+	var cancel := Button.new()
+	cancel.text = "Annuler et sortir"
+	cancel.focus_mode = Control.FOCUS_NONE
+	cancel.pressed.connect(func(): fitting_action.emit("cancel", ""))
+	fitting_box.add_child(cancel)
+	fitting_buttons.append(cancel)
+	fitting_box.add_child(Style.label(str(d["hint"]), Style.FS_CAPTION, Style.TEXT_3))
+	fitting_panel.visible = true
+	_phone_open = true
+	_apply_visibility()
+
+
+func hide_fitting() -> void:
+	if fitting_panel != null:
+		fitting_panel.visible = false
+	_phone_open = false
+	_apply_visibility()
+
+
 func hide_dialog() -> void:
 	dialog_panel.visible = false
-	_phone_open = false
+	_phone_open = fitting_panel != null and fitting_panel.visible
 	_apply_visibility()
 
 
@@ -862,6 +978,8 @@ var _pad_focus_t := 0.0
 func _pad_root() -> Control:
 	if dialog_panel != null and dialog_panel.visible:
 		return dialog_panel
+	if fitting_panel != null and fitting_panel.visible:
+		return fitting_panel
 	if metro_panel != null and metro_panel.visible:
 		return metro_panel
 	if card_root != null and card_root.visible:

@@ -17,6 +17,8 @@ var failures := 0
 var _game: Node = null
 
 
+const Wardrobe := preload("res://scripts/wardrobe.gd")
+
 func _check(cond: bool, label: String) -> void:
 	if cond:
 		print("  ok   : ", label)
@@ -177,8 +179,18 @@ func run(game: Node, mode: String) -> void:
 			await _test_posture(game)
 		"manette":
 			await _test_pad(game)
+		"vetements":
+			await _test_clothes(game)
+		"auto":
+			await _test_auto(game)
+		"vitres":
+			await _test_glass(game)
+		"auto_reel":
+			await _auto_real(game)
 		"fenetre_bureau":
 			await _shots_desk_window(game)
+		"captures_vetements":
+			await _shots_clothes(game)
 		"porte_verrou":
 			await _test_door_lock(game)
 		"tirs_vue":
@@ -289,6 +301,17 @@ func _shots_desk_window(game: Node) -> void:
 	await _frames(30)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s/bureau_fenetre_cour.png" % dir)
+	# la rue : façade du studio avec ses fenêtres d'étage vitrées, jour et nuit
+	for st in [["jour", 11.0], ["nuit", 22.0]]:
+		game.minutes = float(st[1]) * 60.0
+		game.world.set_time(game.minutes)
+		game.player.global_position = Vector3(3.5, 0.05, 6.5)
+		var d3: Vector3 = Vector3(0.0, 4.2, -1.0) - game.player.look_origin()
+		game.player.rotation.y = atan2(-d3.x, -d3.z)
+		game.player.set_pitch(atan2(d3.y, Vector2(d3.x, d3.z).length()))
+		await _frames(40)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/rue_facade_%s.png" % [dir, st[0]])
 	print("  vues enregistrées")
 
 
@@ -881,6 +904,376 @@ func _test_menu_pad(menu: Node) -> void:
 	_wipe_sandbox()
 	print("== résultat pad_menu : ", "OK" if failures == 0 else "%d échec(s)" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _test_clothes(game: Node) -> void:
+	# Magasin de vêtements de Sainte-Anne : catalogue, achat, cabine d'essayage, tenue sauvegardée par emplacement, annulation.
+	await _frames(5)
+	var W := Wardrobe
+	var c = game.camp
+	var p = game.player
+	game.debt_end_enabled = false
+	# ---- 1. catalogue
+	_check(W.min_price() == 5 and W.max_price() == 10000, "catalogue : de %s à %s" % [Campaign.fmt(W.min_price()), Campaign.fmt(W.max_price())])
+	var all_slots := true
+	for sl in W.SLOTS:
+		all_slots = all_slots and W.ids_in(sl).size() >= 4
+	_check(all_slots, "au moins 4 articles par emplacement (hauts, bas, couvre-chefs, chaussures)")
+	var prices_ok := true
+	for sl in W.SLOTS:
+		var ids: Array = W.ids_in(sl)
+		for i in range(1, ids.size()):
+			prices_ok = prices_ok and W.price_of(ids[i]) >= W.price_of(ids[i - 1])
+	_check(prices_ok, "articles triés par prix croissant")
+	_check(c.wardrobe_worn == W.DEFAULT_WORN and c.owns_clothing("veste_marine") and c.owns_clothing("jean_sombre") and not c.owns_clothing("blouson_cuir"), "départ : tenue d'origine possédée, rien d'autre")
+	# ---- 2. règles d'achat
+	var a = Campaign.new()
+	a.money = 100
+	_check(a.buy_clothing("tshirt_blanc") and a.money == 95 and a.owns_clothing("tshirt_blanc"), "T-shirt à 5 € : solde 100 → 95 €")
+	_check(not a.buy_clothing("tshirt_blanc") and a.money == 95, "achat en double refusé, un seul débit")
+	_check(not a.wear_clothing("blouson_cuir") and a.wardrobe_worn["haut"] == "veste_marine", "on ne peut pas porter un vêtement non acheté")
+	_check(a.wear_clothing("tshirt_blanc") and a.wardrobe_worn["haut"] == "tshirt_blanc", "article acheté : porté")
+	_check(not a.buy_clothing("n_importe_quoi"), "article inconnu refusé")
+	# ---- 3. sauvegarde par emplacement
+	var b = Campaign.new()
+	b.from_dict(a.to_dict())
+	_check(b.owns_clothing("tshirt_blanc") and b.wardrobe_worn["haut"] == "tshirt_blanc" and b.money == 95, "garde-robe et tenue sauvegardées")
+	var other = Campaign.new()
+	other.from_dict({"money": 10})
+	_check(other.wardrobe_worn == W.DEFAULT_WORN and not other.owns_clothing("tshirt_blanc"), "ancienne sauvegarde / autre emplacement : tenue d'origine, rien de partagé")
+	var bad = Campaign.new()
+	bad.from_dict({"money": 10, "wardrobe": {"owned": ["inconnu"], "worn": {"haut": "costume_mesure", "bas": "jean_brut"}}})
+	_check(bad.wardrobe_worn["haut"] == "veste_marine" and bad.wardrobe_worn["bas"] == "jean_sombre", "sauvegarde incohérente : on ne porte que ce qui est possédé")
+	# ---- 4. le magasin existe, on y entre par la porte, les vitrines sont fermées
+	_check(game.world.spots.has("vetements") and game.world.spots.has("cabine"), "comptoir et cabine déclarés")
+	var cx: float = game.world.rennes.SHOP_CX
+	var sz: float = game.world.rennes.SHOP_CZ + 4.0
+	game.camp.door["open"] = true
+	p.global_position = Vector3(cx - 1.2, 0.05, sz + 2.0)
+	p.rotation.y = 0.0
+	p.set_pitch(0.0)
+	await _frames(4)
+	Input.action_press("move_forward")
+	await _frames(60)
+	Input.action_release("move_forward")
+	_check(p.global_position.z < sz - 1.0, "on entre dans la boutique par la porte (z = %.1f, façade à %.1f)" % [p.global_position.z, sz])
+	p.global_position = Vector3(cx + 2.5, 0.05, sz + 2.0)
+	await _frames(4)
+	Input.action_press("move_forward")
+	await _frames(50)
+	Input.action_release("move_forward")
+	_check(p.global_position.z > sz - 0.3, "la vitrine arrête le joueur (z = %.1f)" % p.global_position.z)
+	# ---- 5. vendeuse : dialogue, puis cabine
+	var cc: Vector3 = game.world.spots["vetements"]["point"]
+	_look_at_point(game, cc, 1.0)
+	await _frames(4)
+	_check(game._interaction_now()[1] == "Parler à la vendeuse", "invite au comptoir : « Parler à la vendeuse »")
+	game.interact()
+	_check(game.dialog_open and "Fil & Aiguille" in game.ui.dialog_speaker and Campaign.fmt(10000) in game.ui.dialog_text, "la vendeuse annonce la gamme jusqu'à 10 000 €")
+	game.choose_dialog(1)
+	await _frames(3)
+	var cab: Vector3 = game.world.spots["cabine"]["point"]
+	_look_at_point(game, cab, 1.0)
+	await _frames(4)
+	_check(game._interaction_now()[1] == "Essayer des vêtements", "invite à la cabine : « Essayer des vêtements »")
+	var fp0: Color = (p._fp_materials[0] as StandardMaterial3D).albedo_color if not p._fp_materials.is_empty() else Color.BLACK
+	var torso0: Color = (p._torso_mi.material_override as StandardMaterial3D).albedo_color
+	game.interact()
+	await _frames(4)
+	_check(game.fitting_open and not game._can_act() and not p.controls_enabled, "cabine : mode essayage, déplacements et coups gelés")
+	_check(p.global_position.distance_to(game.world.rennes.FIT_POS) < 0.2 and p.model.visible and not p.viewmodel.visible, "le personnage est dans la cabine, corps entier visible, bras de 1re personne masqués")
+	_check(game.ui.fitting_panel.visible and p.cam.global_position.distance_to(game.world.rennes.FIT_CAM) < 0.05, "panneau de la cabine affiché, caméra en face")
+	# le corps entier est dans le champ de la caméra
+	var head_y: float = p.global_position.y + 1.95
+	_check(not p.cam.is_position_behind(p.global_position + Vector3(0, 1.0, 0)) and p.cam.unproject_position(p.global_position + Vector3(0, 0.05, 0)).y < get_viewport().get_visible_rect().size.y and p.cam.unproject_position(p.global_position + Vector3(0, head_y - p.global_position.y, 0)).y > 0.0, "tête et pieds tous deux à l'écran")
+	# ---- 6. essayer, acheter, valider
+	game.fitting_slot("haut")
+	game.fitting_select("blouson_cuir")
+	var torso1: Color = (p._torso_mi.material_override as StandardMaterial3D).albedo_color
+	_check(torso1 != torso0 and p.outfit["haut"] == "blouson_cuir", "essayage : le blouson apparaît sur le personnage")
+	_check(p._fp_materials.size() >= 2, "manches de 1re personne repérées (%d matériaux)" % p._fp_materials.size())
+	if not p._fp_materials.is_empty():
+		_check((p._fp_materials[0] as StandardMaterial3D).albedo_color != fp0, "les manches à la première personne changent avec le haut")
+	_check(c.wardrobe_worn["haut"] == "veste_marine", "essayer n'engage rien : la tenue portée reste la même")
+	c.money = 500
+	game.fitting_buy()
+	_check(game.dialog_open and "Prix : 240" in game.ui.dialog_text and "Solde après achat : 260" in game.ui.dialog_text, "confirmation : prix et solde après achat (%s)" % game.ui.dialog_text.replace("\n", " | "))
+	_check(not "€ €" in game.ui.dialog_text and Campaign.fmt_cents(26000) == "260 €" and Campaign.fmt_cents(-20001) == "−200,01 €", "montants : un seul symbole € (260 €, −200,01 €)")
+	game.choose_dialog(1)
+	_check(not c.owns_clothing("blouson_cuir") and c.money == 500, "annuler l'achat : rien n'est débité")
+	game.fitting_buy()
+	game.choose_dialog(0)
+	game._buy_clothing_now("blouson_cuir")
+	await _frames(3)
+	_check(c.owns_clothing("blouson_cuir") and c.money == 260, "achat confirmé (et rejoué par erreur) : un seul débit, 500 → 260 €")
+	_check(game.fitting_open and game.ui.fitting_panel.visible and not game.dialog_open, "après l'achat on reste en cabine")
+	# un article essayé mais pas acheté est remis en rayon à la validation
+	game.fitting_slot("bas")
+	game.fitting_select("jean_japonais")
+	game.fitting_validate()
+	await _frames(3)
+	_check(not game.fitting_open and c.wardrobe_worn["haut"] == "blouson_cuir" and c.wardrobe_worn["bas"] == "jean_sombre", "validation : blouson porté, jean non acheté remis en rayon")
+	_check(p.outfit["bas"] == "jean_sombre" and p.controls_enabled and not game.ui.fitting_panel.visible and p.viewmodel.visible, "sortie de cabine : joueur libre, vue normale rétablie")
+	# ---- 7. annuler restaure la tenue d'avant
+	_look_at_point(game, cab, 1.0)
+	await _frames(4)
+	game.interact()
+	await _frames(3)
+	game.fitting_slot("tete")
+	game.fitting_select("casquette_rouge")
+	game.fitting_slot("pieds")
+	game.fitting_select("richelieus")
+	_check(p.outfit["tete"] == "casquette_rouge" and p.outfit["pieds"] == "richelieus", "deux articles essayés")
+	game.fitting_cancel()
+	await _frames(3)
+	_check(not game.fitting_open and p.outfit == c.wardrobe_worn and c.wardrobe_worn["tete"] == "bonnet_noir" and c.wardrobe_worn["pieds"] == "baskets_noires", "annuler : la tenue d'avant est restaurée sur le personnage et dans la partie")
+	# ---- 8. achat impossible hors découvert : avertissement avant confirmation
+	c.money = 0
+	_look_at_point(game, cab, 1.0)
+	await _frames(4)
+	game.interact()
+	await _frames(3)
+	game.fitting_slot("haut")
+	game.fitting_select("costume_mesure")
+	game.fitting_buy()
+	_check(game.dialog_open and "Sous −200 €" in game.ui.dialog_text and "10 000" in game.ui.dialog_text, "costume à 10 000 € avec 0 € : la confirmation prévient du dépassement du découvert")
+	game.choose_dialog(1)
+	game.fitting_cancel()
+	await _frames(3)
+	# ---- 9. tenue conservée au rechargement et par emplacement
+	c.money = 300
+	c.buy_clothing("casquette_rouge")
+	c.wear_clothing("casquette_rouge")
+	var d: Dictionary = c.to_dict()
+	var c2 = Campaign.new()
+	c2.from_dict(d)
+	p.apply_outfit(c2.wardrobe_worn)
+	_check(p.outfit["haut"] == "blouson_cuir" and p.outfit["tete"] == "casquette_rouge", "rechargement : le personnage reprend la tenue sauvegardée")
+	var c3 = Campaign.new()
+	c3.from_dict({"money": 50})
+	p.apply_outfit(c3.wardrobe_worn)
+	_check(p.outfit["haut"] == "veste_marine", "autre emplacement : tenue d'origine")
+	p.apply_outfit(c.wardrobe_worn)
+	# ---- 10. carte : le magasin y figure
+	game.open_map("sainte_anne")
+	await _frames(3)
+	var found := false
+	for ch in game.ui.metro_box.get_children():
+		if ch.get("marks") != null and (ch.marks as Dictionary).has("sainte_anne"):
+			found = true
+	_check(found, "la carte indique la boutique de vêtements à Sainte-Anne")
+	game.close_metro()
+
+
+func _shots_clothes(game: Node) -> void:
+	# Captures : boutique de vêtements (extérieur jour/nuit, intérieur, cabine avec trois tenues, manches à la 1re personne).
+	_size_from_args()
+	var dir := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			dir = a.get_slice("=", 1)
+	var c = game.camp
+	var p = game.player
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	var cx: float = game.world.rennes.SHOP_CX
+	var cz: float = game.world.rennes.SHOP_CZ
+	var look := func(from: Vector3, to: Vector3):
+		p.global_position = from
+		var d: Vector3 = to - p.look_origin()
+		p.rotation.y = atan2(-d.x, -d.z)
+		p.set_pitch(atan2(d.y, Vector2(d.x, d.z).length()))
+	for st in [["jour", 12.0], ["nuit", 22.0]]:
+		game.minutes = float(st[1]) * 60.0
+		game.world.set_time(game.minutes)
+		look.call(Vector3(cx - 5.0, 0.05, 6.0), Vector3(cx, 2.0, cz + 4.0))
+		await _frames(50)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/vetements_facade_%s.png" % [dir, st[0]])
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	look.call(Vector3(cx - 1.2, 0.05, cz + 3.5), Vector3(cx + 1.0, 1.4, cz - 3.0))
+	await _frames(40)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/vetements_interieur_entree.png" % dir)
+	look.call(Vector3(cx + 2.0, 0.05, cz + 1.5), Vector3(cx - 3.0, 1.3, cz - 3.0))
+	await _frames(40)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/vetements_interieur_cabine.png" % dir)
+	look.call(Vector3(cx - 1.0, 0.05, cz + 1.0), Vector3(cx + 2.4, 1.3, cz - 3.0))
+	await _frames(40)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/vetements_interieur_comptoir.png" % dir)
+	# cabine : trois tenues
+	c.money = 20000
+	var cab: Vector3 = game.world.spots["cabine"]["point"]
+	look.call(Vector3(cab.x, 0.05, cab.z + 1.0), cab)
+	await _frames(5)
+	game.enter_fitting()
+	await _frames(40)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/cabine_depart.png" % dir)
+	for outfit in [["cuir", {"haut": "blouson_cuir", "bas": "cargo_kaki", "tete": "casquette_rouge", "pieds": "bottes_cuir"}],
+			["costume", {"haut": "costume_mesure", "bas": "pantalon_costume", "tete": "chapeau_feutre", "pieds": "richelieus"}],
+			["manteau", {"haut": "manteau_laine", "bas": "jean_japonais", "tete": "bonnet_moutarde", "pieds": "baskets_blanches"}],
+			["ete", {"haut": "tshirt_blanc", "bas": "short_toile", "tete": "panama", "pieds": "baskets_toile"}],
+			["marin", {"haut": "mariniere", "bas": "chino_sable", "tete": "nu_tete", "pieds": "baskets_noires"}]]:
+		for sl in outfit[1]:
+			game.fitting_slot(sl)
+			game.fitting_select(outfit[1][sl])
+		game.fitting_slot("haut")
+		await _frames(25)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/cabine_%s.png" % [dir, outfit[0]])
+	# derrière : le personnage qui tourne
+	p.rotation.y += PI * 0.75
+	await _frames(15)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/cabine_manteau_profil.png" % dir)
+	game.fitting_cancel()
+	await _frames(5)
+	# manches à la première personne avec le blouson
+	c.buy_clothing("blouson_cuir")
+	c.wear_clothing("blouson_cuir")
+	p.apply_outfit(c.wardrobe_worn)
+	look.call(Vector3(cx + 6.0, 0.05, 6.0), Vector3(cx, 1.4, cz + 4.0))
+	p.set_view(0)
+	await _frames(30)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/manches_blouson_1re_personne.png" % dir)
+	c.wear_clothing("tshirt_blanc") if c.buy_clothing("tshirt_blanc") else null
+	p.apply_outfit(c.wardrobe_worn)
+	await _frames(20)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/manches_tshirt_1re_personne.png" % dir)
+	print("  vues enregistrées")
+
+
+func _auto_feed(aq: Node, fps_by_quality: Dictionary, stutter := 0.0) -> void:
+	# Fait défiler des durées d'image simulées jusqu'à la fin de la mesure : FPS fixé par préréglage, éventuels à-coups périodiques.
+	var guard := 0
+	while aq.running and guard < 200000:
+		guard += 1
+		var q: int = GameSettings.quality
+		var d: float = 1.0 / float(fps_by_quality[q])
+		if stutter > 0.0 and guard % 10 == 0:
+			d = stutter
+		aq.feed(d)
+
+
+func _test_auto(game: Node) -> void:
+	# Bouton « Auto » : mesure par préréglage, cible 30/60, limiteur neutralisé puis rétabli, retour arrière, cible demandée si « Illimitée ».
+	await _frames(5)
+	var AQ := preload("res://scripts/auto_quality.gd")
+	var q0: int = GameSettings.quality
+	var lim0: int = GameSettings.fps_limit
+	GameSettings.set_fps_limit(60)
+	var aq := AQ.new()
+	add_child(aq)
+	# 1. calculs
+	var s1: Dictionary = AQ.summarize([0.01, 0.01, 0.01, 0.01])
+	_check(absf(float(s1["avg"]) - 100.0) < 0.5 and absf(float(s1["low"]) - 100.0) < 0.5, "100 FPS réguliers : moyenne 100, creux 100")
+	var fr: Array = []
+	for i in range(100):
+		fr.append(0.01 if i % 20 != 0 else 0.05)
+	var s2: Dictionary = AQ.summarize(fr)
+	_check(float(s2["avg"]) > 70.0 and float(s2["low"]) < 25.0, "des à-coups pèsent sur le creux (moy %.0f, creux %.0f)" % [s2["avg"], s2["low"]])
+	_check(AQ.choose([{"quality": 2, "avg": 40.0, "low": 35.0}, {"quality": 1, "avg": 75.0, "low": 60.0}, {"quality": 0, "avg": 140.0, "low": 120.0}], 60) == 1, "choix : le plus beau qui tient 60 FPS")
+	# 2. cible 60 : Élevé trop lent, Moyen convient ; limiteur neutralisé pendant la mesure
+	_check(aq.start(60, true) and aq.running, "calibration lancée (cible 60)")
+	_check(Engine.max_fps == 0, "limiteur de FPS neutralisé pendant la mesure")
+	_check(not aq.start(30, true), "une seconde calibration ne démarre pas en parallèle")
+	_auto_feed(aq, {2: 40.0, 1: 75.0, 0: 140.0})
+	_check(not aq.running and GameSettings.quality == 1 and aq.last_result["ok"] and aq.last_result["measures"].size() == 2, "Élevé (40 FPS) refusé, Moyen (75 FPS) retenu, on ne mesure pas plus léger")
+	_check(Engine.max_fps == 60 and GameSettings.fps_limit == 60, "limiteur rétabli à 60 FPS après la mesure")
+	_check("Moyen" in AQ.describe(aq.last_result) and "cible 60" in AQ.describe(aq.last_result), "résumé lisible : %s" % AQ.describe(aq.last_result))
+	# 3. retour arrière
+	GameSettings.set_quality(2)
+	aq.snapshot = {"quality": 2, "vsync": GameSettings.vsync, "fps_limit": 60}
+	GameSettings.set_quality(0)
+	aq.revert()
+	_check(GameSettings.quality == 2, "retour arrière : préréglage d'avant rétabli")
+	# 4. cible 30 : Élevé suffit
+	GameSettings.set_quality(0)
+	aq.start(30, true)
+	_auto_feed(aq, {2: 45.0, 1: 90.0, 0: 140.0})
+	_check(GameSettings.quality == 2 and aq.last_result["ok"], "cible 30 : Élevé (45 FPS) retenu")
+	# 5. à-coups : la moyenne passe, le creux non
+	GameSettings.set_quality(1)
+	aq.start(60, true)
+	_auto_feed(aq, {2: 200.0, 1: 200.0, 0: 200.0}, 0.06)
+	_check(aq.last_result["measures"].size() == 3 and GameSettings.quality == 0 and not aq.last_result["ok"], "moyenne correcte mais à-coups : aucun préréglage ne tient, le plus léger est retenu")
+	_check("Aucun préréglage ne tient 60" in AQ.describe(aq.last_result), "le résultat le dit clairement")
+	# 6. annulation en cours de mesure
+	GameSettings.set_quality(1)
+	aq.start(60, true)
+	for i in range(30):
+		aq.feed(0.02)
+	aq.cancel()
+	_check(not aq.running and GameSettings.quality == 1 and Engine.max_fps == 60 and aq.last_result.get("cancelled", false), "annulation : préréglage et limiteur rétablis")
+	# 7. interface : cible demandée si la limite est « Illimitée »
+	var sp = game.pause_menu.settings_panel
+	_check(sp.ctl.has("auto") and (sp.ctl["auto"] as Button).text == "Auto", "bouton « Auto » dans l'onglet Vidéo")
+	GameSettings.set_fps_limit(0)
+	sp._auto_pressed()
+	_check(sp.auto_choice.visible and sp.ctl.has("auto_30") and sp.ctl.has("auto_60") and sp.auto_q == null, "FPS illimités : le jeu demande une cible (30 ou 60) avant de mesurer")
+	GameSettings.set_fps_limit(60)
+	sp._auto_pressed()
+	await _frames(3)
+	_check(not sp.auto_choice.visible or sp.auto_label.text != "", "limite à 60 FPS : la mesure démarre directement (ici sans affichage : %s)" % sp.auto_label.text)
+	_check(Engine.max_fps == 60, "sans affichage rien n'est modifié : limiteur toujours à 60")
+	GameSettings.set_quality(q0)
+	GameSettings.set_fps_limit(lim0)
+	aq.queue_free()
+
+
+func _auto_real(game: Node) -> void:
+	# Mesure réelle (fenêtre, vraie carte graphique) : lance la calibration pour les deux cibles et affiche les FPS mesurés.
+	_size_from_args()
+	var AQ := preload("res://scripts/auto_quality.gd")
+	var q0: int = GameSettings.quality
+	var lim0: int = GameSettings.fps_limit
+	game.player.global_position = Vector3(400.0 + 18.0, 0.05, 11.5)
+	await _frames(30)
+	for tgt in [30, 60]:
+		var aq := AQ.new()
+		add_child(aq)
+		var done := [false]
+		aq.finished.connect(func(_r): done[0] = true)
+		aq.start(tgt)
+		var t0 := Time.get_ticks_msec()
+		while not done[0] and Time.get_ticks_msec() - t0 < 60000:
+			await get_tree().process_frame
+		print("  cible %d : %s" % [tgt, AQ.describe(aq.last_result)])
+		_check(done[0] and aq.last_result.has("measures") and aq.last_result["measures"].size() >= 1 and Engine.max_fps == lim0, "mesure réelle terminée, limiteur rétabli (%d FPS)" % Engine.max_fps)
+		aq.queue_free()
+	GameSettings.set_quality(q0)
+	GameSettings.set_fps_limit(lim0)
+
+
+func _test_glass(game: Node) -> void:
+	# Toutes les fenêtres de façade, les vitrines et la fenêtre du bureau sont vitrées (matériau transparent), aucune dalle opaque.
+	await _frames(5)
+	var w = game.world
+	_check(w.windows_total > 40 and w.windows_glass == w.windows_total, "fenêtres de façade : %d posées, %d vitrées" % [w.windows_total, w.windows_glass])
+	var glass_meshes := 0
+	var opaque_panels := 0
+	for mi in w.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh is BoxMesh:
+			var sz: Vector3 = (m.mesh as BoxMesh).size
+			if m.material_override is StandardMaterial3D and (m.material_override as StandardMaterial3D).albedo_color.a < 0.5:
+				glass_meshes += 1
+			# l'ancienne dalle bleue émissive d'une fenêtre : 1,04 × 1,34 m, opaque
+			if absf(sz.x - 1.04) < 0.01 and absf(sz.y - 1.34) < 0.01 and not (m.material_override is StandardMaterial3D and (m.material_override as StandardMaterial3D).albedo_color.a < 0.5):
+				opaque_panels += 1
+	_check(glass_meshes > 60, "%d vitrages transparents dans la ville" % glass_meshes)
+	_check(opaque_panels <= w.windows_total, "les fonds de pièce derrière le verre ne sont pas des vitres (%d)" % opaque_panels)
+	_check(w.window_panes.size() >= 2, "les deux fenêtres du studio sont des vitres cassables (%d)" % w.window_panes.size())
+	var sh := 0
+	for mi in w.find_children("Enseigne*", "Node3D", true, false):
+		sh += 1
+	_check(sh >= 5, "les devantures de commerces sont vitrées et signées (%d enseignes)" % sh)
 
 
 func _sim_day(c, day: int) -> int:
