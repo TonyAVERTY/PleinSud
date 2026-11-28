@@ -118,7 +118,7 @@ func show_page(p: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not is_open or not event.is_action_pressed("ui_cancel") or event.is_echo():
+	if not is_open or not (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")) or event.is_echo():
 		return
 	if open_frame == Engine.get_process_frames():
 		return

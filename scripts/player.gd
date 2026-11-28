@@ -264,7 +264,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_pitch(pitch - dy)
 
 
+const PAD_LOOK_SPEED := 2.9       # rad/s à pleine inclinaison du stick (avant le réglage de sensibilité)
+
+
 func _physics_process(delta: float) -> void:
+	if controls_enabled:
+		var lv: Vector2 = Pad.look_vector()
+		if lv != Vector2.ZERO:
+			rotate_y(-lv.x * PAD_LOOK_SPEED * delta)
+			set_pitch(pitch - lv.y * PAD_LOOK_SPEED * 0.8 * delta)
 	var dir := Vector3.ZERO
 	var run := false
 	_fwd_tap_t += delta

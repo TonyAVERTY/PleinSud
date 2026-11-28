@@ -104,6 +104,8 @@ func save_soon() -> void:
 func save_now() -> int:
 	_dirty = false
 	var c := ConfigFile.new()
+	c.load(cfg_path)                      # garde les sections écrites par d'autres modules
+	Pad.write_to(c)
 	for a in ACTIONS:
 		c.set_value("controls", a["id"], int(bindings[a["id"]]))
 	c.set_value("video", "display_mode", display_mode)
@@ -180,6 +182,11 @@ func keycode_text(code: int) -> String:
 
 
 func key_text(action: String) -> String:
+	# à la manette : le bouton de la manette (glyphe du type réellement branché) ; sinon la touche
+	if Pad.pad_active():
+		var g: String = Pad.glyph(action)
+		if g != "":
+			return g
 	return keycode_text(int(bindings.get(action, 0)))
 
 

@@ -25,6 +25,7 @@ boot_splash/image="res://assets/ui/demarrage.png"
 
 GameSettings="*res://scripts/settings.gd"
 SaveManager="*res://scripts/save_manager.gd"
+Pad="*res://scripts/gamepad.gd"
 
 [display]
 

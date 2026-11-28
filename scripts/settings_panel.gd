@@ -62,6 +62,7 @@ func _ready() -> void:
 	add_child(tabs)
 	tabs.get_tab_bar().focus_mode = Control.FOCUS_ALL
 	_build_controls_tab()
+	_build_pad_tab()
 	_build_video_tab()
 	_build_audio_tab()
 	_build_ui_tab()
@@ -74,6 +75,10 @@ func focus_first() -> void:
 
 
 func _process(delta: float) -> void:
+	if pad_capturing != "":
+		pad_capture_t -= delta
+		if pad_capture_t <= 0.0:
+			cancel_pad_capture()
 	if confirm_box.visible:
 		confirm_time -= delta
 		confirm_label.text = "Conserver ces réglages d'affichage ? Retour automatique dans %d s." % maxi(0, ceili(confirm_time))
@@ -218,6 +223,27 @@ func cancel_capture() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if pad_capturing != "":
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			cancel_pad_capture()
+			return
+		var pb := _pad_event_binding(event)
+		if not pb.is_empty():
+			get_viewport().set_input_as_handled()
+			try_assign_pad(pad_capturing, pb)
+			return
+	# LB / RB : onglet précédent / suivant
+	if event is InputEventJoypadButton and event.pressed and is_visible_in_tree() and pad_capturing == "":
+		var d := 0
+		if event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			d = -1
+		elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+			d = 1
+		if d != 0:
+			tabs.current_tab = posmod(tabs.current_tab + d, tabs.get_tab_count())
+			get_viewport().set_input_as_handled()
+			return
 	if capturing == "" or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var code: int = event.keycode
@@ -286,11 +312,127 @@ func consume_escape() -> bool:
 	if capturing != "":
 		cancel_capture()
 		return true
+	if pad_capturing != "":
+		cancel_pad_capture()
+		return true
 	return false
 
 
 func is_busy() -> bool:
-	return confirm_box.visible or capturing != "" or not conflict.is_empty()
+	return confirm_box.visible or capturing != "" or pad_capturing != "" or not conflict.is_empty()
+
+
+# ---------- onglet Manette ----------
+
+var pad_buttons := {}
+var pad_capturing := ""
+var pad_capture_t := 0.0
+var pad_status: Label
+var pad_info: Label
+const PAD_CAPTURE_SECONDS := 8.0
+
+
+func _build_pad_tab() -> void:
+	var t := _tab()
+	t.name = "Manette"
+	pad_info = Style.wrap_label("", Style.FS_SMALL, Style.TEXT_2, 760)
+	t.add_child(pad_info)
+	for a in Pad.ACTIONS:
+		var id: String = a["id"]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(300, 40)
+		b.add_theme_font_override("font", Style.mono_font())
+		b.pressed.connect(func(): begin_pad_capture(id))
+		_row(t, a["label"], b)
+		pad_buttons[id] = b
+	t.add_child(Style.label("Fixes : sticks = déplacement et regard · croix directionnelle = navigation · Menu = pause", Style.FS_SMALL, Style.TEXT_3))
+	_slider(t, "Sensibilité du regard", "pad_sens", 0.3, 3.0, 0.05, func(v: float) -> String: return "×%.2f" % v, func(v: float): Pad.set_look_sens(v))
+	var inv := _check("Inverser l'axe vertical du stick droit", func(v: bool): Pad.set_invert_y(v))
+	ctl["pad_invert"] = inv
+	_row(t, "Axe vertical", inv)
+	_slider(t, "Zone morte du stick gauche", "pad_dzl", 0.05, 0.5, 0.01, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float): Pad.set_deadzone(true, v))
+	_slider(t, "Zone morte du stick droit", "pad_dzr", 0.05, 0.5, 0.01, func(v: float) -> String: return "%d %%" % roundi(v * 100.0), func(v: float): Pad.set_deadzone(false, v))
+	pad_status = Style.label("", Style.FS_SMALL, Style.TEXT_2)
+	t.add_child(pad_status)
+	var reset := Button.new()
+	reset.text = "Rétablir la manette par défaut"
+	reset.custom_minimum_size = Vector2(320, 42)
+	reset.pressed.connect(func():
+		cancel_pad_capture(false)
+		Pad.reset_pad()
+		pad_status.text = "Commandes de la manette rétablies par défaut."
+		_sync_pad())
+	t.add_child(reset)
+	ctl["pad_reset"] = reset
+	Pad.pad_plugged.connect(func(_n: String, _c: bool, _w: bool): _sync_pad())
+	Pad.device_changed.connect(func(_k: int): _sync_pad())
+
+
+func begin_pad_capture(action: String) -> void:
+	cancel_pad_capture(false)
+	pad_capturing = action
+	pad_capture_t = PAD_CAPTURE_SECONDS
+	_sync_pad()
+	pad_status.text = "Appuie sur le nouveau bouton pour « %s » (Échap ou %d s : annuler)." % [Pad.label_of(action), int(PAD_CAPTURE_SECONDS)]
+
+
+func cancel_pad_capture(say := true) -> void:
+	if pad_capturing == "":
+		return
+	pad_capturing = ""
+	if say and pad_status != null:
+		pad_status.text = "Saisie annulée."
+	_sync_pad()
+
+
+func try_assign_pad(action: String, b: Dictionary) -> String:
+	# Retourne "reserved", "same", "assigned" ou "swapped:<action>" (jamais deux actions sur le même bouton).
+	if int(Pad.bindings[action]["i"]) == int(b["i"]) and str(Pad.bindings[action]["k"]) == str(b["k"]):
+		pad_capturing = ""
+		pad_status.text = "Bouton inchangé."
+		_sync_pad()
+		return "same"
+	var other: String = Pad.assign(action, b)
+	pad_capturing = ""
+	if other == "reserved":
+		pad_status.text = "Ce bouton sert à la navigation (croix directionnelle, Menu) : choisis-en un autre."
+		_sync_pad()
+		return "reserved"
+	if other == "":
+		pad_status.text = "« %s » : %s." % [Pad.label_of(action), Pad.binding_text(b)]
+	else:
+		pad_status.text = "Échangé : « %s » = %s, « %s » = %s." % [Pad.label_of(action), Pad.binding_text(b), Pad.label_of(other), Pad.binding_text(Pad.bindings[other])]
+	GameSettings.play_sfx("click")
+	_sync_pad()
+	return "assigned" if other == "" else "swapped:" + other
+
+
+func _pad_event_binding(event: InputEvent) -> Dictionary:
+	if event is InputEventJoypadButton and event.pressed:
+		return {"k": "b", "i": event.button_index, "s": 1.0}
+	if event is InputEventJoypadMotion and absf(event.axis_value) >= 0.7 and (event.axis == JOY_AXIS_TRIGGER_LEFT or event.axis == JOY_AXIS_TRIGGER_RIGHT):
+		return {"k": "a", "i": event.axis, "s": 1.0}
+	return {}
+
+
+func _sync_pad() -> void:
+	if pad_info == null:
+		return
+	var names: Array = []
+	for d in Pad.pads():
+		names.append(Input.get_joy_name(int(d)))
+	if Pad.test_pad_name != "":
+		names = [Pad.test_pad_name]
+	pad_info.text = ("Manette détectée : %s (%s). Les boutons ci-dessous s'affichent comme sur ta manette." % [", ".join(names), Pad.kind_name(Pad._pad_kind)]) if not names.is_empty() \
+		else "Aucune manette détectée. Branche-la (USB ou Bluetooth) : le jeu la reconnaît tout de suite, sans redémarrer."
+	for id in pad_buttons:
+		var b: Button = pad_buttons[id]
+		b.text = "Appuie sur un bouton…" if pad_capturing == id else Pad.binding_text(Pad.bindings[id])
+	if ctl.has("pad_sens"):
+		_set_slider("pad_sens", Pad.look_sens)
+		(ctl["pad_invert"] as CheckBox).set_pressed_no_signal(Pad.invert_y)
+		_set_slider("pad_dzl", Pad.dz_left)
+		_set_slider("pad_dzr", Pad.dz_right)
 
 
 # ---------- onglet Vidéo ----------
@@ -424,6 +566,7 @@ func _build_ui_tab() -> void:
 
 func _sync_all() -> void:
 	_sync_controls()
+	_sync_pad()
 	_sync_video()
 	_sync_audio()
 	_sync_ui()
@@ -435,7 +578,7 @@ func _sync_controls() -> void:
 		if capturing == id:
 			b.text = "Appuie sur une touche…"
 		else:
-			b.text = GameSettings.key_text(id)
+			b.text = GameSettings.keycode_text(int(GameSettings.bindings[id]))
 
 
 func _sync_video() -> void:

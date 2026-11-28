@@ -6,6 +6,7 @@ const WorldScript := preload("res://scripts/world.gd")
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const AutotestScript := preload("res://scripts/autotest.gd")
 const Chargement := preload("res://scripts/chargement.gd")
+const VirtualKeyboard := preload("res://scripts/virtual_keyboard.gd")
 const GAME_SCENE := "res://scenes/main.tscn"
 
 var current := "main"
@@ -102,12 +103,11 @@ func _ready() -> void:
 	host = VBoxContainer.new()
 	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(host)
-	var hints := HBoxContainer.new()
-	hints.add_theme_constant_override("separation", Style.SP_32)
-	hints.add_child(Style.hint("↑↓", "Naviguer"))
-	hints.add_child(Style.hint("Entrée", "Valider"))
-	hints.add_child(Style.hint("Échap", "Retour"))
-	col.add_child(hints)
+	hints_box = HBoxContainer.new()
+	hints_box.add_theme_constant_override("separation", Style.SP_32)
+	col.add_child(hints_box)
+	_fill_hints()
+	Pad.device_changed.connect(func(_k): _fill_hints())
 
 	_build_main_page()
 	_build_load_page()
@@ -121,6 +121,20 @@ func _ready() -> void:
 			var at := AutotestScript.new()
 			add_child(at)
 			at.run_menu(self, a.get_slice("=", 1))
+
+
+var hints_box: HBoxContainer
+var keyboard: ColorRect
+
+
+func _fill_hints() -> void:
+	for c in hints_box.get_children():
+		hints_box.remove_child(c)
+		c.queue_free()
+	var pad: bool = Pad.pad_active()
+	hints_box.add_child(Style.hint("Croix directionnelle" if pad else "↑↓", "Naviguer"))
+	hints_box.add_child(Style.hint(Pad.glyph("ui_accept") if pad else "Entrée", "Valider"))
+	hints_box.add_child(Style.hint(Pad.glyph("ui_cancel") if pad else "Échap", "Retour"))
 
 
 func _process(delta: float) -> void:
@@ -315,7 +329,15 @@ func _fill_new_list() -> void:
 			e.max_length = SaveManager.MAX_NAME
 			e.custom_minimum_size = Vector2(280, 44)
 			e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			e.text_submitted.connect(func(_t: String): _create_from_ui(slot))
+			e.text_submitted.connect(func(_t: String):
+				if Pad.pad_active():
+					open_keyboard(slot)       # à la manette, « valider » dans le champ ouvre le clavier virtuel
+				else:
+					_create_from_ui(slot))
+			e.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventJoypadButton and ev.pressed and ev.button_index == JOY_BUTTON_A:
+					e.accept_event()
+					open_keyboard(slot))
 			h.add_child(e)
 			name_edits[slot] = e
 			var go := Button.new()
@@ -361,6 +383,24 @@ func show_page(id: String) -> void:
 					break
 
 
+func open_keyboard(slot: int) -> void:
+	var e: LineEdit = name_edits.get(slot)
+	if e == null:
+		return
+	if keyboard == null:
+		keyboard = VirtualKeyboard.new()
+		add_child(keyboard)
+	for c in keyboard.submitted.get_connections():
+		keyboard.submitted.disconnect(c["callable"])
+	for c in keyboard.cancelled.get_connections():
+		keyboard.cancelled.disconnect(c["callable"])
+	keyboard.submitted.connect(func(t: String):
+		e.text = t
+		_safe_focus.call_deferred(e))
+	keyboard.cancelled.connect(func(): _safe_focus.call_deferred(e))
+	keyboard.open(e.text, SaveManager.MAX_NAME)
+
+
 func _safe_focus(c: Control) -> void:
 	if is_instance_valid(c) and c.is_inside_tree() and c.is_visible_in_tree():
 		c.grab_focus()
@@ -378,6 +418,8 @@ func _first_button(n: Node) -> Button:
 
 func _input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel") or event.is_echo():
+		return
+	if keyboard != null and keyboard.is_open:
 		return
 	get_viewport().set_input_as_handled()
 	if delete_overlay.visible:

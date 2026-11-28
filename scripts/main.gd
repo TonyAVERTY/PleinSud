@@ -306,6 +306,8 @@ func _ready() -> void:
 	add_child(pause_menu)
 	pause_menu.setup(self)
 	GameSettings.bindings_changed.connect(func(): _emit_interaction(true))
+	Pad.device_changed.connect(func(_k): _emit_interaction(true))
+	Pad.pad_plugged.connect(_on_pad_plugged)
 
 	var data: Dictionary = SaveManager.current_data if SaveManager.active_slot > 0 else {}
 	var fresh := false
@@ -620,6 +622,23 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("view"):
 		if not event.is_echo() and _can_act():
 			change_view()
+	elif event.is_action_pressed("pause"):
+		# Menu / Options de la manette : ferme ce qui est ouvert, sinon ouvre la pause
+		if not event.is_echo() and not busy and not pause_open:
+			if dialog_open and bool(_dialog.get("cancel", true)):
+				_close_dialog()
+			elif metro_open:
+				close_metro()
+			elif phone_open:
+				toggle_phone()
+			elif not dialog_open:
+				open_pause()
+	elif event is InputEventJoypadButton and event.pressed and event.is_action_pressed("attack"):
+		if _can_act():
+			attack()
+	elif event.is_action_pressed("slot_prev") or event.is_action_pressed("slot_next"):
+		if not event.is_echo() and _can_act():
+			cycle_slot(-1 if event.is_action_pressed("slot_prev") else 1)
 	elif event.is_action_pressed("ui_cancel"):
 		if not event.is_echo() and not busy:
 			if dialog_open:
@@ -629,8 +648,8 @@ func _input(event: InputEvent) -> void:
 				close_metro()
 			elif phone_open:
 				toggle_phone()           # 1er appui : on ferme le téléphone
-			else:
-				open_pause()
+			elif not (event is InputEventJoypadButton):
+				open_pause()             # à la manette, B ne met pas en pause (il sert à s'accroupir) : c'est Menu
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var pk: int = event.physical_keycode
 		if pk >= KEY_1 and pk <= KEY_9 and _can_act():
@@ -954,6 +973,17 @@ func ride(opt: Dictionary) -> bool:
 	_set_mouse(true)
 	rode.emit(dest)
 	return true
+
+
+func _on_pad_plugged(pad_name: String, connected: bool, was_active := false) -> void:
+	if finished:
+		return
+	if connected:
+		ui.toast("Manette connectée : %s." % pad_name, 3.5)
+	else:
+		ui.toast("Manette déconnectée : %s. Rebranche-la ou joue au clavier." % pad_name, 5.0)
+		if was_active and not pause_open and not busy:
+			open_pause()               # on ne laisse pas le jeu tourner sans commandes
 
 
 func _sync_referrals() -> void:
@@ -3340,6 +3370,7 @@ func _process(delta: float) -> void:
 				if ann != "":
 					ui.toast(ann, 6.0)
 	_emit_interaction()
+	ui.process_pad_focus(delta)
 	_update_zone()
 	_update_fx()
 	_check_arrest(delta)

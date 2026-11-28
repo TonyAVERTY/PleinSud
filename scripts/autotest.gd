@@ -175,6 +175,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_economy(game)
 		"posture":
 			await _test_posture(game)
+		"manette":
+			await _test_pad(game)
 		"fenetre_bureau":
 			await _shots_desk_window(game)
 		"porte_verrou":
@@ -424,6 +426,380 @@ func _test_posture(game: Node) -> void:
 	_check(not game.cop_sees_player(cop), "porte du studio fermée : le policier ne voit pas à l'intérieur")
 	game._calm_all()
 	game.search_seconds = Balance.COP_SEARCH_SECONDS
+
+
+func _jb(index: int, pressed := true) -> InputEventJoypadButton:
+	var e := InputEventJoypadButton.new()
+	e.device = 0
+	e.button_index = index
+	e.pressed = pressed
+	return e
+
+
+func _ja(axis: int, value: float) -> InputEventJoypadMotion:
+	var e := InputEventJoypadMotion.new()
+	e.device = 0
+	e.axis = axis
+	e.axis_value = value
+	return e
+
+
+func _padtap(index: int) -> void:
+	Input.parse_input_event(_jb(index, true))
+	await get_tree().process_frame
+	Input.parse_input_event(_jb(index, false))
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _has_pad_event(action: String, index: int, axis := false) -> bool:
+	for ev in InputMap.action_get_events(action):
+		if axis and ev is InputEventJoypadMotion and ev.axis == index:
+			return true
+		if not axis and ev is InputEventJoypadButton and ev.button_index == index:
+			return true
+	return false
+
+
+func _test_pad(game: Node) -> void:
+	# Manette : actions de l'Input Map, jeu complet, glyphes, navigation des écrans, branchement à chaud, remappage, récupération.
+	# Les entrées sont SIMULÉES (événements de manette injectés) : aucune manette physique n'est utilisée ici.
+	await _frames(5)
+	var p = game.player
+	var c = game.camp
+	game._arrest_cd = 1.0e9
+	c.door["open"] = true
+	game.world.set_door(true)
+	Pad.reset_pad()
+	# ---- 1. actions de l'Input Map
+	var ok := true
+	for a in Pad.ACTIONS:
+		var b: Dictionary = a["default"]
+		ok = ok and _has_pad_event(a["id"], int(b["i"]), str(b["k"]) == "a")
+	_check(ok, "les %d actions de jeu ont leur bouton de manette dans l'Input Map" % Pad.ACTIONS.size())
+	_check(_has_pad_event("move_forward", JOY_AXIS_LEFT_Y, true) and _has_pad_event("look_left", JOY_AXIS_RIGHT_X, true) and _has_pad_event("pause", JOY_BUTTON_START), "stick gauche = déplacement, stick droit = regard, Menu = pause")
+	var kb_ok := false
+	for ev in InputMap.action_get_events("interact"):
+		if ev is InputEventKey:
+			kb_ok = true
+	_check(kb_ok, "le clavier garde sa touche pour la même action (les deux coexistent)")
+	var mouse_ok := false
+	for ev in InputMap.action_get_events("attack"):
+		if ev is InputEventMouseButton:
+			mouse_ok = true
+	_check(mouse_ok, "« Frapper » garde le clic de souris")
+	# ---- 2. déplacement et regard au stick
+	p.global_position = Vector3(2.0, 0.05, 5.0)
+	p.rotation.y = 0.0
+	await _frames(4)
+	var z0: float = p.global_position.z
+	Input.parse_input_event(_ja(JOY_AXIS_LEFT_Y, -1.0))
+	await _frames(20)
+	_check(p.global_position.z < z0 - 0.5, "stick gauche vers l'avant : le joueur avance (%.2f m)" % (z0 - p.global_position.z))
+	Input.parse_input_event(_ja(JOY_AXIS_LEFT_Y, 0.0))
+	await _frames(8)
+	var yaw0: float = p.rotation.y
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 1.0))
+	await _frames(20)
+	var turned: float = yaw0 - p.rotation.y
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
+	await _frames(4)
+	_check(turned > 0.3, "stick droit vers la droite : le regard tourne à droite (%.2f rad)" % turned)
+	var pitch0: float = p.pitch
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, -1.0))
+	await _frames(15)
+	var up: float = p.pitch - pitch0
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, 0.0))
+	await _frames(4)
+	_check(up > 0.1, "stick droit vers le haut : le regard monte")
+	Pad.set_invert_y(true)
+	pitch0 = p.pitch
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, -1.0))
+	await _frames(15)
+	var down: float = p.pitch - pitch0
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, 0.0))
+	await _frames(4)
+	_check(down < -0.1, "axe vertical inversé : le même mouvement baisse le regard")
+	Pad.set_invert_y(false)
+	p.set_pitch(0.0)
+	Pad.set_look_sens(2.0)
+	yaw0 = p.rotation.y
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 1.0))
+	await _frames(20)
+	var turned2: float = yaw0 - p.rotation.y
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
+	await _frames(4)
+	_check(turned2 > turned * 1.4, "sensibilité ×2 : le regard tourne nettement plus vite (%.2f contre %.2f rad)" % [turned2, turned])
+	Pad.set_look_sens(1.0)
+	Pad.set_deadzone(false, 0.5)
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.4))
+	await _frames(3)
+	_check(Pad.look_vector() == Vector2.ZERO, "zone morte de 50 % : un stick à 40 % ne bouge pas le regard")
+	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
+	Pad.set_deadzone(false, 0.15)
+	# ---- 3. boutons : saut, accroupi (maintenu), sprint, objets, téléphone
+	Input.parse_input_event(_jb(JOY_BUTTON_B, true))
+	await _frames(25)
+	_check(p.crouching and not game.pause_open, "B maintenu : accroupi, et ne met PAS le jeu en pause")
+	Input.parse_input_event(_jb(JOY_BUTTON_B, false))
+	await _frames(30)
+	_check(not p.crouching, "B relâché : debout")
+	var sel0: int = game.inventory.selected
+	await _padtap(JOY_BUTTON_RIGHT_SHOULDER)
+	var sel1: int = game.inventory.selected
+	await _padtap(JOY_BUTTON_LEFT_SHOULDER)
+	_check(sel1 == posmod(sel0 + 1, game.inventory.SIZE) and game.inventory.selected == sel0, "RB / LB : objet suivant / précédent")
+	await _padtap(JOY_BUTTON_Y)
+	_check(game.phone_open, "Y : ouvre le téléphone")
+	# ---- 4. navigation du téléphone
+	game.ui.pad_focus_pass()
+	await _frames(3)
+	var fo := get_viewport().gui_get_focus_owner()
+	_check(fo != null and game.ui.phone.is_ancestor_of(fo), "téléphone : un bouton est sélectionné d'office à la manette")
+	var tab0: String = game.ui._tab
+	await _padtap(JOY_BUTTON_RIGHT_SHOULDER)
+	_check(game.ui._tab != tab0, "RB dans le téléphone : onglet suivant (%s → %s)" % [tab0, game.ui._tab])
+	await _padtap(JOY_BUTTON_LEFT_SHOULDER)
+	_check(game.ui._tab == tab0, "LB : onglet précédent")
+	game.ui.pad_focus_pass()
+	await _frames(3)
+	var f1 := get_viewport().gui_get_focus_owner()
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	await _padtap(JOY_BUTTON_DPAD_RIGHT)
+	var f2 := get_viewport().gui_get_focus_owner()
+	_check(f2 != null and f2 != f1, "croix directionnelle : la sélection se déplace")
+	Input.parse_input_event(_jb(JOY_BUTTON_B, true))
+	await get_tree().process_frame
+	Input.parse_input_event(_jb(JOY_BUTTON_B, false))
+	await _frames(3)
+	_check(not game.phone_open, "B : ferme le téléphone")
+	# ---- 5. dialogue : choisir une réponse à la manette
+	var picked := [-1]
+	game.ui.dialog_choice.connect(func(i: int): picked[0] = i, CONNECT_ONE_SHOT)
+	game.open_dialog("Malo", "« Alors. »", [{"label": "Un", "do": "close"}, {"label": "Deux", "do": "close"}, {"label": "Trois", "do": "close"}], false)
+	game.ui.pad_focus_pass()
+	await _frames(3)
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	await _padtap(JOY_BUTTON_A)
+	await _frames(3)
+	_check(picked[0] == 1 and not game.dialog_open, "dialogue : bas puis A choisit la 2e réponse (choisie : %d)" % picked[0])
+	# annulation par B pour un dialogue annulable
+	game.open_dialog("Yanis", "Salut.", [{"label": "Ok", "do": "close"}], true)
+	await _frames(2)
+	await _padtap(JOY_BUTTON_B)
+	_check(not game.dialog_open, "dialogue annulable : B le ferme")
+	# ---- 6. pause : Menu ouvre, B referme ; focus sur le menu
+	await _padtap(JOY_BUTTON_START)
+	await _frames(3)
+	_check(game.pause_open, "Menu : ouvre la pause")
+	var pf := get_viewport().gui_get_focus_owner()
+	_check(pf != null and pf is Button, "pause : un bouton est sélectionné")
+	await _padtap(JOY_BUTTON_B)
+	await _frames(3)
+	_check(not game.pause_open and game.player.controls_enabled, "B : reprend la partie")
+	# ---- 7. glyphes selon le périphérique réellement utilisé
+	Pad.test_pad_name = "PS5 Controller"
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	_check(Pad.kind == Pad.PLAYSTATION and GameSettings.key_text("interact") == "Carré" and GameSettings.key_text("jump") == "Croix", "DualSense : glyphes PlayStation (Carré = interagir, Croix = sauter)")
+	game.ui._on_bindings_changed()
+	_check(game.ui._notice_key.text == GameSettings.key_text("toggle_phone") and game.ui._notice_key.text == "Triangle", "l'aide à l'écran suit : téléphone = Triangle")
+	Pad.test_pad_name = "Xbox Wireless Controller"
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	_check(Pad.kind == Pad.XBOX and GameSettings.key_text("interact") == "X" and GameSettings.key_text("attack") == "RT", "manette Xbox : X, RT")
+	Pad.test_pad_name = "USB Gamepad"
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	_check(Pad.kind == Pad.GENERIC and GameSettings.key_text("interact") == "Bouton 3", "manette générique : « Bouton 3 »")
+	await get_tree().create_timer(0.5).timeout
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_Z
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _frames(3)
+	_check(Pad.kind == Pad.KEYBOARD and GameSettings.key_text("interact") == "E", "une touche du clavier : retour aux touches")
+	# pas de clignotement : rafale d'entrées alternées = au plus un changement
+	var changes := [0]
+	var cb := func(_k: int): changes[0] += 1
+	Pad.device_changed.connect(cb)
+	await get_tree().create_timer(0.5).timeout
+	for i in range(12):
+		Input.parse_input_event(_jb(JOY_BUTTON_A, true))
+		var kk := InputEventKey.new()
+		kk.keycode = KEY_Q
+		kk.pressed = true
+		Input.parse_input_event(kk)
+	await _frames(4)
+	Pad.device_changed.disconnect(cb)
+	_check(changes[0] <= 1, "rafale manette/clavier en alternance : %d changement de glyphes (pas de clignotement)" % changes[0])
+	# une dérive de stick (valeur faible) ne change pas de périphérique
+	await get_tree().create_timer(0.5).timeout
+	Input.parse_input_event(kk_event(KEY_Q))
+	await _frames(3)
+	var before: int = Pad.kind
+	Input.parse_input_event(_ja(JOY_AXIS_LEFT_X, 0.15))
+	await _frames(3)
+	_check(Pad.kind == before and before == Pad.KEYBOARD, "une légère dérive du stick ne compte pas comme une action")
+	Input.parse_input_event(_ja(JOY_AXIS_LEFT_X, 0.0))
+	# ---- 8. branchement et débranchement à chaud
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	_check(Pad.pad_active(), "manette utilisée")
+	var plugged := []
+	Pad.pad_plugged.connect(func(n: String, cn: bool, wa: bool): plugged.append([n, cn, wa]), CONNECT_ONE_SHOT)
+	Pad.test_pad_name = ""
+	Pad._on_joy(7, false)
+	await _frames(4)
+	_check(plugged.size() == 1 and plugged[0][1] == false and plugged[0][2] == true, "débranchement signalé (manette active)")
+	_check(not Pad.pad_active() and game.pause_open, "débranchée en jeu : retour aux touches et jeu mis en pause")
+	game.close_pause()
+	await _frames(3)
+	Pad._on_joy(7, true)
+	await _frames(3)
+	_check(not game.pause_open, "rebranchement : annonce sans bloquer le jeu")
+	# ---- 9. remappage, conflits, sauvegarde, récupération
+	Pad.reset_pad()
+	var before_i: Dictionary = Pad.bindings["interact"].duplicate()
+	var before_j: Dictionary = Pad.bindings["jump"].duplicate()
+	_check(Pad.assign("interact", {"k": "b", "i": JOY_BUTTON_START}) == "reserved" and Pad.bindings["interact"] == before_i, "Menu / croix directionnelle : réservés, refusés")
+	var sw: String = Pad.assign("interact", {"k": "b", "i": int(before_j["i"])})
+	_check(sw == "jump" and Pad.bindings["interact"]["i"] == before_j["i"] and Pad.bindings["jump"]["i"] == before_i["i"], "conflit : les deux actions échangent leur bouton (aucune sans bouton)")
+	_check(_has_pad_event("interact", int(before_j["i"])) and not _has_pad_event("interact", int(before_i["i"])), "l'Input Map suit le remappage")
+	Input.parse_input_event(_jb(int(before_j["i"]), true))
+	await _frames(2)
+	_check(Input.is_action_pressed("interact"), "le nouveau bouton déclenche bien « Interagir »")
+	Input.parse_input_event(_jb(int(before_j["i"]), false))
+	await _frames(2)
+	GameSettings.save_now()
+	Pad._defaults()
+	Pad._load()
+	_check(Pad.bindings["interact"]["i"] == before_j["i"], "le remappage est conservé après rechargement des réglages")
+	Pad.assign("sprint", {"k": "b", "i": JOY_BUTTON_RIGHT_STICK})
+	Pad.set_look_sens(2.4)
+	Pad.set_invert_y(true)
+	GameSettings.save_now()
+	Pad._defaults()
+	Pad._load()
+	_check(Pad.bindings["sprint"]["i"] == JOY_BUTTON_RIGHT_STICK and absf(Pad.look_sens - 2.4) < 0.01 and Pad.invert_y, "sensibilité, inversion et boutons sauvegardés")
+	# récupération : mauvais remappage → combo de secours, ou bouton « rétablir »
+	Pad.assign("view", {"k": "b", "i": JOY_BUTTON_X})
+	Pad.test_combo = true
+	await get_tree().create_timer(Pad.RESET_HOLD + 0.5).timeout
+	Pad.test_combo = false
+	_check(Pad.bindings["interact"]["i"] == JOY_BUTTON_X and Pad.bindings["view"]["i"] == JOY_BUTTON_BACK and Pad.look_sens == 1.0, "Retour + Menu maintenus : tout revient aux réglages d'origine")
+	# l'onglet « Manette » des réglages
+	var sp = game.pause_menu.settings_panel
+	_check(sp.tabs.get_tab_count() == 5 and sp.tabs.get_tab_control(1).name == "Manette", "onglet « Manette » présent dans les réglages")
+	sp.begin_pad_capture("jump")
+	_check(sp.is_busy() and sp.pad_capturing == "jump", "saisie en cours : le bouton suivant sera attribué")
+	var r1: String = sp.try_assign_pad("jump", {"k": "b", "i": JOY_BUTTON_START})
+	_check(r1 == "reserved", "onglet : un bouton réservé est refusé")
+	sp.begin_pad_capture("jump")
+	var r2: String = sp.try_assign_pad("jump", {"k": "b", "i": JOY_BUTTON_LEFT_SHOULDER})
+	_check(r2.begins_with("swapped:") and sp.pad_buttons["jump"].text != "", "onglet : conflit résolu par échange (%s)" % r2)
+	sp.begin_pad_capture("jump")
+	sp.cancel_pad_capture()
+	_check(sp.pad_capturing == "", "saisie annulée")
+	(sp.ctl["pad_reset"] as Button).pressed.emit()
+	_check(Pad.bindings["jump"]["i"] == JOY_BUTTON_A and Pad.bindings["slot_prev"]["i"] == JOY_BUTTON_LEFT_SHOULDER, "bouton « Rétablir la manette par défaut »")
+	# ---- 10. métro / carte et réglages à la manette
+	await get_tree().create_timer(0.5).timeout
+	await _padtap(JOY_BUTTON_A)
+	game.open_metro("gares")
+	await _frames(3)
+	game.ui.pad_focus_pass()
+	await _frames(3)
+	var mf := get_viewport().gui_get_focus_owner()
+	_check(game.metro_open and mf is Button and game.ui.metro_panel.is_ancestor_of(mf), "métro : une destination est sélectionnée à la manette")
+	await _padtap(JOY_BUTTON_B)
+	_check(not game.metro_open, "B ferme le métro")
+	game.open_pause()
+	await _frames(3)
+	game.pause_menu.show_page("settings")
+	await _frames(3)
+	var t0: int = game.pause_menu.settings_panel.tabs.current_tab
+	await _padtap(JOY_BUTTON_RIGHT_SHOULDER)
+	_check(game.pause_menu.settings_panel.tabs.current_tab == t0 + 1, "réglages : RB passe à l'onglet suivant (Manette)")
+	await _padtap(JOY_BUTTON_LEFT_SHOULDER)
+	_check(game.pause_menu.settings_panel.tabs.current_tab == t0, "LB : onglet précédent")
+	game.close_pause()
+	await _frames(3)
+	Pad.test_pad_name = ""
+	Pad.reset_pad()
+
+
+func kk_event(code: int) -> InputEventKey:
+	var k := InputEventKey.new()
+	k.keycode = code
+	k.pressed = true
+	return k
+
+
+func _test_menu_pad(menu: Node) -> void:
+	# Menu principal à la manette : navigation, clavier virtuel pour nommer une sauvegarde. Entrées SIMULÉES.
+	_wipe_sandbox()
+	menu.refresh()
+	menu.show_page("main")
+	Pad.reset_pad()
+	await _frames(3)
+	await _padtap(JOY_BUTTON_A)
+	_check(Pad.pad_active(), "manette utilisée dans le menu")
+	var hint_txt := ""
+	for ch in menu.hints_box.find_children("*", "Label", true, false):
+		hint_txt += (ch as Label).text + "|"
+	_check("Croix directionnelle" in hint_txt and ("Bouton 1" in hint_txt or "A" in hint_txt or "Croix" in hint_txt), "aide du menu : glyphes de la manette (%s)" % hint_txt)
+	menu.show_page("main")
+	await _frames(4)
+	var f0 := get_viewport().gui_get_focus_owner()
+	_check(f0 is Button, "menu principal : un bouton est sélectionné")
+	await _padtap(JOY_BUTTON_DPAD_DOWN)
+	var f1 := get_viewport().gui_get_focus_owner()
+	_check(f1 != f0 and f1 is Button, "croix directionnelle : la sélection descend")
+	menu.btn_new.grab_focus()
+	await _frames(2)
+	await _padtap(JOY_BUTTON_A)
+	await _frames(3)
+	_check(menu.current == "new", "A sur « Nouvelle partie » : écran de création")
+	var slot: int = menu.name_edits.keys()[0]
+	var e: LineEdit = menu.name_edits[slot]
+	e.grab_focus()
+	await _frames(3)
+	var name0 := e.text
+	await _padtap(JOY_BUTTON_A)
+	await _frames(3)
+	_check(menu.keyboard != null and menu.keyboard.is_open and SaveManager.used_count() == 0, "A dans le champ du nom : le clavier virtuel s'ouvre, aucune partie créée")
+	var kf := get_viewport().gui_get_focus_owner()
+	_check(kf is Button and menu.keyboard.is_ancestor_of(kf), "clavier virtuel : une touche est sélectionnée")
+	for i in range(name0.length() + 2):
+		await _padtap(JOY_BUTTON_Y)
+	_check(menu.keyboard.text == "", "Y efface le nom actuel")
+	for ch in "tom":
+		for b in menu.keyboard.keys:
+			if b.get_meta("base") == ch:
+				b.pressed.emit()
+	_check(menu.keyboard.text == "Tom", "touches du clavier : « Tom » (majuscule au début)")
+	await _padtap(JOY_BUTTON_X)
+	for b in menu.keyboard.keys:
+		if b.get_meta("base") == "é":
+			b.pressed.emit()
+	_check(menu.keyboard.text == "Tom é", "espace (X) et lettre accentuée")
+	await _padtap(JOY_BUTTON_DPAD_RIGHT)
+	var kf2 := get_viewport().gui_get_focus_owner()
+	_check(kf2 != kf, "la croix directionnelle déplace la sélection dans le clavier")
+	await _padtap(JOY_BUTTON_START)
+	await _frames(3)
+	_check(not menu.keyboard.is_open and e.text == "Tom é" and SaveManager.used_count() == 0, "Menu valide : le champ reçoit « Tom é », la partie n'est pas encore créée")
+	_check(get_viewport().gui_get_focus_owner() == e, "le focus revient sur le champ")
+	await _padtap(JOY_BUTTON_A)
+	await _frames(2)
+	await _padtap(JOY_BUTTON_B)
+	await _frames(3)
+	_check(not menu.keyboard.is_open and e.text == "Tom é", "B ferme le clavier sans rien changer")
+	_check(menu.create_game(slot, e.text, false) == "" and SaveManager.read_slot(slot)["data"]["name"] == "Tom é", "la partie porte bien le nom saisi à la manette")
+	_wipe_sandbox()
+	print("== résultat pad_menu : ", "OK" if failures == 0 else "%d échec(s)" % failures)
+	get_tree().quit(0 if failures == 0 else 1)
 
 
 func _sim_day(c, day: int) -> int:
@@ -3973,6 +4349,9 @@ func run_menu(menu: Node, mode: String) -> void:
 		await _shots_menu(menu)
 		_wipe_sandbox()
 		get_tree().quit(0)
+		return
+	if mode == "pad_menu":
+		await _test_menu_pad(menu)
 		return
 	print("== autotest menu : ", mode)
 	_wipe_sandbox()

@@ -132,6 +132,7 @@ func setup(offers_data: Dictionary) -> void:
 	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameSettings.ui_changed.connect(_on_ui_changed)
 	GameSettings.bindings_changed.connect(_on_bindings_changed)
+	Pad.device_changed.connect(func(_k): _on_bindings_changed(); pad_focus_pass())
 
 
 func bind(game: Node) -> void:
@@ -850,6 +851,99 @@ func hide_metro() -> void:
 	metro_panel.visible = false
 	_phone_open = false
 	_apply_visibility()
+
+
+# ---------- manette : sélection au focus dans les panneaux (les boutons n'ont pas de focus à la souris) ----------
+
+var _pad_focus_text := ""
+var _pad_focus_t := 0.0
+
+
+func _pad_root() -> Control:
+	if dialog_panel != null and dialog_panel.visible:
+		return dialog_panel
+	if metro_panel != null and metro_panel.visible:
+		return metro_panel
+	if card_root != null and card_root.visible:
+		return card_root
+	if bilan != null and bilan.visible:
+		return bilan
+	if phone != null and phone.visible:
+		return phone
+	return null
+
+
+func _set_focusable(n: Node, on: bool) -> void:
+	if n is Button and not (n as Button).disabled:
+		(n as Button).focus_mode = Control.FOCUS_ALL if on else Control.FOCUS_NONE
+	elif n is ScrollContainer:
+		(n as ScrollContainer).follow_focus = true
+	for c in n.get_children():
+		_set_focusable(c, on)
+
+
+func _focusables(n: Node, out: Array) -> void:
+	if n is Button and (n as Button).is_visible_in_tree() and (n as Button).focus_mode == Control.FOCUS_ALL and not (n as Button).disabled:
+		out.append(n)
+	for c in n.get_children():
+		_focusables(c, out)
+
+
+func pad_focus_pass() -> void:
+	# Manette active : chaque bouton du panneau ouvert devient sélectionnable, un bouton a toujours le focus (le même après une
+	# reconstruction du téléphone). Clavier et souris : on retire le focus pour ne pas afficher d'anneau après un clic.
+	var root := _pad_root()
+	if root == null:
+		return
+	var on: bool = Pad.pad_active()
+	_set_focusable(root, on)
+	var fo := get_viewport().gui_get_focus_owner()
+	if not on:
+		if fo != null and root.is_ancestor_of(fo):
+			fo.release_focus()
+		return
+	if fo != null and root.is_ancestor_of(fo) and fo.is_visible_in_tree():
+		_pad_focus_text = (fo as Button).text if fo is Button else ""
+		return
+	var list: Array = []
+	_focusables(root, list)
+	if list.is_empty():
+		return
+	var target: Button = list[0]
+	for b in list:
+		if _pad_focus_text != "" and (b as Button).text == _pad_focus_text:
+			target = b
+			break
+	target.grab_focus()
+
+
+func process_pad_focus(delta: float) -> void:
+	_pad_focus_t -= delta
+	if _pad_focus_t <= 0.0:
+		_pad_focus_t = 0.2
+		pad_focus_pass()
+
+
+func _phone_tab_ids() -> Array:
+	var ids: Array = ["daily", "demandes", "messages", "clients", "stock", "bank"]
+	if _last_state.get("crypto", false):
+		ids = ["dash", "daily", "messages", "clients", "stock", "bank"]
+	return ids
+
+
+func _input(event: InputEvent) -> void:
+	# LB / RB : onglet précédent / suivant du téléphone
+	if phone != null and phone.visible and event is InputEventJoypadButton and event.pressed:
+		var d := 0
+		if event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			d = -1
+		elif event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+			d = 1
+		if d != 0:
+			var ids := _phone_tab_ids()
+			var i := ids.find(_tab)
+			show_tab(ids[posmod((i if i >= 0 else 0) + d, ids.size())])
+			get_viewport().set_input_as_handled()
 
 
 func show_tab(tab: String) -> void:
