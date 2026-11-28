@@ -2526,7 +2526,7 @@ func _test_view(game: Node) -> void:
 	var fdot: float = (-p.cam.global_transform.basis.z).dot(p.look_dir())
 	_check(p.view_mode == 2 and d2 > 1.5 and fdot < -0.9, "F5 : vue de face (caméra retournée) mode=%d dist=%.2f dot=%.2f" % [p.view_mode, d2, fdot])
 	await _tap(KEY_F5)
-	_check(p.view_mode == 0 and p.cam.position.length() < 0.01, "F5 : retour première personne")
+	_check(p.view_mode == 0 and p.cam.global_position.distance_to(p.head.global_position) < 0.05, "F5 : retour première personne (caméra aux yeux)")
 	# dans le studio, la caméra ne traverse pas les murs
 	p.global_position = Vector3(1.5, 0.05, -1.7)
 	p.rotation.y = 0.0
@@ -6381,7 +6381,14 @@ func _cam_series(game: Node, pos: Vector3, yaw: float, move: String, turn_rate: 
 	var sph := SphereShape3D.new()
 	sph.radius = 0.06
 	for i in range(n):
-		await get_tree().process_frame
+		# la fenêtre de test peut perdre le focus : Godot relâche alors les touches simulées, on les maintient
+		for a in (["move_forward" if move == "sprint" else move] if move != "" else []) + (["sprint"] if move == "sprint" else []) + (["crouch"] if crouch else []):
+			if not Input.is_action_pressed(a):
+				Input.action_press(a)
+		if DisplayServer.get_name() == "headless":
+			await get_tree().process_frame             # sans rendu : état de l'image précédente (décalage constant)
+		else:
+			await RenderingServer.frame_pre_draw         # état réellement dessiné
 		var now := Time.get_ticks_usec()
 		var dt := float(now - last_t) / 1.0e6
 		last_t = now
@@ -6428,14 +6435,37 @@ func _sonde_camera(game: Node) -> void:
 	game.world.set_time(game.minutes)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	print("  physique : %d Hz, interpolation : %s" % [Engine.physics_ticks_per_second, str(get_tree().physics_interpolation)])
-	var street := Vector3(-6.0, 0.05, 3.4)
-	for fps in [60, 144, 0]:
+	# voie dégagée sur 16 m (sans potelet ni mobilier) pour mesurer un déplacement continu
+	var street := Vector3(-8.0, 0.05, 3.4)
+	var space0: PhysicsDirectSpaceState3D = game.player.get_world_3d().direct_space_state
+	var capq := PhysicsShapeQueryParameters3D.new()
+	var capsh := CapsuleShape3D.new()
+	capsh.radius = 0.45
+	capsh.height = 1.6
+	capq.shape = capsh
+	capq.collision_mask = 3
+	for zi in range(0, 40):
+		var zz := 2.0 + zi * 0.2
+		var free := true
+		for xi in range(0, 33):
+			capq.transform = Transform3D(Basis(), Vector3(-8.0 + xi * 0.5, 0.95, zz))
+			if not space0.intersect_shape(capq, 1).is_empty():
+				free = false
+				break
+		if free:
+			street = Vector3(-8.0, 0.05, zz)
+			break
+	print("  voie dégagée : z = %.1f" % street.z)
+	var quick := OS.get_cmdline_user_args().has("--rapide")
+	for fps in ([60] if quick else [60, 144, 0]):
 		Engine.max_fps = fps
 		for sc in [["marche", "move_forward", false], ["course", "sprint", false], ["accroupi", "move_forward", true], ["arret", "", false]]:
 			var r: Dictionary = await _cam_series(game, street, -PI / 2.0, sc[1], 1.2, 180, 0, sc[2])
 			print("  [fps %s] %-9s vitesse cam. %.2f m/s, variation image à image %.0f %%, images figées %d/%d, saut vertical max %.3f m, caméra dans un mur %d" % [
 				("illimité" if fps == 0 else str(fps)), sc[0], r["mean"], r["cv"] * 100.0, r["stalls"], r["n"], r["eye_jump"], r["clip"]])
 		print("  [fps %s] fps mesurés : %.0f" % [("illimité" if fps == 0 else str(fps)), Engine.get_frames_per_second()])
+	if quick:
+		return
 	Engine.max_fps = 144
 	# près des murs et dans l'encadrement : rotations lentes et rapides, 1re personne et vue de dos / face
 	var places := {
@@ -6625,3 +6655,90 @@ func _shots_interieurs(game: Node) -> void:
 			p.set_pitch(0.25)
 			await _frames(8)
 			await _shot("int_%s_%d" % [id, i])
+
+
+func _test_camera(game: Node) -> void:
+	# Caméra : hauteur stable en marchant et en courant (balancement léger seulement), marche franchie sans saut,
+	# position lissée entre deux pas de physique, balancement désactivable.
+	var p = game.player
+	game._spy_cd = 1.0e9
+	for kind in ["h", "f"]:
+		game.set_hero(kind, "Test")
+		p.global_position = Vector3(-8.0, 0.05, 2.2)
+		p.rotation.y = -PI / 2.0
+		p.set_pitch(0.0)
+		p.set_view(0)
+		await _frames(40)
+		var stand: float = p.eye_height()
+		for mv in ["marche", "course"]:
+			p.global_position = Vector3(-8.0, 0.05, 2.2)
+			await _frames(10)
+			Input.action_press("move_forward")
+			if mv == "course":
+				Input.action_press("sprint")
+			var dev := 0.0
+			var jump := 0.0
+			var last: float = p.cam.global_position.y - p.global_position.y
+			for i in range(70):
+				await get_tree().process_frame
+				var y: float = p.cam.global_position.y - p.global_position.y
+				if i > 5:
+					dev = maxf(dev, absf(p.eye_height() - stand))
+					jump = maxf(jump, absf(y - last))
+				last = y
+			Input.action_release("move_forward")
+			Input.action_release("sprint")
+			_check(dev < 0.03, "[%s] %s : la caméra reste à hauteur des yeux debout (écart max %.3f m)" % [kind, mv, dev])
+			_check(jump < 0.02, "[%s] %s : pas de saut vertical de la caméra (max %.3f m par image)" % [kind, mv, jump])
+		await _frames(30)
+		_check(absf(p.eye_height() - stand) < 0.01, "[%s] arrêt : la caméra revient aux yeux (%.3f m)" % [kind, p.eye_height()])
+	# balancement désactivé : hauteur constante en marchant
+	GameSettings.camera_bob = false
+	p.global_position = Vector3(-8.0, 0.05, 2.2)
+	await _frames(20)
+	var st2: float = p.eye_height()
+	Input.action_press("move_forward")
+	var dmax := 0.0
+	for i in range(60):
+		await get_tree().process_frame
+		if i > 20:
+			dmax = maxf(dmax, absf(p.eye_height() - st2))
+	Input.action_release("move_forward")
+	GameSettings.camera_bob = true
+	_check(dmax < 0.006, "balancement désactivé : hauteur constante (écart %.3f m)" % dmax)
+	# marche de 30 cm : le corps monte d'un coup, la caméra suit en douceur
+	game.set_hero("h", "Test")
+	await _frames(20)
+	p.global_position = Vector3(-8.0, 0.05, 2.2)
+	p.rotation.y = -PI / 2.0
+	var step := _wall(game, Vector3(-5.0, 0.15, 2.2), Vector3(2.0, 0.3, 3.0))
+	await _frames(20)
+	Input.action_press("move_forward")
+	var climbed := false
+	var vmax := 0.0
+	var lasty: float = p.cam.global_position.y
+	for i in range(80):
+		await get_tree().process_frame
+		var cy: float = p.cam.global_position.y
+		vmax = maxf(vmax, absf(cy - lasty))
+		lasty = cy
+		if p.global_position.y > 0.3:
+			climbed = true
+	Input.action_release("move_forward")
+	step.queue_free()
+	_check(climbed and vmax < 0.08, "marche de 30 cm : montée, caméra sans à-coup (max %.3f m par image)" % vmax)
+	# lissage : la caméra est toujours entre les deux dernières positions de physique
+	p.global_position = Vector3(-8.0, 0.05, 2.2)
+	await _frames(10)
+	Input.action_press("move_forward")
+	var between := true
+	for i in range(40):
+		await get_tree().process_frame
+		var o: Vector3 = p.render_origin()
+		var seg: Vector3 = p._pos_cur - p._pos_prev
+		var t: float = 0.0 if seg.length() < 0.0001 else (o - p._pos_prev).dot(seg) / seg.length_squared()
+		if t < -0.01 or t > 1.01:
+			between = false
+	Input.action_release("move_forward")
+	_check(between, "caméra lissée entre deux pas de physique (pas d'avance ni de retard au-delà d'un pas)")
+	game.set_hero("h", "Alex")
