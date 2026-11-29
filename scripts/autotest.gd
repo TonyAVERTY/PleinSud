@@ -169,6 +169,10 @@ func run(game: Node, mode: String) -> void:
 			await _gen_icones(game)
 		"shots_barre":
 			await _shots_barre(game)
+		"armoire":
+			await _test_armoire(game)
+		"shots_armoire":
+			await _shots_armoire(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -7334,6 +7338,11 @@ func _sonde_hud(game: Node) -> void:
 	game.open_metro("gares")
 	await step.call("metro")
 	game.close_metro()
+	game.stash.add("brume", 26)
+	game.stash.add("cles", 1)
+	game.open_stash()
+	await step.call("armoire")
+	game.close_stash()
 	game.open_pause()
 	await step.call("pause")
 	game.pause_menu.show_page("settings")
@@ -7535,3 +7544,141 @@ func _shots_barre(game: Node) -> void:
 	game._emit_inventory()
 	await _frames(20)
 	await _shot("barre")
+
+
+func _weed_by_variety(c) -> Dictionary:
+	# quantités par (variété, qualité), sac et armoire réunis : ce qui doit rester constant
+	var out := {}
+	for src in [c.lots, c.stash_lots]:
+		for l in src:
+			var k := "%s/%d" % [str(l["ings"]), int(l["quality"])]
+			out[k] = int(out.get(k, 0)) + int(l["qty"])
+	return out
+
+
+func _test_armoire(game: Node) -> void:
+	# Armoire du studio : 27 cases, déposer et reprendre sans rien perdre, fouille, objectif, sauvegarde, menus.
+	var c = game.camp
+	var inv = game.inventory
+	var st = game.stash
+	var p = game.player
+	game._spy_cd = 1.0e9
+	await _frames(3)
+	_check(st.slots.size() == 27 and st.count("brume") == 0, "armoire : 27 cases, vide au départ")
+	# deux variétés dans le sac : 14 classiques (qualité 3), 6 Blue Dream (qualité 5), et les clés
+	c.lots = []
+	c.add_lot([], 3, 14, 1)
+	c.add_lot(["mouette"], 5, 6, 1)
+	inv.clear()
+	inv.add("cles", 1)
+	game._sync_stock()
+	var ref: Dictionary = _weed_by_variety(c)
+	_check(inv.count("brume") == 20 and inv.selected_id() == "cles", "sac : 20 unités et les clés en main")
+	# ouvrir en regardant l'armoire
+	_look_at_point(game, game.world.spots["armoire"]["point"], 1.4)
+	p.global_position.x = 1.0
+	p.global_position.z = -3.2
+	_turn_to(game, game.world.spots["armoire"]["point"])
+	await _frames(3)
+	_check(game.interaction_text == "Ouvrir l'armoire", "invite : « %s »" % game.interaction_text)
+	_check(game.interact() == "armoire" and game.stash_open and game.ui.stash_panel.visible, "panneau de l'armoire ouvert")
+	_check(not p.controls_enabled and not game._can_act(), "déplacements coupés pendant le rangement")
+	game.toggle_phone()
+	_check(not game.phone_open, "le téléphone ne s'ouvre pas par-dessus l'armoire")
+	_check(game.ui.stash_grid.get_child_count() == 27 and game.ui.bag_grid.get_child_count() == 9 and game.ui.stash_grid.columns == 9, "affichage : 3 lignes de 9 cases, sac de 9 cases")
+	# déposer toute la weed (deux piles), une unité, puis reprendre
+	var moved := 0
+	for i in range(9):
+		if not inv.is_empty(i) and inv.slots[i]["id"] == "brume":
+			moved += game.stash_move(true, i, true)
+	_check(moved == 20 and inv.count("brume") == 0 and st.count("brume") == 20 and c.total_qty() == 0 and c.stash_qty() == 20, "toute la weed déposée : sac 0, armoire 20")
+	_check(_weed_by_variety(c) == ref, "variétés et qualités conservées dans l'armoire %s" % str(_weed_by_variety(c)))
+	var b0 := game.ui.stash_grid.get_child(0) as Button
+	_check((b0.get_node("Img") as TextureRect).texture != null and (b0.get_node("Qty") as Label).text == "×10", "armoire : icône et quantité affichées")
+	var got: int = game.stash_move(false, 0, false)
+	_check(got == 1 and inv.count("brume") == 1 and st.count("brume") == 19 and c.total_qty() == 1, "reprendre une seule unité")
+	_check(p.held_id == "cles", "la weed reprise va dans le sac, les clés restent en main")
+	for i in range(27):
+		if not st.is_empty(i):
+			game.stash_move(false, i, true)
+	_check(inv.count("brume") == 20 and st.count("brume") == 0 and c.total_qty() == 20 and c.stash_qty() == 0 and _weed_by_variety(c) == ref, "tout repris : rien de perdu ni de dupliqué")
+	# clés
+	var ks := -1
+	for i in range(9):
+		if not inv.is_empty(i) and inv.slots[i]["id"] == "cles":
+			ks = i
+	game.stash_move(true, ks, true)
+	_check(st.count("cles") == 1 and inv.count("cles") == 0 and p.held_id == "", "les clés se rangent aussi (main vide)")
+	game.stash_move(false, st.slots.find(st.slots.filter(func(e): return not e.is_empty() and e["id"] == "cles")[0]), true)
+	# armoire pleine
+	var keep: Array = st.to_array()
+	for i in range(27):
+		st.slots[i] = {"id": "brume", "qty": 10}
+	_check(game.stash_move(true, 0, true) == 0 or inv.is_empty(0), "armoire pleine : rien ne bouge")
+	_check(inv.count("brume") == 20 and game.ui.stash_note.visible and "pleine" in game.ui.stash_note.text, "armoire pleine : le sac garde tout, le panneau le dit")
+	st.from_array(keep)
+	# fermer : E, puis Échap
+	game.close_stash()
+	_check(not game.stash_open and p.controls_enabled, "fermeture : contrôles rendus")
+	game.open_stash()
+	var ev := InputEventAction.new()
+	ev.action = "ui_cancel"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _frames(3)
+	_check(not game.stash_open and not game.pause_open, "Échap referme l'armoire (sans ouvrir la pause)")
+	# fouille : seule la weed portée est saisie
+	game.open_stash()
+	for i in range(9):
+		if not inv.is_empty(i) and inv.slots[i]["id"] == "brume" and int(inv.slots[i]["qty"]) == 10:
+			game.stash_move(true, i, true)
+			break
+	game.close_stash()
+	var carried: int = inv.count("brume")
+	game._search("police_1")
+	_dialog_pick(game, "Te laisser fouiller.")
+	await _frames(2)
+	_check(inv.count("brume") == 0 and st.count("brume") == 10 and c.stash_qty() == 10, "fouille : %d unité(s) portée(s) saisie(s), les 10 de l'armoire restent" % carried)
+	# objectif : vente acceptée sans weed sur soi
+	_read_all(game)
+	c.shutters_open = true
+	c.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}}
+	c.pot = {"state": "growing", "yield": 6, "ready_at": 1.0e9, "ingredients": [], "care": 0, "care_day": 0}
+	var k: String = c.demands.keys()[0]
+	c.demands[k]["state"] = "accepted"
+	c.demands[k]["qty"] = 3
+	game._refresh()
+	_check("armoire du studio" in game._objective(), "objectif : « %s »" % game._objective())
+	c.demands[k]["state"] = "new"
+	# sauvegarde et rechargement
+	_keep_slot3()
+	SaveManager.active_slot = 3
+	SaveManager.current_data = SaveManager.new_data("Armoire")
+	_check(game.save_game() == "", "sauvegarde écrite")
+	var data: Dictionary = SaveManager.read_slot(3)["data"]
+	var before: Array = st.to_array()
+	st.clear()
+	c.stash_lots = []
+	game._apply_save(data)
+	_check(_same(st.to_array(), before) and game.camp.stash_qty() == 10, "rechargement : armoire identique (10 unités)")
+	var old: Dictionary = data.duplicate(true)
+	old.erase("stash")
+	(old["camp"] as Dictionary).erase("stash_lots")
+	game._apply_save(old)
+	_check(st.count("brume") == 0 and game.camp.stash_qty() == 0, "ancienne sauvegarde : armoire vide")
+	_restore_slot3()
+	SaveManager.active_slot = 0
+
+
+func _shots_armoire(game: Node) -> void:
+	_size_from_args()
+	var c = game.camp
+	c.lots = []
+	c.add_lot([], 3, 24, 1)
+	game.inventory.clear()
+	game.inventory.add("cles", 1)
+	game._sync_stock()
+	game.stash.add("brume", 26)
+	game.open_stash()
+	await _frames(20)
+	await _shot("armoire")
