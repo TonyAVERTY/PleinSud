@@ -9,7 +9,7 @@ extends Node
 
 const LIB_PATH := "res://assets/characters/anims.glb"
 const LIB_NAME := "g"
-const LOOPS := ["ual_idle", "ual_talk", "ual_walk", "ual_walk_formal", "ual_jog", "ual_sprint", "ual_sit_idle", "ual_sit_talk", "g_cross_arms"]
+const LOOPS := ["ual_idle", "ual_crouch_idle", "ual_crouch_walk", "ual_talk", "ual_walk", "ual_walk_formal", "ual_jog", "ual_sprint", "ual_sit_idle", "ual_sit_talk", "g_cross_arms"]
 # vitesse au sol (m/s) de chaque cycle d'origine : sert à caler la vitesse de lecture sur la vitesse réelle
 const REF_SPEED := {"walk": 0.91, "walkf": 0.98, "jog": 2.7, "sprint": 3.5}
 const ARM_BONES := ["clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "hand_l", "hand_r",

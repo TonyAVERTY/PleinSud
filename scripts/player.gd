@@ -19,8 +19,8 @@ const STAND_HEIGHT := 1.75        # capsule debout
 const CROUCH_HEIGHT := 1.05       # capsule accroupie
 const EYE_STAND := 1.62
 const EYE_CROUCH := 0.98
-const CROUCH_SPEED := 2.0
-const CROUCH_BLEND := 9.0         # vitesse de transition (par seconde)
+const CROUCH_SPEED := 1.3        # accroupi : pas courts, allure lente
+const CROUCH_BLEND := 2.8         # transition d'environ 0,35 s : le point de vue descend sans à-coup
 
 var controls_enabled := true
 var head: Node3D            # pivot de la tête : porte le tangage et la caméra
@@ -38,6 +38,8 @@ var punch_t := -1.0
 var crouching := false      # posture réellement prise (pas seulement demandée)
 var crouch_blocked := false # relevage refusé : plafond trop bas
 var body_height := STAND_HEIGHT
+var crouch_height := CROUCH_HEIGHT  # capsule accroupie du personnage choisi (sa tête y tient)
+var eye_y := EYE_STAND               # hauteur réelle des yeux (lue sur le squelette)
 var _shape: CollisionShape3D
 var _cap: CapsuleShape3D
 
@@ -51,6 +53,24 @@ var _hand_tp: Node3D
 var _hand_fp: Node3D
 var _fist_fp: Node3D
 var _walk := 0.0
+# Caméra : position lissée entre deux pas de physique (la physique tourne à 60 Hz, l'affichage souvent plus vite),
+# rotation appliquée à chaque image, hauteur calée sur la posture plutôt que sur la tête animée.
+var _pos_prev := Vector3.ZERO
+var _pos_cur := Vector3.ZERO
+var _eye_stand_idle := -1.0      # yeux debout à l'arrêt (mesurés sur le squelette)
+var _eye_crouch_idle := -1.0     # yeux accroupi à l'arrêt
+var _move_w := 0.0               # 0 à l'arrêt (la caméra suit les yeux du squelette), 1 en mouvement (hauteur de posture)
+var _bob_phase := 0.0
+var _step_smooth := 0.0          # marche franchie : la caméra rattrape la hauteur en douceur
+const BOB_AMPL := 0.012          # balancement en marchant : ±1,2 cm, un cycle par pas
+const BOB_STEP := 0.75           # longueur d'un pas (m)
+# Vue extérieure : la caméra est une petite sphère qui ne traverse pas les murs ; elle se rapproche aussitôt
+# qu'un obstacle se présente et ne recule qu'en douceur quand il disparaît.
+const CAM_RADIUS := 0.22
+const CAM_CLOSE := 0.75          # en deçà (m de la tête), le corps est masqué
+var _cam_dist := -1.0
+var _cam_close := false
+var _cam_frame := -1
 
 
 func _ready() -> void:
@@ -70,6 +90,7 @@ func _ready() -> void:
 	add_child(head)
 	cam = Camera3D.new()
 	cam.fov = GameSettings.fov
+	cam.top_level = true              # placée à chaque image (_update_camera), indépendante du pas de physique
 	head.add_child(cam)
 	cam.make_current()
 	_build_model()
@@ -115,109 +136,58 @@ func _mesh_ball(parent: Node, pos: Vector3, r: float, color: Color) -> MeshInsta
 
 const WardrobeScript := preload("res://scripts/wardrobe.gd")
 
-var _torso_mi: MeshInstance3D
-var _legs_mi: Array = []           # jambes (haut du pantalon)
-var _shoes_mi: Array = []
-var _sleeves_mi: Array = []
-var _extras: Node3D                # détails de tenue (pans du manteau, revers, bord de chapeau…) reconstruits à chaque changement
-var _hat_root: Node3D
+const HeroModel := preload("res://scripts/hero_model.gd")
+
+var hero: Node3D                   # corps complet du protagoniste (homme ou femme), tenue et animations
+var character := "h"               # apparence choisie à la création : « h » ou « f »
+var _torso_mi: MeshInstance3D      # haut du vêtement (raccourci pour les tests)
 var _fp_materials: Array = []      # matériaux des manches à la première personne (recolorés avec le haut)
+var _fp_skin: Array = []           # peau des mains à la première personne (carnation du personnage)
+var _fp_arms: Array = []           # avant-bras de la première personne (proportions du personnage)
 var outfit := {}                   # tenue appliquée : emplacement -> article
 
 
 func _build_model() -> void:
 	model = Node3D.new()
 	add_child(model)
-	var jacket := Color(0.24, 0.3, 0.42)
-	var jeans := Color(0.13, 0.15, 0.22)
-	var skin := Color(0.85, 0.68, 0.56)
-	_leg_l = Node3D.new()
-	_leg_l.position = Vector3(-0.11, 0.85, 0)
-	model.add_child(_leg_l)
-	_legs_mi.append(_mesh_box(_leg_l, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans))
-	_shoes_mi.append(_mesh_box(_leg_l, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1)))
-	_leg_r = Node3D.new()
-	_leg_r.position = Vector3(0.11, 0.85, 0)
-	model.add_child(_leg_r)
-	_legs_mi.append(_mesh_box(_leg_r, Vector3(0, -0.4, 0), Vector3(0.18, 0.8, 0.2), jeans))
-	_shoes_mi.append(_mesh_box(_leg_r, Vector3(0, -0.82, -0.05), Vector3(0.2, 0.1, 0.32), Color(0.1, 0.1, 0.1)))
-	_torso_mi = _mesh_box(model, Vector3(0, 1.18, 0), Vector3(0.5, 0.65, 0.28), jacket)
-	_mesh_ball(model, Vector3(0, 1.72, 0), 0.16, skin)
-	_mesh_box(model, Vector3(0, 1.72, -0.15), Vector3(0.06, 0.06, 0.06), Color(0.75, 0.58, 0.46))
-	_hat_root = Node3D.new()
-	_hat_root.position = Vector3(0, 1.86, 0)
-	model.add_child(_hat_root)
-	_extras = Node3D.new()
-	model.add_child(_extras)
-	_arm_l = Node3D.new()
-	_arm_l.position = Vector3(-0.32, 1.45, 0)
-	model.add_child(_arm_l)
-	_sleeves_mi.append(_mesh_box(_arm_l, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket))
-	_mesh_ball(_arm_l, Vector3(0, -0.6, 0), 0.07, skin)
-	_hand_tp = Node3D.new()
-	_hand_tp.position = Vector3(0, -0.66, -0.04)
-	_arm_l.add_child(_hand_tp)
-	_arm_r = Node3D.new()
-	_arm_r.position = Vector3(0.32, 1.45, 0)
-	model.add_child(_arm_r)
-	_sleeves_mi.append(_mesh_box(_arm_r, Vector3(0, -0.28, 0), Vector3(0.12, 0.56, 0.12), jacket))
-	_mesh_ball(_arm_r, Vector3(0, -0.6, 0), 0.07, skin)
-	apply_outfit(WardrobeScript.DEFAULT_WORN)
+	hero = HeroModel.new()
+	model.add_child(hero)
+	hero.setup(character)
+	hero.pose_ready.connect(_sync_eye)
+	_hand_tp = hero.hand_l
+	_torso_mi = hero.parts.get("Haut")
+	crouch_height = hero.crouch_capsule
 
 
-func _tint(mi: MeshInstance3D, c: Color) -> void:
-	(mi.material_override as StandardMaterial3D).albedo_color = c
+func set_character(kind: String) -> void:
+	# Change d'apparence (création du personnage, chargement) : corps, mains de la première personne, tenue gardée.
+	character = kind if HeroModel.KINDS.has(kind) else "h"
+	var keep_held := held_id
+	hero.setup(character)
+	_hand_tp = hero.hand_l
+	_torso_mi = hero.parts.get("Haut")
+	crouch_height = hero.crouch_capsule
+	_eye_stand_idle = -1.0
+	_eye_crouch_idle = -1.0
+	_set_body_height(body_height)
+	_sync_eye()
+	apply_outfit(outfit if not outfit.is_empty() else WardrobeScript.DEFAULT_WORN)
+	for a in _fp_arms:
+		(a as Node3D).scale = HeroModel.HAND_SCALE[character]
+	for m in _fp_skin:
+		(m as StandardMaterial3D).albedo_color = HeroModel.SKIN[character]
+	set_held(keep_held)
 
 
 func apply_outfit(worn: Dictionary) -> void:
-	# Habille le corps (3e personne) et les manches (1re personne) : couleurs, formes (short, manteau long, casquette, chapeau, costume).
+	# Habille le corps (vue extérieure, cabine) et les manches (première personne) avec la même tenue.
 	var W := WardrobeScript
 	outfit = W.clean_worn(worn)
+	if hero != null:
+		hero.apply_outfit(outfit)
 	var top: Dictionary = W.ITEMS[outfit["haut"]]
-	var bot: Dictionary = W.ITEMS[outfit["bas"]]
-	var hat: Dictionary = W.ITEMS[outfit["tete"]]
-	var sho: Dictionary = W.ITEMS[outfit["pieds"]]
-	_tint(_torso_mi, top["color"])
-	for m in _sleeves_mi:
-		_tint(m, top["color"] if str(top["style"]) != "court" else Color(0.85, 0.68, 0.56))     # t-shirt : bras nus
-	for m in _legs_mi:
-		_tint(m, bot["color"])
-		var short: bool = str(bot["style"]) == "short"
-		(m as MeshInstance3D).scale = Vector3(1, 0.5, 1) if short else Vector3.ONE
-		(m as MeshInstance3D).position.y = -0.2 if short else -0.4
-	for m in _shoes_mi:
-		_tint(m, sho["color"])
-		(m as MeshInstance3D).scale = Vector3(1.0, 2.2, 1.0) if str(sho["style"]) == "botte" else Vector3.ONE
-		(m as MeshInstance3D).position.y = -0.76 if str(sho["style"]) == "botte" else -0.82
-	for c in _hat_root.get_children():
-		_hat_root.remove_child(c)
-		c.queue_free()
-	for c in _extras.get_children():
-		_extras.remove_child(c)
-		c.queue_free()
-	var hc: Color = hat["color"]
-	match str(hat["style"]):
-		"bonnet":
-			_mesh_box(_hat_root, Vector3.ZERO, Vector3(0.34, 0.08, 0.34), hc)
-		"casquette":
-			_mesh_box(_hat_root, Vector3(0, -0.01, 0), Vector3(0.34, 0.09, 0.34), hc)
-			_mesh_box(_hat_root, Vector3(0, -0.04, -0.24), Vector3(0.3, 0.025, 0.16), hat["accent"])
-		"chapeau":
-			_mesh_box(_hat_root, Vector3(0, -0.03, 0), Vector3(0.62, 0.025, 0.62), hc)
-			_mesh_box(_hat_root, Vector3(0, 0.07, 0), Vector3(0.34, 0.16, 0.34), hc)
-			_mesh_box(_hat_root, Vector3(0, 0.03, 0), Vector3(0.345, 0.03, 0.345), hat["accent"])
-	var ts: String = str(top["style"])
-	if ts == "long" or ts == "costume":
-		_mesh_box(_extras, Vector3(0, 0.62, 0), Vector3(0.54, 0.62 if ts == "long" else 0.4, 0.3), top["color"])
-	if ts == "costume":
-		_mesh_box(_extras, Vector3(0, 1.28, -0.145), Vector3(0.1, 0.42, 0.02), Color(0.92, 0.92, 0.9))      # chemise
-		_mesh_box(_extras, Vector3(0, 1.22, -0.16), Vector3(0.05, 0.34, 0.02), top["accent"])                  # cravate
-	if ts == "raye":
-		for k in range(4):
-			_mesh_box(_extras, Vector3(0, 0.98 + k * 0.15, -0.141), Vector3(0.505, 0.05, 0.005), top["accent"])
-	# manches à la première personne : le matériau « Manche_veste » prend la couleur du haut
 	for fm in _fp_materials:
-		(fm as StandardMaterial3D).albedo_color = (top["color"] as Color) if str(top["style"]) != "court" else Color(0.8, 0.6, 0.48)
+		(fm as StandardMaterial3D).albedo_color = (top["color"] as Color) if str(top["style"]) != "court" else HeroModel.SKIN[character]
 	outfit_changed.emit()
 
 
@@ -256,11 +226,20 @@ func _arm_model(parent: Node3D, path: String) -> bool:
 		return false
 	var m := (load(path) as PackedScene).instantiate() as Node3D
 	parent.add_child(m)
+	m.scale = HeroModel.HAND_SCALE[character]
+	_fp_arms.append(m)
 	for c in m.find_children("*", "MeshInstance3D", true, false):
 		var mi := c as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for si in range(mi.mesh.get_surface_count()):
 			var sm := mi.mesh.surface_get_material(si)
+			if sm is StandardMaterial3D and str(sm.resource_name) == "Peau_main":
+				var sk := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				sk.albedo_texture = null
+				sk.albedo_color = HeroModel.SKIN[character]
+				sk.roughness = 0.7
+				mi.set_surface_override_material(si, sk)
+				_fp_skin.append(sk)
 			if sm is StandardMaterial3D and str(sm.resource_name).begins_with("Manche"):
 				var dup := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
 				dup.albedo_texture = null          # la teinte bleue est cuite dans la texture : on part d'une couleur unie
@@ -273,25 +252,41 @@ func _arm_model(parent: Node3D, path: String) -> bool:
 func set_held(id: String) -> void:
 	held_id = id
 	for h in [_hand_fp, _hand_tp]:
+		if h == null:
+			continue
 		for c in h.get_children():
 			h.remove_child(c)
 			c.queue_free()
 		if id != "":
 			h.add_child(Inventory.model(id))
-	# bras gauche levé quand il tient quelque chose (vue 3e personne)
-	_arm_l.rotation.x = -1.2 if id != "" else 0.0
+	# vue extérieure : l'objet est dans la main gauche du squelette
 
 
 func set_view(mode: int) -> void:
 	view_mode = posmod(mode, 3)
-	model.visible = view_mode != 0
+	_cam_dist = -1.0
+	_cam_close = false
 	viewmodel.visible = view_mode == 0
+	_apply_cull()
 	_place_camera()
 
 
 func cycle_view() -> int:
 	set_view(view_mode + 1)
 	return view_mode
+
+
+func body_shown() -> bool:
+	# corps entier visible à la caméra (vue extérieure, cabine) ; en première personne il reste animé et projette son ombre.
+	# En vue extérieure, quand un mur ramène la caméra contre la tête, le corps est masqué (pas de nuque plein écran).
+	return fitting or (view_mode != 0 and not _cam_close)
+
+
+func _apply_cull() -> void:
+	if cam == null:
+		return
+	var all := 0xFFFFF
+	cam.cull_mask = all if body_shown() else (all & ~HeroModel.BODY_LAYER)
 
 
 func view_name() -> String:
@@ -301,6 +296,7 @@ func view_name() -> String:
 func punch() -> void:
 	if punch_t < 0.0 or punch_t > PUNCH_TIME * 0.6:
 		punch_t = 0.0
+		gesture("ual_punch")
 
 
 func look_origin() -> Vector3:
@@ -327,30 +323,72 @@ func set_fitting(on: bool, cam_pos: Vector3) -> void:
 	# Cabine d'essayage : caméra fixe en face, corps entier visible, bras de la première personne masqués.
 	fitting = on
 	fit_cam = cam_pos
-	model.visible = on or view_mode != 0
 	viewmodel.visible = not on and view_mode == 0
+	_apply_cull()
 	_place_camera()
 
 
 func _place_camera() -> void:
+	_update_camera()
+
+
+func render_origin() -> Vector3:
+	# Position du joueur au moment de l'affichage : entre les deux derniers pas de physique.
+	if not is_inside_tree():
+		return global_position
+	if global_position.distance_to(_pos_cur) > 0.001:
+		_pos_prev = global_position          # déplacé hors du pas de physique (téléportation, métro, réveil) : pas de glissé
+		_pos_cur = global_position
+		_step_smooth = 0.0
+	return _pos_prev.lerp(_pos_cur, Engine.get_physics_interpolation_fraction())
+
+
+func _update_camera() -> void:
+	if cam == null or not is_inside_tree():
+		return
+	var base := render_origin()
+	# le corps visible suit la même position lissée que la caméra (sinon il tremble en vue extérieure)
+	if model != null:
+		model.position = global_basis.inverse() * (base - global_position)
 	if fitting:
 		cam.global_position = fit_cam
 		cam.look_at(global_position + Vector3(0, 0.95, 0), Vector3.UP)
 		return
+	var look := Basis(Vector3.UP, rotation.y) * Basis(Vector3.RIGHT, pitch)
+	var eye := base + Vector3(0, head.position.y + _step_smooth, 0)
 	if view_mode == 0:
-		cam.position = Vector3.ZERO
-		cam.rotation = Vector3.ZERO
+		cam.global_transform = Transform3D(look, eye)
 		return
 	var local := Vector3(0, 0.35, 3.2) if view_mode == 1 else Vector3(0, 0.15, -3.0)
-	cam.rotation = Vector3.ZERO if view_mode == 1 else Vector3(0, PI, 0)
-	var from := head.global_position
-	var to := head.to_global(local)
-	if is_inside_tree():
-		var q := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if not hit.is_empty():
-			to = hit["position"] + (from - to).normalized() * 0.25
-	cam.global_position = to
+	var basis := look if view_mode == 1 else look * Basis(Vector3.UP, PI)
+	var offset := look * local
+	var full := offset.length()
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = CAM_RADIUS
+	q.shape = sph
+	q.transform = Transform3D(Basis(), eye)
+	q.motion = offset
+	q.collision_mask = 1                  # décor seulement : un passant ne pousse pas la caméra
+	q.exclude = [get_rid()]
+	var space := get_world_3d().direct_space_state
+	var free := full
+	if not space.intersect_shape(q, 1).is_empty():
+		free = 0.0                        # la tête touche déjà un mur : caméra aux yeux
+	else:
+		free = full * float(space.cast_motion(q)[0])
+	# rapprochement immédiat (jamais dans le mur), recul progressif (pas de saut quand l'obstacle disparaît)
+	var frame := Engine.get_process_frames()
+	if _cam_dist < 0.0 or free < _cam_dist:
+		_cam_dist = free
+	elif frame != _cam_frame:
+		_cam_dist = minf(free, move_toward(_cam_dist, free, 4.0 * get_process_delta_time()))
+	_cam_frame = frame
+	var close := _cam_dist < CAM_CLOSE
+	if close != _cam_close:
+		_cam_close = close
+		_apply_cull()
+	cam.global_transform = Transform3D(basis, eye + offset.normalized() * _cam_dist)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -368,6 +406,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 const PAD_LOOK_SPEED := 2.9       # rad/s à pleine inclinaison du stick (avant le réglage de sensibilité)
+
+
+func _process(delta: float) -> void:
+	var speed := Vector2(velocity.x, velocity.z).length() if is_on_floor() else 0.0
+	_move_w = move_toward(_move_w, clampf(speed / 1.0, 0.0, 1.0), 4.0 * delta)
+	if speed > 0.2:
+		_bob_phase = fmod(_bob_phase + speed * delta * PI / BOB_STEP, TAU)
+	else:
+		_bob_phase = lerpf(_bob_phase, 0.0 if _bob_phase < PI else TAU, minf(1.0, 6.0 * delta))
+	_step_smooth = move_toward(_step_smooth, 0.0, 2.5 * delta)
+	_sync_eye()            # après l'animation : la caméra suit les yeux du personnage, debout comme accroupi
 
 
 func _physics_process(delta: float) -> void:
@@ -421,7 +470,8 @@ func _physics_process(delta: float) -> void:
 	_try_step_up(delta)
 	move_and_slide()
 	_animate(delta)
-	_place_camera()
+	_pos_prev = _pos_cur
+	_pos_cur = global_position
 
 
 func wants_crouch() -> bool:
@@ -432,9 +482,53 @@ func _set_body_height(h: float) -> void:
 	body_height = h
 	_cap.height = h
 	_shape.position.y = h * 0.5
-	var k := inverse_lerp(STAND_HEIGHT, CROUCH_HEIGHT, h)
-	head.position.y = lerpf(EYE_STAND, EYE_CROUCH, k)
-	model.scale.y = lerpf(1.0, 0.66, k)
+	var k := crouch_k()
+	if hero != null:
+		hero.set_crouch(k)
+	else:
+		head.position.y = lerpf(EYE_STAND, EYE_CROUCH, k)
+
+
+func crouch_k() -> float:
+	# 0 debout, 1 accroupi : un seul coefficient pour la capsule, la pose et la caméra
+	return clampf(inverse_lerp(STAND_HEIGHT, crouch_height, body_height), 0.0, 1.0)
+
+
+func _sync_eye() -> void:
+	# La caméra se place à la hauteur réelle des yeux du personnage (pose animée et accroupi compris),
+	# sans jamais sortir de la capsule.
+	if hero == null or not is_inside_tree():
+		return
+	var bone := clampf(to_local(hero.eye_point()).y - model.position.y, 0.5, body_height - 0.06)
+	var k := crouch_k()
+	if _move_w <= 0.001:
+		# à l'arrêt : on mémorise la vraie hauteur des yeux debout et accroupi
+		if k < 0.02:
+			_eye_stand_idle = bone
+		elif k > 0.98:
+			_eye_crouch_idle = bone
+	# en mouvement, l'animation penche la tête : la caméra garde la hauteur de la posture (debout → accroupi),
+	# avec un balancement régulier et léger (désactivable dans les paramètres)
+	var es: float = _eye_stand_idle if _eye_stand_idle > 0.0 else hero.eye_stand
+	var ec: float = _eye_crouch_idle if _eye_crouch_idle > 0.0 else hero.eye_crouch
+	var ref := lerpf(es, ec, k * k * (3.0 - 2.0 * k))
+	if GameSettings.camera_bob:
+		ref += sin(_bob_phase * 2.0) * BOB_AMPL * _move_w
+	# à l'arrêt la caméra suit les yeux réels ; dès qu'on bouge, l'écart à la posture est borné à 3 cm puis s'efface
+	var dev := bone - ref
+	if _move_w > 0.0:
+		dev = clampf(dev, -0.03, 0.03) * (1.0 - _move_w)
+	eye_y = clampf(ref + dev, 0.5, body_height - 0.06)
+	head.position.y = eye_y
+	_update_camera()
+
+
+func head_point() -> Vector3:
+	return hero.bone_point("head") + Vector3(0, 0.06, 0) if hero != null else global_position + Vector3(0, body_height * 0.92, 0)
+
+
+func chest_point() -> Vector3:
+	return hero.bone_point("spine_03") if hero != null else global_position + Vector3(0, body_height * 0.55, 0)
 
 
 func can_stand() -> bool:
@@ -454,8 +548,8 @@ func _update_crouch(delta: float) -> void:
 			crouching = false
 		else:
 			crouch_blocked = true           # reste accroupi tant que le plafond est trop bas
-	var target := CROUCH_HEIGHT if crouching else STAND_HEIGHT
-	var h := move_toward(body_height, target, (STAND_HEIGHT - CROUCH_HEIGHT) * CROUCH_BLEND * delta)
+	var target := crouch_height if crouching else STAND_HEIGHT
+	var h := move_toward(body_height, target, (STAND_HEIGHT - crouch_height) * CROUCH_BLEND * delta)
 	if h > body_height and not can_stand_to(h):
 		return                              # pas de place pour grandir davantage
 	if absf(h - body_height) > 0.0001:
@@ -494,6 +588,7 @@ func _try_step_up(delta: float) -> void:
 		var gain := STEP_HEIGHT + down.get_travel().y
 		if gain > 0.02 and gain <= STEP_HEIGHT and down.get_normal().y > 0.7:
 			global_position.y += gain + 0.01
+			_step_smooth -= gain + 0.01          # la caméra monte la marche en douceur, sans saut
 
 
 func _animate(delta: float) -> void:
@@ -502,20 +597,20 @@ func _animate(delta: float) -> void:
 		_walk += delta * speed * 2.2
 	else:
 		_walk = lerpf(_walk, round(_walk / PI) * PI, 8.0 * delta)
-	var swing := sin(_walk) * 0.6 * clampf(speed / SPEED, 0.0, 1.6)
-	_leg_l.rotation.x = swing
-	_leg_r.rotation.x = -swing
-	if held_id == "":
-		_arm_l.rotation.x = -swing * 0.8
-	_arm_r.rotation.x = swing * 0.8
+	if hero != null:
+		hero.locomotion(speed if is_on_floor() else 0.0, crouch_k(), delta)
 	var fist_z := 0.0
 	if punch_t >= 0.0:
 		punch_t += delta
 		var k := sin(PI * clampf(punch_t / PUNCH_TIME, 0.0, 1.0))
-		_arm_r.rotation.x = -1.5 * k
 		fist_z = -0.35 * k
 		if punch_t >= PUNCH_TIME:
 			punch_t = -1.0
 	_fist_fp.position = Vector3(0.3, -0.3, -0.3 + fist_z)
 	# léger balancement de l'objet tenu en première personne
 	viewmodel.position = Vector3(0, sin(_walk * 2.0) * 0.006 * clampf(speed / SPEED, 0.0, 1.6), 0)
+
+
+func gesture(name: String) -> void:
+	if hero != null:
+		hero.gesture(name)

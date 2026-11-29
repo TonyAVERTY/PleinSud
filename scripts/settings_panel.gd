@@ -112,6 +112,7 @@ func _row(parent: Control, text: String, control: Control, label_width := 300) -
 	r.add_theme_constant_override("separation", 16)
 	var l := Style.label(text, Style.FS_BODY, Style.TEXT_2)
 	l.custom_minimum_size = Vector2(label_width, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART      # un libellé long passe à la ligne au lieu de pousser sa touche hors de la colonne
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r.add_child(l)
 	r.add_child(control)
@@ -705,6 +706,9 @@ func _build_ui_tab() -> void:
 	var rm := _check("Mouvement réduit (sans glissement ni fondu)", func(v: bool): GameSettings.set_reduce_motion(v))
 	ctl["reduce_motion"] = rm
 	_row(t, "Animations", rm)
+	var bob := _check("Léger balancement de la caméra en marchant", func(v: bool): GameSettings.set_camera_bob(v))
+	ctl["camera_bob"] = bob
+	_row(t, "Caméra", bob)
 	_defaults_button(t, func():
 		GameSettings.reset_ui()
 		_sync_ui())
@@ -779,3 +783,4 @@ func _sync_ui() -> void:
 	(ctl["invert"] as CheckBox).set_pressed_no_signal(GameSettings.invert_y)
 	(ctl["cross"] as CheckBox).set_pressed_no_signal(GameSettings.crosshair)
 	(ctl["fps_show"] as CheckBox).set_pressed_no_signal(GameSettings.show_fps)
+	(ctl["camera_bob"] as CheckBox).set_pressed_no_signal(GameSettings.camera_bob)

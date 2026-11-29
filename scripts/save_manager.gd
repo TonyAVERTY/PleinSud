@@ -20,8 +20,16 @@ func slot_path(slot: int) -> String:
 	return "%s/slot_%d.json" % [dir, slot]
 
 
+func _recover(slot: int) -> void:
+	# Coupure entre le retrait de l'ancienne sauvegarde et la pose de la nouvelle : on remet la copie de secours en place.
+	var path := slot_path(slot)
+	if not FileAccess.file_exists(path) and FileAccess.file_exists(path + ".bak"):
+		DirAccess.rename_absolute(path + ".bak", path)
+
+
 func read_slot(slot: int) -> Dictionary:
 	# {"status": "empty" | "ok" | "corrupt", "data": {...}}
+	_recover(slot)
 	var path := slot_path(slot)
 	if not FileAccess.file_exists(path):
 		return {"status": "empty", "data": {}}
@@ -38,6 +46,7 @@ func read_slot(slot: int) -> Dictionary:
 func used_count() -> int:
 	var n := 0
 	for i in range(1, SLOT_COUNT + 1):
+		_recover(i)
 		if FileAccess.file_exists(slot_path(i)):
 			n += 1
 	return n
@@ -48,6 +57,7 @@ func can_create() -> bool:
 
 
 func is_free(slot: int) -> bool:
+	_recover(slot)
 	return not FileAccess.file_exists(slot_path(slot))
 
 
@@ -60,11 +70,16 @@ func clean_name(raw: String, slot: int) -> String:
 	return n if n != "" else default_name(slot)
 
 
-func new_data(game_name: String) -> Dictionary:
+const DEFAULT_HERO := {"kind": "h", "name": "Alex"}
+
+
+func new_data(game_name: String, hero: Dictionary = DEFAULT_HERO) -> Dictionary:
+	# hero : apparence (« h » / « f ») et prénom choisis à la création du personnage
 	var now := Time.get_unix_time_from_system()
 	return {
 		"version": 1,
 		"name": game_name,
+		"hero": {"kind": str(hero.get("kind", "h")), "name": str(hero.get("name", "Alex"))},
 		"created": now,
 		"saved_at": now,
 		"playtime": 0.0,
@@ -103,11 +118,22 @@ func write_slot(slot: int, data: Dictionary) -> String:
 	if not ok:
 		DirAccess.remove_absolute(tmp)
 		return "La sauvegarde écrite est illisible (disque plein ou protégé ?)."
+	# L'ancienne sauvegarde reste valide (en .bak) tant que la nouvelle n'est pas en place.
+	var bak := final_path + ".bak"
 	if FileAccess.file_exists(final_path):
-		DirAccess.remove_absolute(final_path)
+		if FileAccess.file_exists(bak):
+			DirAccess.remove_absolute(bak)
+		var e0 := DirAccess.rename_absolute(final_path, bak)
+		if e0 != OK:
+			DirAccess.remove_absolute(tmp)
+			return "Impossible de remplacer l'ancienne sauvegarde (%s)." % error_string(e0)
 	var err := DirAccess.rename_absolute(tmp, final_path)
 	if err != OK:
+		if FileAccess.file_exists(bak):
+			DirAccess.rename_absolute(bak, final_path)
 		return "Impossible de finaliser la sauvegarde (%s)." % error_string(err)
+	if FileAccess.file_exists(bak):
+		DirAccess.remove_absolute(bak)
 	return ""
 
 
@@ -161,7 +187,7 @@ func record_ending(id: int) -> void:
 
 
 func delete_slot(slot: int) -> bool:
-	for p in [slot_path(slot), slot_path(slot) + ".tmp"]:
+	for p in [slot_path(slot), slot_path(slot) + ".tmp", slot_path(slot) + ".bak"]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
 	return not FileAccess.file_exists(slot_path(slot))

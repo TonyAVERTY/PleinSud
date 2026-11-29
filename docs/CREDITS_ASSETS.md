@@ -9,6 +9,8 @@
 - Add-on MPFB 2.0.18 : https://extensions.blender.org/add-ons/mpfb/ (SHA-256 `c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad`), licence GPL-3.0-or-later. C'est un outil de fabrication : il n'est pas distribué avec le jeu.
 - Les peaux, vêtements, cheveux, sourcils, cils et yeux varient selon le personnage (voir `tools/blender/build_all.py`). Les logos imprimés sur certains vêtements du pack sont effacés des textures (`tools/blender/prep_textures.py`). Teintes de vêtements appliquées à l'export.
 - Écharpe de Malo, bonnets et képis, capuche, et animations (attente, marche, conversation) : créées pour le projet, scripts dans `tools/blender/`.
+- Protagoniste (`joueur_h.glb`, `joueur_f.glb`) : même origine (MPFB 2.0.18 + MakeHuman system assets CC0) : peaux `young_caucasian_male` / `young_caucasian_female`, vêtements `male_casualsuit04` / `female_casualsuit02`, chaussures `shoes03` / `shoes02`, cheveux `short02` / `ponytail01`. La tenue est découpée en pièces et complétée (manches et jambes longues tirées du maillage du corps) par `tools/blender/build_joueur.py` ; les couleurs viennent de la garde-robe du jeu.
+- Accroupi (`ual_crouch_idle`, `ual_crouch_walk` dans `anims.glb`) : clips `Crouch_Idle_Loop` et `Crouch_Fwd_Loop` de l'Universal Animation Library (Quaternius, CC0), recibles comme les autres clips (`tools/blender/build_anims.py`).
 - Les sources téléchargées sont conservées hors du dépôt, dans `Documents/PleinSud_sources/`.
 - Un crédit visible « MakeHuman community (CC0) » n'est pas obligatoire, mais recommandé dans les crédits du jeu.
 

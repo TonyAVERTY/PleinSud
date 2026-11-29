@@ -7,6 +7,10 @@ const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const AutotestScript := preload("res://scripts/autotest.gd")
 const Chargement := preload("res://scripts/chargement.gd")
 const VirtualKeyboard := preload("res://scripts/virtual_keyboard.gd")
+const CharacterCreator := preload("res://scripts/character_creator.gd")
+var creator: Control
+var _creating_slot := 0
+var _creating_name := ""
 const GAME_SCENE := "res://scenes/main.tscn"
 
 var current := "main"
@@ -457,6 +461,8 @@ func _first_button(n: Node) -> Button:
 func _input(event: InputEvent) -> void:
 	if not event.is_action_pressed("ui_cancel") or event.is_echo():
 		return
+	if creator != null and creator.visible:
+		return                            # l'écran de création gère son propre retour
 	if keyboard != null and keyboard.is_open:
 		return
 	get_viewport().set_input_as_handled()
@@ -477,18 +483,37 @@ func _quit() -> void:
 # ---------- actions ----------
 
 func _create_from_ui(slot: int) -> void:
+	# Emplacement choisi : création du personnage avant d'écrire quoi que ce soit (un retour laisse l'emplacement libre).
 	var e: LineEdit = name_edits.get(slot)
-	var err := create_game(slot, e.text if e != null else "")
-	if err != "":
-		new_error.text = err
+	if slot < 1 or slot > SaveManager.SLOT_COUNT or not SaveManager.is_free(slot):
+		new_error.text = "Cet emplacement est déjà utilisé."
+		return
+	open_creator(slot, e.text if e != null else "")
 
 
-func create_game(slot: int, raw_name: String, start := true) -> String:
+func open_creator(slot: int, save_name: String) -> void:
+	_creating_slot = slot
+	_creating_name = save_name
+	if creator == null:
+		creator = CharacterCreator.new()
+		add_child(creator)
+		creator.confirmed.connect(func(k: String, n: String):
+			var err := create_game(_creating_slot, _creating_name, true, {"kind": k, "name": n})
+			if err != "":
+				show_page("new")
+				new_error.text = err)
+		creator.cancelled.connect(func():
+			_creating_slot = 0
+			show_page("new"))
+	creator.open("h", "", true)
+
+
+func create_game(slot: int, raw_name: String, start := true, hero: Dictionary = SaveManager.DEFAULT_HERO) -> String:
 	if slot < 1 or slot > SaveManager.SLOT_COUNT:
 		return "Emplacement invalide."
 	if not SaveManager.is_free(slot):
 		return "Cet emplacement est déjà utilisé."
-	var data := SaveManager.new_data(SaveManager.clean_name(raw_name, slot))
+	var data := SaveManager.new_data(SaveManager.clean_name(raw_name, slot), hero)
 	var err := SaveManager.write_slot(slot, data)
 	if err != "":
 		return "Impossible de créer la partie : %s" % err

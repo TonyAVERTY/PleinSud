@@ -14,14 +14,15 @@ static func defs() -> Dictionary:
 	}
 
 
-func _init() -> void:
-	slots.resize(SIZE)
-	for i in range(SIZE):
+func _init(size := SIZE) -> void:
+	# Sac : 9 cases ; armoire du studio : 27 (3 lignes de 9).
+	slots.resize(size)
+	for i in range(size):
 		slots[i] = {}
 
 
 func clear() -> void:
-	for i in range(SIZE):
+	for i in range(slots.size()):
 		slots[i] = {}
 	selected = 0
 
@@ -51,7 +52,7 @@ func add(id: String, qty := 1) -> int:
 			var put := mini(qty, mx - int(s["qty"]))
 			s["qty"] = int(s["qty"]) + put
 			qty -= put
-	for i in range(SIZE):
+	for i in range(slots.size()):
 		if qty <= 0:
 			break
 		if slots[i].is_empty():
@@ -79,7 +80,7 @@ func room(id: String) -> int:
 func remove(id: String, qty := 1) -> bool:
 	if qty <= 0 or count(id) < qty:
 		return false
-	for i in range(SIZE):
+	for i in range(slots.size()):
 		if qty <= 0:
 			break
 		var s: Dictionary = slots[i]
@@ -92,6 +93,17 @@ func remove(id: String, qty := 1) -> bool:
 	return true
 
 
+func take_at(i: int, qty: int) -> int:
+	# Retire jusqu'à qty unités de la case i ; retourne la quantité retirée.
+	if i < 0 or i >= slots.size() or slots[i].is_empty() or qty <= 0:
+		return 0
+	var n := mini(qty, int(slots[i]["qty"]))
+	slots[i]["qty"] = int(slots[i]["qty"]) - n
+	if int(slots[i]["qty"]) <= 0:
+		slots[i] = {}
+	return n
+
+
 func remove_all(id: String) -> void:
 	remove(id, count(id))
 
@@ -102,11 +114,11 @@ func selected_id() -> String:
 
 
 func select(i: int) -> void:
-	selected = clampi(i, 0, SIZE - 1)
+	selected = clampi(i, 0, slots.size() - 1)
 
 
 func cycle(dir: int) -> void:
-	selected = posmod(selected + dir, SIZE)
+	selected = posmod(selected + dir, slots.size())
 
 
 func item_name(id: String) -> String:
@@ -124,12 +136,12 @@ func to_array() -> Array:
 func from_array(a: Array, sel := 0) -> void:
 	clear()
 	var d: Dictionary = defs()
-	for i in range(mini(a.size(), SIZE)):
+	for i in range(mini(a.size(), slots.size())):
 		var e: Variant = a[i]
 		if typeof(e) == TYPE_DICTIONARY and e.has("id") and d.has(str(e["id"])):
 			var q := clampi(int(e.get("qty", 1)), 1, int(d[str(e["id"])]["max"]))
 			slots[i] = {"id": str(e["id"]), "qty": q}
-	selected = clampi(sel, 0, SIZE - 1)
+	selected = clampi(sel, 0, slots.size() - 1)
 
 
 static func model(id: String) -> Node3D:

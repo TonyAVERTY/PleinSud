@@ -121,6 +121,68 @@ func run(game: Node, mode: String) -> void:
 			await _test_settings(game)
 		"persist1":
 			await _test_persist1(game)
+		"reveil1":
+			await _test_reveil1(game)
+		"carte":
+			await _test_carte(game)
+		"carte2":
+			await _test_carte2(game)
+		"missions":
+			await _test_missions(game)
+		"personnage":
+			await _test_personnage(game)
+		"accroupi":
+			await _test_accroupi(game)
+		"ancienne1":
+			await _test_ancienne1(game)
+		"ancienne2":
+			await _test_ancienne2(game)
+		"missions2":
+			await _test_missions2(game)
+		"shots_carte":
+			await _shots_carte(game)
+		"shots_commerces":
+			await _shots_commerces(game)
+		"shots_hero":
+			await _shots_hero(game)
+		"shots_accroupi":
+			await _shots_accroupi(game)
+		"sonde_camera":
+			await _sonde_camera(game)
+		"shots_ombres":
+			await _shots_ombres(game)
+		"sonde_zfight":
+			await _sonde_zfight(game)
+		"shots_interieurs":
+			await _shots_interieurs(game)
+		"menus":
+			await _sonde_menus(game)
+		"pluie":
+			await _test_pluie(game)
+		"shots_pluie":
+			await _shots_pluie(game)
+		"sonde_hud":
+			await _sonde_hud(game)
+		"mineurs":
+			await _test_mineurs(game)
+		"icones":
+			await _gen_icones(game)
+		"shots_barre":
+			await _shots_barre(game)
+		"armoire":
+			await _test_armoire(game)
+		"shots_armoire":
+			await _shots_armoire(game)
+		"impasses":
+			await _test_impasses(game)
+		"parcours1":
+			await _test_parcours1(game)
+		"parcours2":
+			await _test_parcours2(game)
+		"sonde_yeux":
+			await _sonde_yeux(game)
+		"reveil2":
+			await _test_reveil2(game)
 		"persist2":
 			await _test_persist2(game)
 		"jump":
@@ -388,10 +450,13 @@ func _test_posture(game: Node) -> void:
 	_check(InputMap.has_action("crouch") and GameSettings.key_text("crouch") == "C", "action « S'accroupir » = C par défaut (remappable)")
 	p.global_position = Vector3(2.0, 0.05, 5.0)
 	await _frames(3)
-	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - 1.62) < 0.01, "debout : capsule 1,75 m, œil 1,62 m")
+	# l'œil suit les yeux réels du squelette au repos (1,60 à 1,62 m selon la respiration de l'animation d'attente),
+	# pas la valeur nominale du modèle (1,70 m) : l'ancien écart de 9 cm toléré tombait pile sur cette respiration
+	var rest: float = p._eye_stand_idle if p._eye_stand_idle > 0.0 else p.hero.eye_stand
+	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - rest) < 0.02 and p.eye_height() > 1.5 and p.eye_height() < 1.75, "debout : capsule 1,75 m, œil %.2f m (yeux mesurés au repos %.2f m, posture naturelle)" % [p.eye_height(), rest])
 	Input.action_press("crouch")
 	await _frames(25)
-	_check(p.crouching and absf(p.body_height - p.CROUCH_HEIGHT) < 0.02 and p.eye_height() < 1.05, "accroupi : capsule %.2f m, œil %.2f m" % [p.body_height, p.eye_height()])
+	_check(p.crouching and absf(p.body_height - p.crouch_height) < 0.02 and p.eye_height() < p.hero.eye_stand * 0.7, "accroupi : capsule %.2f m, œil %.2f m" % [p.body_height, p.eye_height()])
 	Input.action_press("move_forward")
 	Input.action_press("sprint")
 	await _frames(20)
@@ -404,7 +469,7 @@ func _test_posture(game: Node) -> void:
 	await _frames(3)
 	Input.action_release("crouch")
 	await _frames(25)
-	_check(p.crouching and p.crouch_blocked and p.body_height < 1.2, "plafond trop bas : impossible de se relever")
+	_check(p.crouching and p.crouch_blocked and p.body_height < p.crouch_height + 0.02, "plafond trop bas (1,25 m) : impossible de se relever")
 	ceil_b.queue_free()
 	await _frames(30)
 	_check(not p.crouching and absf(p.body_height - 1.75) < 0.02, "plafond retiré : le joueur se relève")
@@ -1022,7 +1087,7 @@ func _test_clothes(game: Node) -> void:
 	game.interact()
 	await _frames(4)
 	_check(game.fitting_open and not game._can_act() and not p.controls_enabled, "cabine : mode essayage, déplacements et coups gelés")
-	_check(p.global_position.distance_to(game.world.rennes.FIT_POS) < 0.2 and p.model.visible and not p.viewmodel.visible, "le personnage est dans la cabine, corps entier visible, bras de 1re personne masqués")
+	_check(p.global_position.distance_to(game.world.rennes.FIT_POS) < 0.2 and p.body_shown() and not p.viewmodel.visible, "le personnage est dans la cabine, corps entier visible, bras de 1re personne masqués")
 	_check(game.ui.fitting_panel.visible and p.cam.global_position.distance_to(game.world.rennes.FIT_CAM) < 0.05, "panneau de la cabine affiché, caméra en face")
 	# le corps entier est dans le champ de la caméra
 	var head_y: float = p.global_position.y + 1.95
@@ -1096,14 +1161,12 @@ func _test_clothes(game: Node) -> void:
 	_check(p.outfit["haut"] == "veste_marine", "autre emplacement : tenue d'origine")
 	p.apply_outfit(c.wardrobe_worn)
 	# ---- 10. carte : le magasin y figure
+	game.camp.map_discovered.append("sainte_anne")
 	game.open_map("sainte_anne")
 	await _frames(3)
-	var found := false
-	for ch in game.ui.metro_box.get_children():
-		if ch.get("marks") != null and (ch.marks as Dictionary).has("sainte_anne"):
-			found = true
-	_check(found, "la carte indique la boutique de vêtements à Sainte-Anne")
-	game.close_metro()
+	var found: bool = game.ui._map_data["pois"].any(func(q): return q["id"] == "vetements" and q["zone"] == "sainte_anne")
+	_check(found and game.ui._map_big.selected == "vetements", "la carte indique la boutique de vêtements à Sainte-Anne")
+	game.close_map_full()
 
 
 func _shots_clothes(game: Node) -> void:
@@ -1390,7 +1453,7 @@ func _shots_ui(game: Node) -> void:
 	game.close_metro()
 	game.open_map("republique")
 	await snap.call("carte")
-	game.close_metro()
+	game.close_map_full()
 	# carte plein écran
 	game._card("Chapitre 2", "Tout le monde se connaît.\nLes habitués parlent de toi sur les quais.", "", ["Continuer"], func(_i): pass)
 	await snap.call("carte_chapitre")
@@ -1620,8 +1683,8 @@ func _test_seeds(game: Node) -> void:
 	_check(labels.has("Voir sur la carte"), "bouton « Voir sur la carte » proposé")
 	game.choose_dialog(labels.find("Voir sur la carte"))
 	await _frames(4)
-	_check(game.metro_open and game.ui.metro_panel.visible, "la carte s'ouvre")
-	game.close_metro()
+	_check(game.map_open and game.ui.map_full_visible() and game.ui._map_big.selected == "graineterie", "la carte s'ouvre sur la graineterie")
+	game.close_map_full()
 	await _frames(2)
 	# 4. boutique : point d'interaction, confirmation, annulation, double validation
 	var sp: Dictionary = game.world.spots["graineterie"]
@@ -2439,6 +2502,12 @@ func _test_inventory(game: Node) -> void:
 	await _frames(2)
 	_check(inv.count("brume") == 2 and inv.slots[0]["id"] == "brume", "après ramassage : Brume dans la case 1")
 	_check(game.ui.hotbar_slots.size() == 9, "HUD : 9 cases affichées")
+	var slot0: Control = game.ui.hotbar_slots[0]
+	var img0 := slot0.get_node("Img") as TextureRect
+	var img1 := (game.ui.hotbar_slots[1] as Control).get_node("Img") as TextureRect
+	_check(img0.texture != null and img0.texture == game.ui.item_icon("brume") and (slot0.get_node("Icon") as Label).text == "", "barre : image du sachet à la place de la lettre")
+	_check(img1.texture == null or not inv.is_empty(1), "barre : case vide sans image")
+	_check(game.ui.item_icon("cles") != null, "barre : icône des clés disponible")
 	_check(game.player.held_id == "brume", "case occupée sélectionnée : Brume dans la main gauche")
 	_check(game.player._hand_fp.get_child_count() == 1 and game.player._hand_tp.get_child_count() == 1, "modèle 3D tenu (1re et 3e personne)")
 	await _tap(KEY_2)
@@ -2472,9 +2541,9 @@ func _test_view(game: Node) -> void:
 	game.player.rotation.y = 0.0
 	await _frames(3)
 	var p = game.player
-	_check(p.view_mode == 0 and p.model.visible == false and p.viewmodel.visible, "départ : première personne (bras visibles, corps masqué)")
+	_check(p.view_mode == 0 and not p.body_shown() and p.viewmodel.visible, "départ : première personne (bras visibles, corps masqué)")
 	await _tap(KEY_F5)
-	_check(p.view_mode == 1 and p.model.visible and not p.viewmodel.visible, "F5 : vue de dos (corps visible)")
+	_check(p.view_mode == 1 and p.body_shown() and not p.viewmodel.visible, "F5 : vue de dos (corps visible)")
 	var d1: float = p.cam.global_position.distance_to(p.head.global_position)
 	_check(d1 > 1.5, "caméra reculée (%.1f m)" % d1)
 	_aim(game, "laverie")
@@ -2488,7 +2557,7 @@ func _test_view(game: Node) -> void:
 	var fdot: float = (-p.cam.global_transform.basis.z).dot(p.look_dir())
 	_check(p.view_mode == 2 and d2 > 1.5 and fdot < -0.9, "F5 : vue de face (caméra retournée) mode=%d dist=%.2f dot=%.2f" % [p.view_mode, d2, fdot])
 	await _tap(KEY_F5)
-	_check(p.view_mode == 0 and p.cam.position.length() < 0.01, "F5 : retour première personne")
+	_check(p.view_mode == 0 and p.cam.global_position.distance_to(p.head.global_position) < 0.05, "F5 : retour première personne (caméra aux yeux)")
 	# dans le studio, la caméra ne traverse pas les murs
 	p.global_position = Vector3(1.5, 0.05, -1.7)
 	p.rotation.y = 0.0
@@ -2567,7 +2636,18 @@ func _test_survival(game: Node) -> void:
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(3)
 	_check(game.interact() == "harvest" and inv.count("brume") == Balance.FIRST_HARVEST, "la Brume se récolte dans le bac du studio")
-	_check(game.player.held_id == "brume", "l'objet récolté est tenu en main")
+	_check(game.player.held_id == "" and inv.selected_id() == "", "la récolte va dans le sac : la main reste vide (une patrouille repère la weed en main)")
+	var ws := -1
+	for i in range(inv.SIZE):
+		if inv.slots[i].get("id", "") == "brume":
+			ws = i
+			break
+	game.select_slot(ws)
+	_check(game.player.held_id == "brume", "on peut la prendre en main en choisissant sa case")
+	for i in range(inv.SIZE):
+		if inv.is_empty(i):
+			game.select_slot(i)
+			break
 	var kp: Dictionary = game.world.pickups["cles_table"]
 	_look_at_point(game, kp["node"].global_position + kp["offset"], 1.0)
 	await _frames(3)
@@ -2666,7 +2746,9 @@ func _test_survival(game: Node) -> void:
 	await _frames(3)
 	_check(game.interaction_text == "Dormir", "de nuit : [E] Dormir")
 	var d1: int = game.day
-	_check(game.interact() == "sleep" and game.busy, "E : le sommeil commence")
+	_check(game.interact() == "sleep_ask" and game.dialog_open and not game.busy, "E : le lit demande confirmation")
+	game.choose_dialog(0)
+	_check(game.busy, "« Dormir. » : le sommeil commence")
 	_check(await _wait_signal(game.slept), "la nuit passe")
 	_check(game.day == d1 + 1 and is_equal_approx(game.minutes, 420.0) and game.health == 10.0, "jour %d, 07:00, vie restaurée" % game.day)
 	_check(game.world.night < 0.05 and game.world.moon.light_energy > 0.9, "le jour se lève : lumière du jour")
@@ -3558,7 +3640,8 @@ func _test_journee(game: Node) -> void:
 	await _frames(3)
 	_check(game.interaction_text == "Dormir", "le lit est disponible avant 20 h : « %s »" % game.interaction_text)
 	var d1: int = game.day
-	_check(game.interact() == "sleep", "on peut dormir dès que la journée est finie")
+	_check(game.interact() == "sleep_ask", "on peut dormir dès que la journée est finie")
+	game.choose_dialog(0)
 	_check(await _wait_signal(game.slept) and game.day == d1 + 1, "le lendemain commence avec de nouveaux objectifs (%d)" % g.daily["tasks"].size())
 	_check(int(g.daily["day"]) == game.day and g.daily["tasks"].size() >= 2, "nouvelle liste du jour")
 
@@ -3873,6 +3956,9 @@ func _test_clicks(game: Node) -> void:
 	game._refresh()
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
 	await _frames(4)
+	# fenêtre réelle, souris capturée : un mouvement de la souris pendant le test tourne la vue ; on vise juste avant d'agir
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await get_tree().physics_frame
 	_check(game.interact() == "plantmenu" and game.dialog_open, "dialogue de plantation ouvert")
 	await _frames(3)
 	var b: Button = game.ui.dialog_buttons[0]
@@ -3945,12 +4031,14 @@ func _test_jours(game: Node) -> void:
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	game.interact()
+	game.choose_dialog(0)
 	await _wait_signal(game.slept)
 	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 23 h : jour 11, 07:00")
 	game.minutes = 2.0 * 60.0
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	game.interact()
+	game.choose_dialog(0)
 	await _wait_signal(game.slept)
 	_check(game.day == 11 and absf(game.minutes - 420.0) < 1.0, "dormir à 02 h (déjà après minuit) : on reste au jour 11, 07:00")
 	_check(game.ui._day_text == "Jour 11", "le HUD affiche « %s »" % game.ui._day_text)
@@ -4421,6 +4509,872 @@ func _test_persist1(game: Node) -> void:
 	GameSettings.set_invert_y(true)
 	GameSettings.set_crosshair(false)
 	_check(GameSettings.save_now() == OK, "réglages écrits")
+
+
+const REVEIL_SLOT := 3
+const REVEIL_EXPECT := "user://_test_reveil.json"
+const REVEIL_BACKUP := "user://_test_reveil_slot3.json"
+
+
+func _slot_text(n: int) -> String:
+	var f := FileAccess.open(SaveManager.slot_path(n), FileAccess.READ)
+	if f == null:
+		return ""
+	var t := f.get_as_text()
+	f.close()
+	return t
+
+
+func _go_to_bed(game: Node) -> String:
+	game.minutes = 23.0 * 60.0
+	game.world.set_time(game.minutes)
+	_look_at_point(game, game.world.bed_point, 1.5)
+	await _frames(3)
+	return game.interact()
+
+
+func _dialog_pick(game: Node, label: String) -> void:
+	var labels: Array = game._dialog["choices"].map(func(c): return c["label"])
+	_check(labels.has(label), "choix « %s » proposé" % label)
+	game.choose_dialog(labels.find(label))
+
+
+func _test_reveil1(game: Node) -> void:
+	# Sauvegarde automatique au réveil : confirmation, annulation sans écriture, échec puis nouvel essai, conséquences de la nuit.
+	# l'emplacement 3 sert à d'autres tests (persist2) : on le met de côté et reveil2 le remet en place
+	var sp0 := SaveManager.slot_path(REVEIL_SLOT)
+	if FileAccess.file_exists(REVEIL_BACKUP):
+		DirAccess.remove_absolute(REVEIL_BACKUP)
+	if FileAccess.file_exists(sp0):
+		DirAccess.copy_absolute(sp0, REVEIL_BACKUP)
+	SaveManager.delete_slot(REVEIL_SLOT)
+	var d0 := SaveManager.new_data("Réveil")
+	d0["fresh"] = false
+	_check(SaveManager.write_slot(REVEIL_SLOT, d0) == "", "emplacement 3 créé")
+	SaveManager.active_slot = REVEIL_SLOT
+	SaveManager.current_data = d0
+	_check(game.save_game() == "", "première sauvegarde (soir du jour 1)")
+	var before := _slot_text(REVEIL_SLOT)
+	# 1. ouvrir le menu du lit puis annuler : rien n'est écrit
+	_check(await _go_to_bed(game) == "sleep_ask" and game.dialog_open, "le lit demande confirmation")
+	_check(_slot_text(REVEIL_SLOT) == before, "ouvrir le menu du lit n'écrit rien")
+	_dialog_pick(game, "Pas maintenant.")
+	await _frames(3)
+	_check(not game.busy and game.day == 1 and _slot_text(REVEIL_SLOT) == before, "« Pas maintenant » : pas de nuit, fichier inchangé")
+	# 2. nuit avec loyer : conséquences appliquées une fois ; écriture en échec
+	game.camp.money = 600
+	game.camp.rent_due_day = 1
+	game.camp.rent_status = "pending"
+	var paid0: int = game.camp.rent_paid_count
+	var notifs0: int = game.camp.notifs.size()
+	SaveManager.simulate_error = "Disque plein (test)."
+	await _go_to_bed(game)
+	_dialog_pick(game, "Dormir.")
+	_check(await _wait_signal(game.slept, 10.0), "la nuit passe")
+	_check(game.day == 2 and is_equal_approx(game.minutes, 420.0), "réveil : jour 2, 07:00")
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - game.WAKE_POS.x, gp.z - game.WAKE_POS.z).length() < 0.8, "le joueur est à côté du lit (%.2f, %.2f)" % [gp.x, gp.z])
+	_check(game.camp.rent_paid_count == paid0 + 1 and game.camp.money == 170, "loyer prélevé une seule fois (600 − 430 = %d)" % game.camp.money)
+	_check(game.camp.notifs.size() > notifs0, "messages de la nuit reçus")
+	_check(game.last_wake_save == "fail" and game.dialog_open and game._dialog["speaker"] == "Sauvegarde", "échec d'écriture : message et choix")
+	_check(_slot_text(REVEIL_SLOT) == before, "échec : la sauvegarde précédente est intacte")
+	_check(not game.ui.save_indicator_visible(), "échec : pas d'icône « Partie sauvegardée »")
+	# 3. réessayer
+	SaveManager.simulate_error = ""
+	_dialog_pick(game, "Réessayer.")
+	await _frames(2)
+	_check(game.last_wake_save == "ok" and game.ui.save_indicator_visible(), "« Réessayer » : écrit, « Partie sauvegardée » affiché")
+	_check(game.camp.rent_paid_count == paid0 + 1, "réessayer ne rejoue pas la nuit")
+	var saved: Dictionary = SaveManager.read_slot(REVEIL_SLOT)["data"]
+	_check(int(saved["day"]) == 2 and is_equal_approx(float(saved["minutes"]), 420.0), "fichier : jour 2, 07:00")
+	_check(int(saved["camp"]["rent_paid_count"]) == paid0 + 1 and saved["camp"]["notifs"].size() == game.camp.notifs.size(), "fichier : loyer et messages de la nuit")
+	_check(game.player.controls_enabled and not game.busy, "contrôles disponibles au réveil")
+	await _wait_until(func(): return not game.ui.save_indicator_visible(), 600)
+	_check(not game.ui.save_indicator_visible(), "l'icône disparaît")
+	# 4. nuit normale : écrit du premier coup
+	await _go_to_bed(game)
+	_dialog_pick(game, "Dormir.")
+	await _wait_signal(game.slept, 10.0)
+	_check(game.last_wake_save == "ok" and game.day == 3 and not game.dialog_open, "nuit suivante : sauvegardé directement (jour 3)")
+	var sp := SaveManager.slot_path(REVEIL_SLOT)
+	_check(not FileAccess.file_exists(sp + ".bak") and not FileAccess.file_exists(sp + ".tmp"), "aucun fichier temporaire laissé")
+	var p: Vector3 = game.player.global_position
+	var ex := {"day": game.day, "minutes": game.minutes, "pos": [p.x, p.y, p.z], "yaw": game.player.rotation.y,
+		"money_c": game.camp.money_c, "rent": game.camp.rent_paid_count, "notifs": game.camp.notifs.size()}
+	var f := FileAccess.open(REVEIL_EXPECT, FileAccess.WRITE)
+	f.store_string(JSON.stringify(ex))
+	f.close()
+
+
+func _test_reveil2(game: Node) -> void:
+	# Relance juste après le réveil : on retrouve exactement ce réveil. Puis fin de partie causée par la nuit.
+	var ex: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REVEIL_EXPECT))
+	_check(SaveManager.active_slot == REVEIL_SLOT, "emplacement 3 chargé")
+	await _frames(4)
+	_check(game.day == int(ex["day"]) and absf(game.minutes - float(ex["minutes"])) < 1.0, "même jour et même heure (jour %d, %02d:%02d)" % [game.day, int(game.minutes) / 60, int(game.minutes) % 60])
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - float(ex["pos"][0]), gp.z - float(ex["pos"][2])).length() < 0.05 and absf(game.player.rotation.y - float(ex["yaw"])) < 0.01, "même place à côté du lit, même orientation")
+	_check(game.camp.money_c == int(ex["money_c"]) and game.camp.rent_paid_count == int(ex["rent"]) and game.camp.notifs.size() == int(ex["notifs"]), "argent, loyer et messages identiques")
+	_check(game.player.controls_enabled and not game.busy and not game.finished, "contrôles disponibles")
+	# fin de partie déclenchée par la nuit (convocation manquée, amende sous −200 €) : c'est l'état final qui est enregistré
+	game.debt_end_enabled = true
+	game.camp.money = -150
+	game.camp.police["level"] = 3
+	game.camp.police["summon_status"] = "pending"
+	game.camp.police["summon_day"] = game.day
+	await _go_to_bed(game)
+	_dialog_pick(game, "Dormir.")
+	await _wait_signal(game.slept, 10.0)
+	_check(game.finished and not game.camp.debt_end.is_empty(), "la nuit provoque la fin « Abandon »")
+	var saved: Dictionary = SaveManager.read_slot(REVEIL_SLOT)["data"]
+	_check(not saved["camp"].get("debt_end", {}).is_empty() and int(saved["day"]) == game.day, "le fichier contient l'état final (fin enregistrée, jour %d)" % int(saved["day"]))
+	_check(game.last_wake_save == "skip", "pas de seconde écriture par-dessus la fin")
+	SaveManager.delete_slot(REVEIL_SLOT)
+	if FileAccess.file_exists(REVEIL_BACKUP):
+		DirAccess.rename_absolute(REVEIL_BACKUP, SaveManager.slot_path(REVEIL_SLOT))
+	_check(SaveManager.active_slot == REVEIL_SLOT, "emplacement 3 rendu aux autres tests")
+
+
+const CARTE_SLOT := 3
+const CARTE_EXPECT := "user://_test_carte.json"
+const CARTE_BACKUP := "user://_test_carte_slot3.json"
+
+
+func _rect_of(c: Control) -> Rect2:
+	return Rect2(c.global_position, c.size)
+
+
+func _test_carte(game: Node) -> void:
+	# Carte : touches, minicarte, plan praticable, marqueur, découvertes, suivi vers un autre quartier, carte agrandie.
+	var sp0 := SaveManager.slot_path(CARTE_SLOT)
+	if FileAccess.file_exists(CARTE_BACKUP):
+		DirAccess.remove_absolute(CARTE_BACKUP)
+	if FileAccess.file_exists(sp0):
+		DirAccess.copy_absolute(sp0, CARTE_BACKUP)
+	SaveManager.delete_slot(CARTE_SLOT)
+	var d0 := SaveManager.new_data("Carte")
+	d0["fresh"] = false
+	SaveManager.write_slot(CARTE_SLOT, d0)
+	SaveManager.active_slot = CARTE_SLOT
+	SaveManager.current_data = d0
+	GameSettings.map_on = true
+	# 1. touches
+	_check(GameSettings.key_text("toggle_map") == "Tab" and GameSettings.key_text("toggle_phone") == "T" and GameSettings.key_text("map_full") == "M", "touches : Tab = carte, T = téléphone, M = carte agrandie")
+	var pad_ok := false
+	for ev in InputMap.action_get_events("toggle_map"):
+		if ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_DPAD_UP:
+			pad_ok = true
+	_check(pad_ok, "manette : croix haut = carte")
+	_check(Pad.assign("toggle_map", {"k": "b", "i": JOY_BUTTON_DPAD_UP, "s": 1.0}) != "reserved", "manette : la croix haut est réattribuable (pas réservée)")
+	Pad.test_pad_name = "Xbox Wireless Controller"
+	# 2. plan praticable de Gares
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	var pl = game.map_plan("gares")
+	_check(pl != null, "plan de Gares construit (%d ms)" % (pl.build_ms if pl != null else -1))
+	var walk := 0
+	for v in pl.cells:
+		if v != 0:
+			walk += 1
+	_check(walk > pl.cells.size() / 5 and walk < pl.cells.size(), "rues praticables mesurées : %d cases sur %d" % [walk, pl.cells.size()])
+	_check(pl.walkable(pl.world_to_cell(Vector3(0, 0, 3.0))), "la rue devant le studio est praticable")
+	var inside_studio: int = pl.cells[pl.world_to_cell(Vector3(0.0, 0, -4.0)).y * pl.w + pl.world_to_cell(Vector3(0.0, 0, -4.0)).x]
+	_check(inside_studio == 2, "le studio est marqué comme intérieur")
+	# 3. minicarte visible dès la reprise du contrôle, Tab la masque et la réaffiche
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	await _frames(4)
+	_check(game.ui.minimap_visible(), "minicarte affichée en haut à gauche")
+	await _tap(KEY_TAB)
+	_check(not game.ui.minimap_visible() and not game.phone_open, "Tab : carte masquée (le téléphone reste fermé)")
+	await _tap(KEY_TAB)
+	_check(game.ui.minimap_visible(), "Tab : carte réaffichée")
+	await _tap(KEY_T)
+	_check(game.phone_open and not game.ui.minimap_visible(), "T : téléphone ouvert, la carte s'efface derrière")
+	await _tap(KEY_T)
+	await _frames(2)
+	_check(not game.phone_open and game.ui.minimap_visible(), "téléphone fermé : la carte revient")
+	# 4. superposition en 1280×720 : carte, objectif, horloge, solde
+	var vp: Vector2 = game.ui.hud_root.get_viewport_rect().size
+	var rm := _rect_of(game.ui._map_panel)
+	var ro := _rect_of(game.ui._obj_panel)
+	var rc := _rect_of(game.ui._clock_panel)
+	var rmo := _rect_of(game.ui._money_panel)
+	_check(Rect2(Vector2.ZERO, vp).encloses(rm) and rm.position.x < 40 and rm.position.y < 40, "carte en haut à gauche, dans l'écran (%s, écran %s)" % [rm, vp])
+	_check(not rm.intersects(ro) and not rm.intersects(rc) and not rm.intersects(rmo), "pas de chevauchement avec l'objectif, l'horloge et le solde")
+	_check(ro.end.y < vp.y * 0.75, "l'objectif reste au-dessus du bas de l'écran (%.0f px)" % ro.end.y)
+	game.open_dialog("Test", "Dialogue de test.", [{"label": "Fermer.", "do": "close"}])
+	await _frames(3)
+	_check(game.ui.minimap_visible() and not rm.intersects(_rect_of(game.ui.dialog_panel)), "dialogue : la carte reste visible sans le recouvrir")
+	game._close_dialog()
+	# 5. marqueur : position et orientation exactes
+	game.player.rotation.y = 0.0
+	await _frames(2)
+	var mv = game.ui._map_view
+	var expect: Vector2 = mv._off + (pl.world_to_unit(game.player.global_position) * pl.rect.size) * mv.scale_px
+	_check(mv.to_px(game.player.global_position).distance_to(expect) < 0.5, "marqueur à la position du joueur")
+	_check(game.camp.map_discovered == ["gares"], "au départ, seul Gares est découvert")
+	# 6. carte agrandie : M, lieux découverts seulement, quartiers grisés
+	await _tap(KEY_M)
+	_check(game.map_open and game.ui.map_full_visible() and not game.player.controls_enabled, "M : carte agrandie ouverte")
+	var ids: Array = game.ui._map_data["pois"].map(func(p): return p["id"])
+	_check(ids.has("laverie") and ids.has("studio") and ids.has("metro_gares") and not ids.has("graineterie") and not ids.has("vetements"), "lieux listés : ceux de Gares uniquement (%s)" % ", ".join(ids))
+	_check(_rect_of(game.ui.map_full.get_child(1)).size.x <= vp.x and _rect_of(game.ui.map_full.get_child(1)).size.y <= vp.y, "la carte agrandie tient en 1280×720 (%s)" % _rect_of(game.ui.map_full.get_child(1)).size)
+	await _tap(KEY_M)
+	_check(not game.map_open and game.player.controls_enabled, "M : carte agrandie refermée")
+	# 7. suivre la graineterie (autre quartier, grisé) : station à prendre, puis métro conseillé
+	var gr: Dictionary = game.world.poi("graineterie")
+	_check(gr["zone"] == "republique", "la graineterie est à République")
+	game.map_follow("graineterie")
+	await _frames(3)
+	var g1: String = game.map_guidance()
+	_check("ligne a direction Sainte-Anne jusqu'à République" in g1, "guidage : « %s »" % g1)
+	var pts: PackedVector3Array = game.map_route_points()
+	var mg: Vector3 = game.world.poi("metro_gares")["door"]
+	_check(pts.size() >= 2 and Vector2(pts[pts.size() - 1].x - mg.x, pts[pts.size() - 1].z - mg.z).length() < 0.6, "tracé jusqu'à la bouche de métro de Gares (%d points)" % pts.size())
+	_check(game.map_target_leg_poi() == "metro_gares", "le repère de la minicarte est la bouche de métro")
+	game.open_metro("gares")
+	await _frames(2)
+	var rec: int = game._recommended_ride(game.metro_options)
+	_check(rec >= 0 and game.metro_options[rec]["dest"] == "republique" and "conseillé" in game.ui.metro_buttons[rec].text, "métro : le trajet vers République est conseillé")
+	game.camp.money = 100
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	_check(game.zone == "republique" and game.camp.map_discovered.has("republique"), "arrivée à République : quartier découvert")
+	_check(game.ui._map_zone_label.text == "RÉPUBLIQUE" or game.ui._zone_name.to_upper() == "RÉPUBLIQUE", "la carte affiche le quartier")
+	await _wait_until(func(): return game.map_plan("republique") != null, 30)
+	pts = game.map_route_points()
+	game._route_t = -1.0
+	pts = game.map_route_points()
+	var gd: Vector3 = gr["door"]
+	_check(pts.size() >= 2 and Vector2(pts[pts.size() - 1].x - gd.x, pts[pts.size() - 1].z - gd.z).length() < 0.1, "tracé jusqu'à la porte de la graineterie (%d points, %.0f m)" % [pts.size(), game.map_distance()])
+	_check(pts.size() >= 2 and game.map_plan("republique").walkable(game.map_plan("republique").world_to_cell(pts[1])), "le tracé passe par des cases praticables")
+	_check(" m" in game.map_guidance() and "Graineterie" in game.map_guidance(), "guidage : « %s »" % game.map_guidance())
+	# 8. marqueur après changement de quartier et rotation
+	game.player.rotation.y = PI / 2.0
+	await _frames(2)
+	var pl2 = game.map_plan("republique")
+	expect = mv._off + (pl2.world_to_unit(game.player.global_position) * pl2.rect.size) * mv.scale_px
+	_check(mv.to_px(game.player.global_position).distance_to(expect) < 0.5, "marqueur exact après le métro")
+	# 9. on marche jusqu'à la porte (téléportation au bout du tracé) : « Tu es devant »
+	game.player.global_position = Vector3(gd.x, 0.05, gd.z) + (Vector3(pts[pts.size() - 2].x, 0, pts[pts.size() - 2].z) - Vector3(gd.x, 0, gd.z)).normalized() * 0.8
+	game._route_t = -1.0
+	await _frames(3)
+	_check(game.map_guidance().begins_with("Tu es devant"), "devant la porte : « %s »" % game.map_guidance())
+	# 10. carte agrandie : République découverte, Sainte-Anne grisée
+	game.open_map_full()
+	await _frames(2)
+	ids = game.ui._map_data["pois"].map(func(p): return p["id"])
+	_check(ids.has("graineterie") and not ids.has("vetements") and game.ui._map_net.discovered.has("republique") and not game.ui._map_net.discovered.has("sainte_anne"), "carte agrandie : République révélée, Sainte-Anne encore grisée")
+	game.close_map_full()
+	# 11. sauvegarde : découvertes, repère, position
+	game.player.rotation.y = 0.7
+	_check(game.save_game() == "", "sauvegarde")
+	var p: Vector3 = game.player.global_position
+	var f := FileAccess.open(CARTE_EXPECT, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"pos": [p.x, p.y, p.z], "yaw": 0.7}))
+	f.close()
+	var saved: Dictionary = SaveManager.read_slot(CARTE_SLOT)["data"]
+	_check(Array(saved["camp"]["map_discovered"]).has("republique") and saved["camp"]["map_target"] == "graineterie", "fichier : découvertes et repère enregistrés")
+	Pad.test_pad_name = ""
+
+
+func _test_carte2(game: Node) -> void:
+	# Relance : découvertes, repère et marqueur restaurés ; anciens réglages (Tab = téléphone) migrés.
+	var ex: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CARTE_EXPECT))
+	await _frames(4)
+	_check(game.zone == "republique" and game.camp.map_discovered.has("republique") and game.camp.map_discovered.has("gares"), "découvertes restaurées")
+	_check(game.camp.map_target == "graineterie", "repère suivi restauré")
+	await _wait_until(func(): return game.map_plan("republique") != null, 30)
+	await _frames(3)
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - float(ex["pos"][0]), gp.z - float(ex["pos"][2])).length() < 0.05, "position restaurée")
+	var mv = game.ui._map_view
+	var pl = game.map_plan("republique")
+	var expect: Vector2 = mv._off + (pl.world_to_unit(gp) * pl.rect.size) * mv.scale_px
+	_check(game.ui.minimap_visible() and mv.to_px(gp).distance_to(expect) < 0.5, "minicarte et marqueur exacts après rechargement")
+	_check(game.map_guidance().begins_with("Tu es devant"), "le guidage reprend : « %s »" % game.map_guidance())
+	# ancien fichier de réglages : Tab = téléphone → T = téléphone, Tab = carte
+	var c := ConfigFile.new()
+	c.set_value("controls", "toggle_phone", KEY_TAB)
+	c.save("user://_test_old_settings.cfg")
+	var keep := GameSettings.cfg_path
+	GameSettings.cfg_path = "user://_test_old_settings.cfg"
+	GameSettings._load()
+	_check(int(GameSettings.bindings["toggle_phone"]) == KEY_T and int(GameSettings.bindings["toggle_map"]) == KEY_TAB, "anciens réglages : le téléphone passe sur T, Tab devient la carte")
+	GameSettings.cfg_path = keep
+	GameSettings._load()
+	DirAccess.remove_absolute("user://_test_old_settings.cfg")
+	SaveManager.delete_slot(CARTE_SLOT)
+	if FileAccess.file_exists(CARTE_BACKUP):
+		DirAccess.rename_absolute(CARTE_BACKUP, SaveManager.slot_path(CARTE_SLOT))
+
+
+const MISSION_SLOT := 3
+const MISSION_BACKUP := "user://_test_missions_slot3.json"
+
+
+func _face_from(game: Node, from: Vector3, target: Vector3) -> void:
+	var p = game.player
+	p.global_position = Vector3(from.x, 0.05, from.z)
+	p.velocity = Vector3.ZERO
+	var to: Vector3 = target - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _walk_path(game: Node, pts: PackedVector3Array, max_frames := 1500) -> bool:
+	# Marche réelle (physique, capsule du joueur) en suivant les points du tracé : touche Avancer maintenue,
+	# cap tourné vers le point suivant. Retourne true si le dernier point est atteint.
+	var p = game.player
+	var i := 1
+	_key(KEY_Z, true)
+	for f in range(max_frames):
+		if i >= pts.size():
+			break
+		var tgt: Vector3 = pts[i]
+		var d := Vector2(tgt.x - p.global_position.x, tgt.z - p.global_position.z)
+		if d.length() < 0.35:
+			i += 1
+			continue
+		p.rotation.y = atan2(-d.x, -d.y)
+		await get_tree().physics_frame
+	_key(KEY_Z, false)
+	await _frames(2)
+	return i >= pts.size()
+
+
+func _read_all(game: Node) -> void:
+	for n in game.camp.notifs:
+		game.camp.read_notif(n["id"])
+
+
+func _test_missions(game: Node) -> void:
+	# Parcours : laverie (Gares, sans transport) puis graineterie (République, métro) jusqu'à l'échantillon ; sauvegarde.
+	var sp0 := SaveManager.slot_path(MISSION_SLOT)
+	if FileAccess.file_exists(MISSION_BACKUP):
+		DirAccess.remove_absolute(MISSION_BACKUP)
+	if FileAccess.file_exists(sp0):
+		DirAccess.copy_absolute(sp0, MISSION_BACKUP)
+	SaveManager.delete_slot(MISSION_SLOT)
+	var d0 := SaveManager.new_data("Missions")
+	d0["fresh"] = false
+	SaveManager.write_slot(MISSION_SLOT, d0)
+	SaveManager.active_slot = MISSION_SLOT
+	SaveManager.current_data = d0
+	var c = game.camp
+	_check(c.money == -50 and c.missions.is_empty(), "départ : −50 €, aucune mission")
+	# 1. la première mission arrive quand l'introduction est lue (téléphone refermé)
+	_read_all(game)
+	game.toggle_phone()
+	game.toggle_phone()
+	await _frames(3)
+	_check(c.mission_active() == "laverie" and c.map_target == "laverie", "mission « Première lessive » proposée, repère sur la laverie")
+	_check(c.notifs.any(func(n): return n["id"] == "mission_laverie"), "message de Maryse reçu")
+	var mv: Array = game._missions_view()
+	_check(mv.size() == 1 and mv[0]["followed"] and "centrale" in mv[0]["text"], "téléphone : même étape que la carte (%s)" % mv[0]["text"])
+	_check("Mission : " in game.map_guidance(), "carte : « %s »" % game.map_guidance().replace("\n", " / "))
+	# 2. le chemin vers la laverie passe par la porte
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	var pl = game.map_plan("gares")
+	game.player.global_position = Vector3(12.5, 0.05, 5.5)        # sur le trottoir, au-delà de Loïc (les PNJ ne sont pas sur le plan)
+	var cen: Vector3 = game.world.spots["laverie_centrale"]["point"]
+	var path: PackedVector3Array = pl.path(game.player.global_position, Vector3(cen.x, 0, cen.z))
+	var through_door := false
+	for k in range(1, path.size()):              # le tracé (segments, pas seulement les virages) franchit le seuil
+		for s in range(11):
+			var q: Vector3 = path[k - 1].lerp(path[k], s / 10.0)
+			if absf(q.x - 15.0) < 0.8 and absf(q.z - 9.1) < 0.6:
+				through_door = true
+	_check(path.size() >= 2 and through_door, "itinéraire praticable jusqu'à la centrale, par la porte de la laverie (%d points)" % path.size())
+	game.player.set_pitch(0.0)
+	await _walk_path(game, path)
+	_check(game._inside_poi("laverie"), "en marchant, on entre dans la laverie par la porte (%.1f, %.1f)" % [game.player.global_position.x, game.player.global_position.z])
+	# 3. devant la façade : rien ne se valide
+	_face_from(game, Vector3(15.6, 0, 8.3), cen)
+	await _frames(3)
+	var r0: String = game.interact()
+	_check(not game.dialog_open and c.missions["laverie"]["step"] == 0 and c.money == -50, "devant la façade : la centrale ne répond pas (%s)" % r0)
+	# 4. à l'intérieur : payer une machine, puis parler à Maryse
+	_face_from(game, Vector3(15.0, 0, 10.4), cen)
+	await _frames(3)
+	_check(game._inside_poi("laverie"), "le joueur est entré dans la laverie")
+	game._route_t = -1.0
+	var rp: PackedVector3Array = game.map_route_points()
+	_check(rp.size() >= 1 and Vector2(rp[rp.size() - 1].x - cen.x, rp[rp.size() - 1].z - cen.z).length() < 0.1, "à l'intérieur, le repère mène à la centrale")
+	_check(game.interaction_text == "Payer une machine (3 €)", "invite : « %s »" % game.interaction_text)
+	game.interact()
+	_check(game.dialog_open, "confirmation d'achat (3 €)")
+	_dialog_pick(game, "Acheter")
+	await _frames(2)
+	_check(c.money == -53 and c.missions["laverie"]["step"] == 1, "machine payée (−3 €), étape suivante")
+	var mar: Vector3 = game.world.spots["laverie_gerante"]["point"]
+	_face_from(game, Vector3(14.3, 0, 10.6), mar)
+	await _frames(3)
+	_check(game.interaction_text == "Parler à Maryse", "invite : « %s »" % game.interaction_text)
+	game.interact()
+	await _frames(2)
+	_check(c.missions["laverie"]["state"] == "done" and c.money == -50 and c.map_target == "", "Maryse rembourse la machine : mission terminée (solde %d €)" % c.money)
+	game._close_dialog()
+	game.interact()
+	await _frames(2)
+	_check(c.money == -50, "lui reparler ne redonne rien")
+	game._close_dialog()
+	_check(c.mission_active() == "", "pas de nouvelle mission le jour même")
+	# 5. le lendemain : graineterie, quartier encore grisé → station à prendre
+	game._advance_day()
+	await _frames(2)
+	_check(c.mission_active() == "graineterie" and c.map_target == "graineterie", "jour 2 : mission « Un échantillon aux Quais », repère sur la graineterie")
+	_check(not c.map_discovered.has("republique") and "ligne a direction Sainte-Anne jusqu'à République" in game.map_guidance(), "quartier grisé : la station est indiquée d'abord")
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	var rec: int = game._recommended_ride(game.metro_options)
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	_check(game.zone == "republique" and c.money == -52, "métro jusqu'à République (−2 €)")
+	await _wait_until(func(): return game.map_plan("republique") != null, 30)
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	var gpoi: Dictionary = game.world.poi("graineterie")
+	var gpath: PackedVector3Array = game.map_plan("republique").path(game.player.global_position, Vector3(gs.x, 0, gs.z))
+	var enters := false
+	for q in gpath:
+		if (gpoi["inside"] as Rect2).has_point(Vector2(q.x, q.z)):
+			enters = true
+	_check(gpath.size() >= 2 and enters, "itinéraire praticable jusqu'au comptoir, à l'intérieur de la graineterie")
+	var keep_pos: Vector3 = game.player.global_position
+	await _walk_path(game, gpath)
+	_check(game._inside_poi("graineterie"), "en marchant depuis le métro, on entre dans la graineterie (%.1f, %.1f)" % [game.player.global_position.x, game.player.global_position.z])
+	game.player.global_position = keep_pos
+	# devant la vitrine : pas d'échantillon
+	_face_from(game, Vector3(gs.x - 0.6, 0, -15.3), gs)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 0 and c.missions["graineterie"]["step"] == 0, "depuis le trottoir : pas d'échantillon")
+	if game.dialog_open:
+		game._close_dialog()
+	# au comptoir
+	var inside_pos := Vector3(gs.x + 0.2, 0, gs.z + 1.1)
+	_face_from(game, inside_pos, gs)
+	await _frames(3)
+	_check(game._inside_poi("graineterie") and game.interaction_text == "Demander l'échantillon", "au comptoir : « %s »" % game.interaction_text)
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 1 and c.missions["graineterie"]["step"] == 1 and c.map_target == "studio", "échantillon de Blue Dream reçu, repère sur le studio")
+	game._close_dialog()
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 1 and game.dialog_open and "Quelle variété" in game.ui.dialog_text, "au deuxième passage : la boutique normale, pas de second échantillon")
+	game._close_dialog()
+	_check("métro" in game.map_guidance() and "Gares" in game.map_guidance(), "retour : « %s »" % game.map_guidance().replace("\n", " / "))
+	_check(game.save_game() == "", "sauvegarde au milieu de la mission")
+
+
+func _test_missions2(game: Node) -> void:
+	# Relance : étape et repère restaurés, récompenses non rejouées ; fin de la graineterie puis Fil & Aiguille.
+	var c = game.camp
+	await _frames(4)
+	_check(c.missions["laverie"]["state"] == "done" and c.mission_active() == "graineterie" and int(c.missions["graineterie"]["step"]) == 1, "missions restaurées (laverie faite, graineterie étape 2)")
+	_check(c.map_target == "studio" and int(c.ingredients.get("mouette", 0)) == 1, "repère (studio) et échantillon restaurés")
+	var mv: Array = game._missions_view()
+	_check(mv[1]["text"].begins_with("Rentre au studio") and mv[1]["followed"], "téléphone et carte sur la même étape")
+	# re-passer au comptoir ne redonne pas l'échantillon
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	_face_from(game, Vector3(gs.x + 0.2, 0, gs.z + 1.1), gs)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	_check(int(c.ingredients.get("mouette", 0)) == 1, "pas de second échantillon après rechargement")
+	game._close_dialog()
+	# retour au studio, bac de culture
+	game.open_metro("republique")
+	var back := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "gares":
+			back = i
+	game.ride(game.metro_options[back])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	var labels: Array = game._dialog["choices"].map(func(ch): return str(ch["label"]))
+	_check(c.missions["graineterie"]["state"] == "done" and labels.any(func(l): return l.begins_with("Blue Dream")), "bac ouvert : Blue Dream dans la liste, mission terminée")
+	game._close_dialog()
+	# le lendemain : Fil & Aiguille
+	game._advance_day()
+	await _frames(2)
+	_check(c.mission_active() == "vetements" and c.map_target == "vetements", "mission « Un essayage à Sainte-Anne » proposée")
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	var rec: int = game._recommended_ride(game.metro_options)
+	_check(rec >= 0 and game.metro_options[rec]["dest"] == "sainte_anne", "métro conseillé : Sainte-Anne")
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(4)
+	# la vendeuse avant l'essai : conversation normale
+	var vs: Vector3 = game.world.spots["vetements"]["point"]
+	_face_from(game, Vector3(vs.x, 0, vs.z + 1.3), vs)
+	await _frames(3)
+	_check(game.interaction_text == "Parler à la vendeuse", "avant l'essai : « %s »" % game.interaction_text)
+	_check(game.enter_fitting(), "cabine ouverte")
+	await _frames(2)
+	game.fitting_select("mariniere")
+	await _frames(2)
+	_check(int(c.missions["vetements"]["step"]) == 1, "essai d'un vêtement : étape validée")
+	game.fitting_cancel()
+	await _frames(3)
+	_face_from(game, Vector3(vs.x, 0, vs.z + 1.3), vs)
+	await _frames(3)
+	_check(game.interaction_text == "Te montrer à la vendeuse", "invite : « %s »" % game.interaction_text)
+	game.interact()
+	await _frames(2)
+	_check(c.missions["vetements"]["state"] == "done" and c.owns_clothing("tshirt_blanc"), "la vendeuse valide la découverte et offre le T-shirt")
+	game._close_dialog()
+	_check(game._missions_view().all(func(m): return m["done"]), "les trois missions sont terminées")
+	SaveManager.delete_slot(MISSION_SLOT)
+	if FileAccess.file_exists(MISSION_BACKUP):
+		DirAccess.rename_absolute(MISSION_BACKUP, SaveManager.slot_path(MISSION_SLOT))
+
+
+const CC := preload("res://scripts/character_creator.gd")
+const SLOT3_BACKUP := "user://_test_hero_slot3.json"
+
+
+func _keep_slot3() -> void:
+	var sp := SaveManager.slot_path(3)
+	if FileAccess.file_exists(SLOT3_BACKUP):
+		DirAccess.remove_absolute(SLOT3_BACKUP)
+	if FileAccess.file_exists(sp):
+		DirAccess.copy_absolute(sp, SLOT3_BACKUP)
+
+
+func _restore_slot3() -> void:
+	SaveManager.delete_slot(3)
+	if FileAccess.file_exists(SLOT3_BACKUP):
+		DirAccess.rename_absolute(SLOT3_BACKUP, SaveManager.slot_path(3))
+
+
+func _test_creation(menu: Node) -> void:
+	# Nouvelle partie → emplacement libre → création du personnage → confirmation ; retour = emplacement libre.
+	print("== autotest menu : creation")
+	_wipe_sandbox()
+	menu.refresh()
+	# règles du prénom
+	_check(CC.clean_name("Élodie") == "Élodie" and CC.clean_name("Jean-Pierre") == "Jean-Pierre" and CC.clean_name("N'Golo") == "N'Golo", "prénoms accentués, composés, avec apostrophe acceptés")
+	_check(CC.clean_name("N’Golo") == "N'Golo" and CC.clean_name("  Anne   Marie ") == "Anne Marie", "apostrophe typographique et espaces normalisés")
+	_check(CC.clean_name("") == "" and CC.clean_name("J3an") == "" and CC.clean_name("--") == "" and CC.clean_name("Jean-") == "" and CC.clean_name("Abcdefghijklmnopqrstu") == "", "prénoms refusés : vide, chiffres, tiret seul ou final, plus de 20 lettres")
+	# Commencer sur l'emplacement 1 ouvre la création sans rien écrire
+	menu.show_page("new")
+	await _frames(2)
+	menu._create_from_ui(1)
+	await _frames(3)
+	var cr = menu.creator
+	_check(cr != null and cr.visible and SaveManager.is_free(1), "création du personnage ouverte, emplacement encore libre")
+	_check(cr.viewport != null and cr.view_box.size.x >= 500 and cr.view_box.size.y >= 560, "aperçu 3D grand (%s)" % cr.view_box.size)
+	_check(cr.hero.kind == "h" and cr.btn_ok.disabled, "Homme par défaut, Confirmer désactivé sans prénom")
+	var r0: float = cr.turntable.rotation.y
+	cr.rotate_by(0.8)
+	_check(absf(angle_difference(r0, cr.turntable.rotation.y) - 0.8) < 0.001, "le personnage tourne")
+	# retour : l'emplacement reste libre
+	cr.cancel()
+	await _frames(2)
+	_check(not cr.visible and SaveManager.is_free(1) and menu.current == "new", "Retour : emplacement 1 toujours libre")
+	# à la manette : Femme, prénom au clavier virtuel
+	menu._create_from_ui(1)
+	await _frames(2)
+	cr.set_kind("f")
+	await _frames(2)
+	_check(cr.hero.kind == "f" and cr.btn_f.button_pressed and not cr.btn_h.button_pressed, "apparence Femme choisie, aperçu mis à jour")
+	cr.set_kind("h")
+	cr.set_kind("f")
+	cr.open_keyboard()
+	await _frames(2)
+	_check(cr.keyboard_open() and cr.keyboard.title_label.text == "Prénom", "clavier virtuel « Prénom » ouvert")
+	for ch in ["j", "e", "a", "n", "-", "p", "i", "e", "r", "r", "e"]:
+		cr.keyboard._type(ch)
+	_check(cr.keyboard.text == "Jean-Pierre", "majuscules automatiques : « %s »" % cr.keyboard.text)
+	cr.keyboard._submit()
+	await _frames(2)
+	_check(cr.name_edit.text == "Jean-Pierre" and not cr.btn_ok.disabled, "prénom saisi, Confirmer disponible")
+	# correction du prénom avant de confirmer
+	cr.name_edit.text = "Élodie"
+	cr._validate()
+	cr.request_confirm()
+	await _frames(2)
+	_check(cr.confirm_box.visible and "Élodie" in cr.confirm_label.text and "Femme" in cr.confirm_label.text, "confirmation : « %s »" % cr.confirm_label.text.replace("\n", " "))
+	cr.close_confirm()
+	_check(not cr.confirm_box.visible and SaveManager.is_free(1), "Modifier : retour au formulaire, rien n'est écrit")
+	# création sans lancer la scène (le lancement est vérifié par le test « menu1 »)
+	_check(menu.create_game(1, "Essai", false, {"kind": cr.kind, "name": CC.clean_name(cr.name_edit.text)}) == "", "partie créée")
+	var hero: Dictionary = SaveManager.read_slot(1)["data"]["hero"]
+	_check(hero["kind"] == "f" and hero["name"] == "Élodie", "apparence et prénom enregistrés dans l'emplacement (%s)" % str(hero))
+	_wipe_sandbox()
+	_finish("creation")
+
+
+func _test_personnage(game: Node) -> void:
+	# Partie de « Élodie » (Femme) : prénom dans l'histoire et le téléphone, accords, mains, cabine, tenues et animations.
+	var p = game.player
+	game.set_hero("f", "Élodie")
+	await _frames(3)
+	_check(game.hero_kind == "f" and p.character == "f" and p.hero.kind == "f", "modèle Femme chargé")
+	_check(p.hero.parts.has("Haut") and p.hero.parts.has("Manches") and p.hero.parts.has("Bas") and p.hero.parts.has("Chaussures"), "pièces de la tenue trouvées")
+	_check(absf(p.hero.body.position.y - p.hero.sole) < 0.001 and p.hero.sole >= 0.0, "chaussures posées au sol (semelle %.3f m)" % p.hero.sole)
+	var h: float = p.hero.height()
+	_check(h > 1.55 and h < 1.85, "taille adulte crédible (%.2f m)" % h)
+	# premier appel de Yanis : prénom et accords au féminin
+	game.call_yanis()
+	await _frames(2)
+	_check(game.dialog_open and "Eh, Élodie, tu m'entends ?" in game.ui.dialog_text and "ma vieille" in game.ui.dialog_text, "Yanis : « %s »" % game.ui.dialog_text.left(70))
+	game._close_dialog()
+	_check(game.ui.fmt("Tu es {venu|venue}, {prenom}.") == "Tu es venue, Élodie.", "accords et prénom résolus à l'affichage")
+	# profil du téléphone
+	game.toggle_phone()
+	await _frames(2)
+	var prof := game.ui.phone.find_child("Profil", true, false) as Label
+	_check(prof != null and prof.text == "Élodie", "profil du téléphone : « %s »" % (prof.text if prof else "?"))
+	game.toggle_phone()
+	# première personne : mains et manches du personnage
+	p.set_view(0)
+	_check(not p._fp_skin.is_empty() and (p._fp_skin[0] as StandardMaterial3D).albedo_color == p.HeroModel.SKIN["f"], "mains de la première personne : carnation du personnage")
+	_check(not p._fp_arms.is_empty() and (p._fp_arms[0] as Node3D).scale == p.HeroModel.HAND_SCALE["f"], "mains de la première personne : proportions du personnage")
+	p.set_held("cles")
+	_check(game.player._hand_fp.get_child_count() == 1 and p.hero.hand_l.get_child_count() == 1, "objet en main gauche (1re personne et squelette)")
+	p.set_held("")
+	# toutes les tenues sur les deux silhouettes
+	var bad: Array = []
+	for kind in ["h", "f"]:
+		p.set_character(kind)
+		for id in Wardrobe.ITEMS:
+			var worn: Dictionary = Wardrobe.DEFAULT_WORN.duplicate()
+			worn[Wardrobe.ITEMS[id]["slot"]] = id
+			p.apply_outfit(worn)
+			var it: Dictionary = Wardrobe.ITEMS[id]
+			if it["slot"] == "haut" and (p.hero.parts["Manches"] as MeshInstance3D).visible != (str(it["style"]) != "court"):
+				bad.append("%s/%s manches" % [kind, id])
+			if it["slot"] == "bas" and (p.hero.parts["Bas_mollets"] as MeshInstance3D).visible != (str(it["style"]) != "short"):
+				bad.append("%s/%s mollets" % [kind, id])
+			if it["slot"] == "haut" and str(it["style"]) != "raye" and ((p.hero.parts["Haut"] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color != it["color"]:
+				bad.append("%s/%s couleur" % [kind, id])
+	_check(bad.is_empty(), "les %d vêtements habillent les deux silhouettes %s" % [Wardrobe.ITEMS.size(), bad])
+	p.set_character("f")
+	p.apply_outfit(game.camp.wardrobe_worn)
+	# animations : marche, interaction, accroupi
+	p.hero.locomotion(1.0, 0.0, 0.016)
+	var walk_ok: bool = p.hero.anim == "ual_walk"
+	p.hero.locomotion(4.2, 0.0, 0.016)
+	var jog_ok: bool = p.hero.anim == "ual_jog" and absf(p.hero.ap.speed_scale - 4.2 / 2.7) < 0.01
+	p.hero.locomotion(0.0, 1.0, 0.016)
+	var cr_ok: bool = p.hero.anim == "ual_idle" and is_equal_approx(p.hero.crouch.amount, 1.0)
+	p.hero.locomotion(1.2, 1.0, 0.016)
+	var crw_ok: bool = p.hero.anim == "ual_walk" and absf(p.hero.ap.speed_scale - clampf(1.2 / (0.91 * p.hero.crouch.stride), 0.4, 2.6)) < 0.01
+	p.gesture("ual_interact")
+	var int_ok: bool = p.hero.anim == "ual_interact"
+	_check(walk_ok and jog_ok and cr_ok and crw_ok and int_ok, "animations : marche, course, accroupi (pose), marche accroupie à pas courts, interaction %s" % [[walk_ok, jog_ok, cr_ok, crw_ok, int_ok]])
+	p.hero.set_crouch(0.0)
+	# cabine : même personne, même tenue
+	game.camp.money = 100
+	p.global_position = Vector3(611.5, 0.05, -8.0)
+	await _frames(3)
+	game.enter_fitting()
+	await _frames(3)
+	_check(game.fitting_open and p.hero.visible and p.hero.is_visible_in_tree() and p.hero.kind == "f", "cabine : le corps entier est celui du personnage choisi")
+	game.fitting_select("mariniere")
+	_check(p.outfit["haut"] == "mariniere" and p.hero.outfit["haut"] == "mariniere", "essai : la tenue change sur ce corps")
+	game.fitting_cancel()
+	await _frames(2)
+	# sauvegarde : apparence et prénom
+	_keep_slot3()
+	SaveManager.active_slot = 3
+	SaveManager.current_data = SaveManager.new_data("Perso")
+	var saved_ok: bool = game.save_game() == ""
+	var hd: Dictionary = SaveManager.read_slot(3)["data"]["hero"]
+	_check(saved_ok and hd["kind"] == "f" and hd["name"] == "Élodie", "sauvegarde : %s" % str(hd))
+	_restore_slot3()
+	SaveManager.active_slot = 0
+
+
+func _test_ancienne1(game: Node) -> void:
+	# Prépare une sauvegarde d'avant la création du personnage (pas de champ « hero »), au jour 3 avec de la progression.
+	_keep_slot3()
+	SaveManager.delete_slot(3)
+	var d := SaveManager.new_data("Ancienne")
+	d.erase("hero")
+	d["fresh"] = false
+	d["day"] = 3
+	d["minutes"] = 600.0
+	game.camp.money = 321
+	game.camp.rent_paid_count = 1
+	game.camp.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}}
+	d["camp"] = game.camp.to_dict()
+	d["state"] = {"money": 321, "stock": 0, "day": 3, "finished": false}
+	_check(SaveManager.write_slot(3, d) == "" and not SaveManager.read_slot(3)["data"].has("hero"), "ancienne sauvegarde écrite (sans personnage)")
+
+
+func _test_ancienne2(game: Node) -> void:
+	# Ouvrir une ancienne sauvegarde : création proposée une fois, sans refaire l'introduction ni perdre la progression.
+	await _frames(4)
+	_check(game.creating_hero and game.creator != null and game.creator.visible and not game.creator.btn_back.visible, "création du personnage proposée (sans retour possible)")
+	_check(not game._can_act() and not game.player.controls_enabled, "le jeu attend le personnage")
+	_check(game.day == 3 and game.camp.money == 321 and game.camp.missions["laverie"]["state"] == "done", "progression conservée (jour 3, 321 €, mission faite)")
+	game.creator.set_kind("f")
+	game.creator.name_edit.text = "Zoé"
+	game.creator._validate()
+	game.creator.request_confirm()
+	game.creator.accept()
+	await _frames(3)
+	_check(not game.creating_hero and game.player.controls_enabled and game.hero_kind == "f" and game.hero_name == "Zoé", "personnage choisi, la partie reprend")
+	var data: Dictionary = SaveManager.read_slot(3)["data"]
+	_check(data.has("hero") and data["hero"]["name"] == "Zoé" and int(data["day"]) == 3 and data["fresh"] == false, "enregistré dans l'emplacement, sans recommencer l'introduction")
+	_restore_slot3()
+
+
+func _test_accroupi(game: Node) -> void:
+	# Accroupi réaliste sur les deux personnages : caméra, pose, capsule, pas, transitions, comptoir, téléphone.
+	var p = game.player
+	game._spy_cd = 1.0e9
+	for kind in ["h", "f"]:
+		game.set_hero(kind, "Test")
+		p.global_position = Vector3(2.0, 0.05, 3.0)
+		p.rotation.y = 0.0
+		p.set_pitch(0.0)
+		p.set_view(0)
+		p.set_held("cles")
+		await _frames(20)
+		var hm = p.hero
+		var stand_eye: float = p.eye_height()
+		var g0: Dictionary = hm.feet_points()
+		# 1. descente progressive : la caméra suit les yeux du modèle, sans saut, dans la capsule
+		var samples: Array = []
+		var inside := true
+		var synced := true
+		var worst := 0.0
+		var worst_i := -1
+		var phone_ok := true
+		Input.action_press("crouch")
+		for i in range(40):
+			await get_tree().process_frame
+			var e: float = p.eye_height()
+			samples.append(e)
+			var model_eye: float = p.to_local(hm.eye_point()).y
+			var gap := absf(e - clampf(model_eye, 0.5, p.body_height - 0.06))
+			if gap > worst:
+				worst = gap
+				worst_i = i
+			if gap > 0.03:
+				synced = false
+			if p.to_local(p.head_point()).y > p.body_height + 0.12:
+				inside = false
+			var hp: Vector3 = p.cam.to_local(p._hand_fp.global_position)
+			if hp.z > -0.15:
+				phone_ok = false
+		var max_step := 0.0
+		var mono := true
+		for i in range(1, samples.size()):
+			max_step = maxf(max_step, absf(samples[i] - samples[i - 1]))
+			if samples[i] > samples[i - 1] + 0.01:
+				mono = false
+		var crouch_eye: float = samples[samples.size() - 1]
+		_check(mono and max_step < 0.1, "[%s] descente progressive du point de vue (pas maximal %.3f m par image)" % [kind, max_step])
+		_check(synced, "[%s] la caméra reste à la hauteur des yeux du personnage pendant la transition (écart max %.3f m, image %d)" % [kind, worst, worst_i])
+		_check(inside, "[%s] la tête reste dans la capsule (pas de tête dans le plafond)" % kind)
+		_check(phone_ok, "[%s] l'objet tenu reste devant la caméra (ne traverse pas le visage)" % kind)
+		var acc_ok := true
+		for e in hm._extras:
+			if is_instance_valid(e) and ((e as VisualInstance3D).layers & p.cam.cull_mask) != 0:
+				acc_ok = false
+		_check(acc_ok and (p.cam.cull_mask & hm.BODY_LAYER) == 0, "[%s] première personne : corps et accessoires (bonnet…) invisibles à la caméra" % kind)
+		_check(crouch_eye < stand_eye * 0.7 and crouch_eye > 0.75, "[%s] yeux accroupi : %.2f m (debout %.2f m)" % [kind, crouch_eye, stand_eye])
+		# 2. pose : pieds au sol, bassin descendu, genoux pliés, buste peu incliné
+		var fp: Dictionary = hm.feet_points()
+		var ankle: float = hm.crouch._len["anklel"]
+		var lowest: float = minf(fp["l"].y, fp["r"].y) - float(hm.skeleton.global_position.y)
+		_check(lowest > ankle - 0.03 and lowest < ankle + 0.03, "[%s] pieds au sol (cheville à %.3f m, repos %.3f m)" % [kind, lowest, ankle])
+		var pd: Dictionary = hm.pose_debug()
+		_check(pd["pelvis_drop"] > 0.35, "[%s] bassin descendu de %.2f m" % [kind, pd["pelvis_drop"]])
+		_check(pd["knee_deg"] > 70.0, "[%s] genoux pliés (%.0f°)" % [kind, pd["knee_deg"]])
+		_check(pd["lean_deg"] > 8.0 and pd["lean_deg"] < 30.0, "[%s] buste légèrement incliné (%.0f°)" % [kind, pd["lean_deg"]])
+		# 3. marche accroupie : pas courts, cadence liée à la vitesse ; changement de direction
+		Input.action_press("move_forward")
+		var zs: Array = []
+		var cad: Array = []
+		for i in range(70):
+			await get_tree().physics_frame
+			if i == 35:
+				p.rotation.y += PI / 2.0                  # changement de direction en marchant accroupi
+			var f2: Dictionary = hm.feet_points()
+			zs.append(p.to_local(f2["l"]).z - p.to_local(f2["r"]).z)
+			cad.append(hm.ap.speed_scale)
+		Input.action_release("move_forward")
+		var spread := 0.0
+		for v in zs:
+			spread = maxf(spread, absf(v))
+		var spd: float = Vector2(p.velocity.x, p.velocity.z).length()
+		_check(hm.anim == "ual_walk" or spd < 0.2, "[%s] marche accroupie (cycle de marche raccourci)" % kind)
+		_check(spread < 0.55, "[%s] pas courts : écart maximal des pieds %.2f m" % [kind, spread])
+		var exp_cad: float = clampf(p.CROUCH_SPEED / (0.91 * hm.crouch.stride), 0.4, 2.6)
+		_check(absf(float(cad[50]) - exp_cad) < 0.15, "[%s] cadence calée sur la vitesse (%.2f, attendu %.2f)" % [kind, cad[50], exp_cad])
+		await _frames(20)
+		_check(hm.anim == "ual_idle" and p.crouching, "[%s] arrêt : reste accroupi, à l'attente" % kind)
+		# 4. relevé progressif
+		Input.action_release("crouch")
+		var up: Array = []
+		for i in range(40):
+			await get_tree().process_frame
+			up.append(p.eye_height())
+		var up_step := 0.0
+		for i in range(1, up.size()):
+			up_step = maxf(up_step, absf(up[i] - up[i - 1]))
+		_check(not p.crouching and absf(float(up[up.size() - 1]) - stand_eye) < 0.03 and up_step < 0.1, "[%s] relevé progressif jusqu'à la hauteur debout (pas maximal %.3f m)" % [kind, up_step])
+		p.set_held("")
+	# 5. derrière le comptoir de la graineterie : ce que voit le joueur = ce que voit le vendeur
+	game.set_hero("h", "Test")
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	var counter_top := 1.05
+	var seller := Node3D.new()
+	game.world.add_child(seller)
+	seller.global_position = Vector3(gs.x - 0.05, 0.0, gs.z - 1.0)
+	p.global_position = Vector3(gs.x - 0.25, 0.05, gs.z + 0.7)
+	p.rotation.y = 0.0
+	var d := Vector3(p.global_position.x - seller.global_position.x, 0, p.global_position.z - seller.global_position.z)
+	seller.rotation.y = atan2(-d.x, -d.z)
+	await _frames(15)
+	var stand_sees: bool = game.cop_sees_player(seller)
+	var eye_s: float = p.global_position.y + p.eye_height()
+	Input.action_press("crouch")
+	await _frames(40)
+	var crouch_sees: bool = game.cop_sees_player(seller)
+	var seye: Vector3 = seller.global_position + Vector3(0, 1.6, 0)
+	var crouch_truth := false
+	for pt in [p.head_point(), p.chest_point()]:
+		var q := PhysicsRayQueryParameters3D.create(seye, pt, 1, [p.get_rid()])
+		if p.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			crouch_truth = true
+	var eye_c: float = p.global_position.y + p.eye_height()
+	var head_c: float = p.head_point().y
+	Input.action_release("crouch")
+	await _frames(40)
+	_check(stand_sees and eye_s > counter_top + 0.3, "debout au comptoir : yeux à %.2f m, au-dessus du comptoir (%.2f m), le vendeur te voit" % [eye_s, counter_top])
+	_check(eye_c < counter_top, "accroupi au comptoir : yeux à %.2f m, sous le plateau (%.2f m) : le joueur ne voit plus par-dessus" % [eye_c, counter_top])
+	_check(crouch_sees == crouch_truth, "vision du vendeur cohérente avec la pose réelle : %s (rayons vers la tête %.2f m et le torse)" % ["vu" if crouch_sees else "caché", head_c])
+	seller.queue_free()
+	# 6. sous un obstacle bas, pour la silhouette féminine aussi
+	game.set_hero("f", "Test")
+	p.global_position = Vector3(2.0, 0.05, 5.0)
+	Input.action_press("crouch")
+	await _frames(30)
+	var ceil_b := _wall(game, Vector3(2.0, p.crouch_height + 0.15, 5.0), Vector3(3.0, 0.2, 3.0))
+	await _frames(3)
+	Input.action_release("crouch")
+	await _frames(25)
+	_check(p.crouching and p.crouch_blocked, "[f] sous un obstacle bas : reste accroupie tant qu'il n'y a pas la place")
+	ceil_b.queue_free()
+	await _frames(40)
+	_check(not p.crouching, "[f] obstacle retiré : se relève")
+	game.set_hero("h", "Alex")
 
 
 func _test_persist2(game: Node) -> void:
@@ -4902,6 +5856,210 @@ func _photo_yanis(game: Node) -> void:
 	game.ui.visible = true
 
 
+func _shots_carte(game: Node) -> void:
+	# Captures de la carte en fenêtre réelle : --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	GameSettings.map_on = true
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.player.rotation.y = -PI / 2.0
+	game._refresh()
+	await _frames(30)
+	await _shot("carte_mini_gares")
+	game.map_follow("graineterie")
+	await _frames(30)
+	await _shot("carte_mini_suivi_metro")
+	game.open_map_full("graineterie")
+	await _frames(20)
+	await _shot("carte_agrandie_gares")
+	game.close_map_full()
+	game.toggle_phone()
+	await _frames(20)
+	await _shot("carte_telephone_ouvert")
+	game.toggle_phone()
+	game.open_dialog("Loïc", "Tu passes à la laverie tout à l'heure ? J'ai un truc à te demander.", [{"label": "J'arrive.", "do": "close"}, {"label": "Pas maintenant.", "do": "close"}])
+	await _frames(20)
+	await _shot("carte_dialogue")
+	game._close_dialog()
+	game.camp.money = 100
+	game.open_metro("gares")
+	await _frames(20)
+	await _shot("carte_metro_conseille")
+	var rec: int = game._recommended_ride(game.metro_options)
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(40)
+	game.player.rotation.y = PI
+	await _frames(10)
+	await _shot("carte_mini_republique_itineraire")
+	game.open_map_full("graineterie")
+	await _frames(20)
+	await _shot("carte_agrandie_republique_itineraire")
+	game.close_map_full()
+	print("  captures de la carte enregistrées")
+
+
+func _shots_commerces(game: Node) -> void:
+	# Captures des commerces visitables et des missions : --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var c = game.camp
+	_read_all(game)
+	game.toggle_phone()
+	game.toggle_phone()
+	await _frames(10)
+	# laverie : façade, porte, intérieur
+	_face_from(game, Vector3(13.0, 0, 4.5), Vector3(15.0, 1.4, 9.2))
+	await _frames(40)
+	await _shot("laverie_facade_porte")
+	_face_from(game, Vector3(14.6, 0, 9.9), Vector3(16.0, 1.3, 11.2))
+	await _frames(30)
+	await _shot("laverie_interieur_maryse")
+	_face_from(game, Vector3(14.2, 0, 10.2), Vector3(8.0, 1.0, 15.5))
+	await _frames(30)
+	await _shot("laverie_interieur_machines")
+	game.open_phone_tab("daily")
+	await _frames(20)
+	await _shot("telephone_mission")
+	game.toggle_phone()
+	# graineterie
+	c.missions["laverie"] = {"state": "done", "step": 2, "day": 1, "done_day": 1}
+	c.mission_offer("graineterie", 2)
+	game.mission_sync()
+	c.money = 100
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	game.ride(game.metro_options[game._recommended_ride(game.metro_options)])
+	await _wait_until(func(): return not game.busy, 400)
+	await _frames(30)
+	await _shot("graineterie_arrivee_minicarte")
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	var door: Vector3 = game.world.poi("graineterie")["door"]
+	_face_from(game, Vector3(door.x - 0.5, 0, door.z + 4.0), Vector3(door.x - 0.4, 1.6, door.z - 1.0))
+	await _frames(30)
+	await _shot("graineterie_facade_porte")
+	_face_from(game, Vector3(door.x - 0.3, 0, door.z - 1.0), gs)
+	await _frames(30)
+	await _shot("graineterie_interieur_comptoir")
+	print("  captures des commerces enregistrées")
+
+
+func _shots_hero(game: Node) -> void:
+	# Les deux personnages : vue de face, de dos, cabine (plusieurs tenues), mains, accroupi. --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var p = game.player
+	for kind in ["h", "f"]:
+		p.set_character(kind)
+		p.apply_outfit(Wardrobe.DEFAULT_WORN)
+		p.global_position = Vector3(4.0, 0.05, 4.0)
+		p.rotation.y = PI / 2.0
+		p.set_pitch(-0.1)
+		p.set_view(2)
+		await _frames(40)
+		await _shot("perso_%s_face" % kind)
+		p.set_view(1)
+		await _frames(20)
+		await _shot("perso_%s_dos" % kind)
+		# accroupi
+		p.set_view(2)
+		_key(KEY_C, true)
+		await _frames(50)
+		await _shot("perso_%s_accroupi" % kind)
+		_key(KEY_C, false)
+		await _frames(30)
+		# première personne, téléphone en main gauche
+		p.set_view(0)
+		p.set_held("cles")
+		await _frames(20)
+		await _shot("perso_%s_mains" % kind)
+		p.set_held("")
+		# cabine : tenue de départ, t-shirt + short, costume, manteau + chapeau
+		game.camp.money = 20000
+		game.player.global_position = Vector3(611.5, 0.05, -8.0)
+		await _frames(10)
+		game.enter_fitting()
+		await _frames(30)
+		await _shot("perso_%s_cabine_depart" % kind)
+		for combo in [["tshirt_blanc", "short_toile", "casquette_rouge", "baskets_toile"], ["costume_mesure", "pantalon_costume", "nu_tete", "richelieus"],
+				["manteau_laine", "chino_sable", "chapeau_feutre", "bottes_cuir"], ["mariniere", "jean_brut", "bonnet_moutarde", "baskets_blanches"]]:
+			var worn := {"haut": combo[0], "bas": combo[1], "tete": combo[2], "pieds": combo[3]}
+			p.apply_outfit(worn)
+			await _frames(20)
+			await _shot("perso_%s_cabine_%s" % [kind, combo[0]])
+		game.fitting_cancel()
+		await _frames(10)
+	p.set_character("h")
+	print("  captures des personnages enregistrées")
+
+
+func _shots_accroupi(game: Node) -> void:
+	# Accroupi des deux personnages : profil debout / accroupi / marche accroupie, face, première personne au comptoir.
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var p = game.player
+	for kind in ["h", "f"]:
+		game.set_hero(kind, "Test")
+		var base := Vector3(4.0, 0.05, 4.0)
+		p.global_position = base
+		p.rotation.y = PI / 2.0                      # regarde vers -X : profil vu depuis +Z
+		p.set_pitch(0.0)
+		p.set_fitting(true, base + Vector3(0.0, 0.9, 3.2))
+		await _frames(30)
+		await _shot("accroupi_%s_profil_debout" % kind)
+		Input.action_press("crouch")
+		await _frames(40)
+		await _shot("accroupi_%s_profil_accroupi" % kind)
+		p.set_fitting(true, base + Vector3(-3.0, 0.7, 0.4))
+		await _frames(10)
+		await _shot("accroupi_%s_face_accroupi" % kind)
+		p.set_fitting(true, base + Vector3(-0.6, 0.8, 3.2))
+		p.controls_enabled = true
+		Input.action_press("move_forward")
+		for i in range(3):
+			await _frames(9)
+			await _shot("accroupi_%s_marche_%d" % [kind, i])
+		Input.action_release("move_forward")
+		Input.action_release("crouch")
+		p.set_fitting(false, Vector3.ZERO)
+		p.set_view(0)
+		await _frames(30)
+	# première personne au comptoir de la graineterie, debout puis accroupi
+	game.set_hero("h", "Test")
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	var rec := -1
+	for i in range(game.metro_options.size()):
+		if game.metro_options[i]["dest"] == "republique":
+			rec = i
+	game.camp.money = 100
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 400)
+	var gs: Vector3 = game.world.spots["graineterie"]["point"]
+	_face_from(game, Vector3(gs.x - 0.25, 0, gs.z + 0.75), Vector3(gs.x - 0.3, 1.25, gs.z - 0.9))
+	await _frames(40)
+	await _shot("accroupi_comptoir_debout")
+	Input.action_press("crouch")
+	await _frames(40)
+	p.set_pitch(0.12)
+	await _frames(5)
+	await _shot("accroupi_comptoir_accroupi")
+	Input.action_release("crouch")
+	print("  captures de l'accroupi enregistrées")
+
+
 func _size_from_args() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--size="):
@@ -5055,6 +6213,42 @@ func run_menu(menu: Node, mode: String) -> void:
 	if mode == "pad_menu":
 		await _test_menu_pad(menu)
 		return
+	if mode == "creation":
+		await _test_creation(menu)
+		return
+	if mode == "parcours0":
+		await _test_parcours0(menu)
+		return
+	if mode == "shots_creation":
+		_size_from_args()
+		_wipe_sandbox()
+		menu.refresh()
+		menu.show_page("new")
+		await _frames(2)
+		menu._create_from_ui(1)
+		var cr = menu.creator
+		cr.name_edit.text = "Camille"
+		cr._validate()
+		await _frames(30)
+		await _shot("creation_homme")
+		cr.set_kind("f")
+		cr.name_edit.text = "Élodie"
+		cr._validate()
+		await _frames(30)
+		await _shot("creation_femme")
+		cr.rotate_by(PI / 2.0)
+		await _frames(10)
+		await _shot("creation_femme_profil")
+		cr.open_keyboard()
+		await _frames(10)
+		await _shot("creation_clavier_virtuel")
+		cr.keyboard.close()
+		cr.request_confirm()
+		await _frames(10)
+		await _shot("creation_confirmation")
+		_wipe_sandbox()
+		get_tree().quit(0)
+		return
 	print("== autotest menu : ", mode)
 	_wipe_sandbox()
 	menu.refresh()
@@ -5202,3 +6396,1406 @@ func run_loading(loader: Node) -> void:
 	await _frames(90)
 	_wipe_sandbox()
 	_finish("chargement")
+
+
+# ---------- sonde caméra (mesures en rendu réel) ----------
+
+func _cam_series(game: Node, pos: Vector3, yaw: float, move: String, turn_rate: float, n: int, view := 0, crouch := false) -> Dictionary:
+	# Mesure, image par image, ce que la caméra fait réellement au moment du rendu.
+	var p = game.player
+	p.set_view(view)
+	p.global_position = pos
+	p.velocity = Vector3.ZERO
+	p.rotation.y = yaw
+	p.set_pitch(0.0)
+	if crouch:
+		Input.action_press("crouch")
+	await _frames(30)
+	if move != "":
+		Input.action_press(move)
+	if move == "sprint":
+		Input.action_press("move_forward")
+	await _frames(20)
+	var speeds: Array = []
+	var stalls := 0
+	var behind := 0
+	var clip := 0
+	var last: Vector3 = p.cam.global_position
+	var last_t := Time.get_ticks_usec()
+	var last_eye: float = p.cam.global_position.y
+	var eye_jump := 0.0
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	var sph := SphereShape3D.new()
+	sph.radius = 0.06
+	for i in range(n):
+		# la fenêtre de test peut perdre le focus : Godot relâche alors les touches simulées, on les maintient
+		for a in (["move_forward" if move == "sprint" else move] if move != "" else []) + (["sprint"] if move == "sprint" else []) + (["crouch"] if crouch else []):
+			if not Input.is_action_pressed(a):
+				Input.action_press(a)
+		if DisplayServer.get_name() == "headless":
+			await get_tree().process_frame             # sans rendu : état de l'image précédente (décalage constant)
+		else:
+			await RenderingServer.frame_pre_draw         # état réellement dessiné
+		var now := Time.get_ticks_usec()
+		var dt := float(now - last_t) / 1.0e6
+		last_t = now
+		p.rotate_y(-turn_rate * maxf(dt, 0.001))     # comme la souris : une rotation par image
+		var c: Vector3 = p.cam.global_position
+		var d := Vector2(c.x - last.x, c.z - last.z).length()
+		if move != "" and dt > 0.0:
+			speeds.append(d / dt)
+			if d < 0.0005:
+				stalls += 1
+		eye_jump = maxf(eye_jump, absf(c.y - last_eye))
+		last_eye = c.y
+		last = c
+		if view != 0:
+			var q := PhysicsRayQueryParameters3D.create(p.head.global_position, c, 1, [p.get_rid()])
+			if not space.intersect_ray(q).is_empty():
+				behind += 1
+		var sq := PhysicsShapeQueryParameters3D.new()
+		sq.shape = sph
+		sq.transform = Transform3D(Basis(), c)
+		sq.collision_mask = 1
+		sq.exclude = [p.get_rid()]
+		if not space.intersect_shape(sq, 1).is_empty():
+			clip += 1
+	for a in ["move_forward", "sprint", "crouch", "move_left"]:
+		Input.action_release(a)
+	var mean := 0.0
+	for s in speeds:
+		mean += s
+	mean = mean / maxf(1.0, speeds.size())
+	var dev := 0.0
+	for s in speeds:
+		dev += (s - mean) * (s - mean)
+	dev = sqrt(dev / maxf(1.0, speeds.size()))
+	p.set_view(0)
+	return {"mean": mean, "cv": dev / maxf(mean, 0.001), "stalls": stalls, "n": n, "behind": behind, "clip": clip, "eye_jump": eye_jump}
+
+
+func _sonde_camera(game: Node) -> void:
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	print("  physique : %d Hz, interpolation : %s" % [Engine.physics_ticks_per_second, str(get_tree().physics_interpolation)])
+	# voie dégagée sur 16 m (sans potelet ni mobilier) pour mesurer un déplacement continu
+	var street := Vector3(-8.0, 0.05, 3.4)
+	var space0: PhysicsDirectSpaceState3D = game.player.get_world_3d().direct_space_state
+	var capq := PhysicsShapeQueryParameters3D.new()
+	var capsh := CapsuleShape3D.new()
+	capsh.radius = 0.45
+	capsh.height = 1.6
+	capq.shape = capsh
+	capq.collision_mask = 3
+	for zi in range(0, 40):
+		var zz := 2.0 + zi * 0.2
+		var free := true
+		for xi in range(0, 33):
+			capq.transform = Transform3D(Basis(), Vector3(-8.0 + xi * 0.5, 0.95, zz))
+			if not space0.intersect_shape(capq, 1).is_empty():
+				free = false
+				break
+		if free:
+			street = Vector3(-8.0, 0.05, zz)
+			break
+	print("  voie dégagée : z = %.1f" % street.z)
+	var quick := OS.get_cmdline_user_args().has("--rapide")
+	var walls_only := OS.get_cmdline_user_args().has("--murs")
+	for fps in ([] if walls_only else ([60] if quick else [60, 144, 0])):
+		Engine.max_fps = fps
+		for sc in [["marche", "move_forward", false], ["course", "sprint", false], ["accroupi", "move_forward", true], ["arret", "", false]]:
+			var r: Dictionary = await _cam_series(game, street, -PI / 2.0, sc[1], 1.2, 180, 0, sc[2])
+			print("  [fps %s] %-9s vitesse cam. %.2f m/s, variation image à image %.0f %%, images figées %d/%d, saut vertical max %.3f m, caméra dans un mur %d" % [
+				("illimité" if fps == 0 else str(fps)), sc[0], r["mean"], r["cv"] * 100.0, r["stalls"], r["n"], r["eye_jump"], r["clip"]])
+		print("  [fps %s] fps mesurés : %.0f" % [("illimité" if fps == 0 else str(fps)), Engine.get_frames_per_second()])
+	if quick:
+		return
+	Engine.max_fps = 144
+	# près des murs et dans l'encadrement : rotations lentes et rapides, 1re personne et vue de dos / face
+	var places := {
+		"encadrement porte studio": Vector3(0.0, 0.05, -1.1),
+		"contre mur studio": Vector3(2.83, 0.05, -4.0),
+		"coin studio": Vector3(2.83, 0.05, -6.6),
+		"rue contre façade": Vector3(-6.0, 0.05, 0.0),
+	}
+	for k in places:
+		for view in [0, 1, 2]:
+			for rate in [1.0, 9.0]:
+				var r: Dictionary = await _cam_series(game, places[k], 0.0, "", rate, 120, view, false)
+				print("  %-26s vue %d rotation %.0f rad/s : caméra derrière un mur %d/120, caméra dans un mur %d/120" % [k, view, rate, r["behind"], r["clip"]])
+	# captures en rotation dans l'encadrement et contre le mur (repérer visuellement un défaut)
+	var p = game.player
+	for k in ["encadrement porte studio", "contre mur studio"]:
+		for view in [0, 1]:
+			p.set_view(view)
+			p.global_position = places[k]
+			for i in range(8):
+				p.rotation.y = i * PI / 4.0
+				await _frames(4)
+				await _shot("sonde_%s_v%d_%d" % [k.replace(" ", "_"), view, i])
+	p.set_view(0)
+	print("  sonde caméra terminée")
+
+func _sonde_yeux(game: Node) -> void:
+	var p = game.player
+	Engine.max_fps = 60
+	for mv in ["move_forward", "sprint"]:
+		p.global_position = Vector3(-6.0, 0.05, 3.4)
+		p.rotation.y = -PI / 2.0
+		await _frames(30)
+		Input.action_press("move_forward")
+		if mv == "sprint":
+			Input.action_press("sprint")
+		await _frames(30)
+		var line := ""
+		for i in range(40):
+			await get_tree().process_frame
+			line += "%.3f/%.3f " % [p.head.position.y, p.to_local(p.hero.eye_point()).y]
+		print("  ", mv, " : ", line, " anim ", p.hero.anim)
+		Input.action_release("move_forward")
+		Input.action_release("sprint")
+
+func _sonde_menus(game: Node) -> void:
+	# Commandes derrière les menus : pause, téléphone, perte de manette au-dessus de la carte agrandie, du métro,
+	# d'une carte de récit et d'un dialogue. Le joueur ne doit jamais avoir la main tant qu'un menu est affiché.
+	await _frames(10)
+	var p = game.player
+	var opens := {
+		"carte agrandie": func(): game.open_map_full(),
+		"métro": func(): game.open_metro("gares"),
+		"carte de récit": func(): game._card("Test", "texte", "", ["OK"], func(_i): pass),
+		"dialogue": func(): game.open_dialog("Test", "Bonjour.", [{"label": "Au revoir", "do": ""}]),
+	}
+	for k in opens:
+		p.global_position = Vector3(2.0, 0.05, 3.0)
+		opens[k].call()
+		await _frames(3)
+		_check(not p.controls_enabled, "%s : le joueur n'a pas la main pendant le menu" % k)
+		game.open_pause()
+		await _frames(3)
+		game.close_pause()
+		await _frames(3)
+		_check(not p.controls_enabled, "%s : après pause puis reprise, le joueur n'a toujours pas la main" % k)
+		game.toggle_phone()
+		await _frames(2)
+		_check(not game.phone_open, "%s : T n'ouvre pas le téléphone par-dessus" % k)
+		game.toggle_phone()
+		await _frames(2)
+		_check(not p.controls_enabled, "%s : après deux appuis sur T, le joueur n'a toujours pas la main" % k)
+		game._on_pad_plugged("Manette", false, true)
+		await _frames(2)
+		if game.pause_open:
+			game.close_pause()
+		await _frames(2)
+		_check(not p.controls_enabled, "%s : après une perte de manette puis reprise, toujours pas la main" % k)
+		if game.map_open:
+			game.close_map_full()
+		if game.metro_open:
+			game.close_metro()
+		if game.card_open:
+			game._on_card(0)
+		if game.dialog_open:
+			game._close_dialog()
+		await _frames(3)
+		_check(p.controls_enabled, "%s : menu fermé, le joueur retrouve la main" % k)
+	# téléphone ouvert : pause puis reprise, le téléphone garde la main ; fermé, le joueur la retrouve
+	game.toggle_phone()
+	await _frames(2)
+	game.open_pause()
+	await _frames(2)
+	game.close_pause()
+	await _frames(2)
+	_check(game.phone_open and not p.controls_enabled, "téléphone : après pause, le téléphone garde la main")
+	game.toggle_phone()
+	await _frames(2)
+	_check(p.controls_enabled, "téléphone fermé : le joueur retrouve la main")
+
+
+func _shots_ombres(game: Node) -> void:
+	# Acné d'ombre : devant et dans la laverie, en plein jour, qualités Moyen et Élevé, plusieurs angles.
+	_size_from_args()
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	var p = game.player
+	for qi in [1, 2]:
+		GameSettings.quality = qi
+		GameSettings.apply_quality()
+		game.world.apply_quality()
+		var views := [[Vector3(10.0, 0.05, 6.4), PI, 0.05], [Vector3(8.0, 0.05, 6.8), PI * 0.8, 0.1], [Vector3(12.0, 0.05, 7.0), PI * 1.15, 0.0], [Vector3(10.5, 0.05, 12.5), PI * 0.5, 0.15]]
+		for i in range(views.size()):
+			p.global_position = views[i][0]
+			p.rotation.y = views[i][1]
+			p.set_pitch(views[i][2])
+			await _frames(8)
+			await _shot("ombres_q%d_%d" % [qi, i])
+
+
+func _sonde_zfight(game: Node) -> void:
+	# Surfaces superposées : une face de boîte du décor au même endroit (à 5 mm près) qu'une surface plane d'un modèle
+	# importé, sur plus de 0,2 m². Ces paires scintillent en rayures quand la caméra bouge.
+	await _frames(5)
+	var boxes: Array = []
+	var flats: Array = []
+	for mi in game.world.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or not m.is_visible_in_tree():
+			continue
+		var bb: AABB = m.global_transform * m.get_aabb()
+		if m.mesh is BoxMesh:
+			boxes.append([bb, m])
+		else:
+			var anc: Node = m
+			var prop := ""
+			while anc != null:
+				if anc.has_meta("prop"):
+					prop = str(anc.get_meta("prop"))
+					break
+				anc = anc.get_parent()
+			if prop != "":
+				for ax in range(3):
+					if bb.size[ax] < 0.004:
+						flats.append([bb, ax, prop, m.name])
+	var found := {}
+	for f in flats:
+		var fb: AABB = f[0]
+		var ax: int = f[1]
+		var c: float = fb.position[ax]
+		for b in boxes:
+			var bb: AABB = b[0]
+			for face in [bb.position[ax], bb.end[ax]]:
+				if absf(face - c) > 0.005:
+					continue
+				var a1 := (ax + 1) % 3
+				var a2 := (ax + 2) % 3
+				var o1 := minf(fb.end[a1], bb.end[a1]) - maxf(fb.position[a1], bb.position[a1])
+				var o2 := minf(fb.end[a2], bb.end[a2]) - maxf(fb.position[a2], bb.position[a2])
+				if o1 > 0.0 and o2 > 0.0 and o1 * o2 > 0.2:
+					var key := "%s / %s (axe %s à %.2f)" % [f[2].get_file(), f[3], "xyz"[ax], c]
+					found[key] = found.get(key, 0.0) + o1 * o2
+	for k in found:
+		print("  superposition : %s, %.1f m²" % [k, found[k]])
+	print("  %d surfaces superposées" % found.size())
+
+
+func _shots_interieurs(game: Node) -> void:
+	# Intérieurs visitables, quatre directions, en plein jour : repérer les surfaces qui scintillent.
+	_size_from_args()
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	GameSettings.quality = 2
+	GameSettings.apply_quality()
+	game.world.apply_quality()
+	var p = game.player
+	for id in ["studio", "laverie", "graineterie", "vetements"]:
+		var poi: Dictionary = game.world.poi(id)
+		if poi.is_empty() or not poi.has("inside"):
+			print("  pas d'intérieur pour ", id)
+			continue
+		var r: Rect2 = poi["inside"]
+		var c := r.get_center()
+		for i in range(4):
+			p.global_position = Vector3(c.x, 0.05, c.y)
+			p.rotation.y = i * PI / 2.0
+			p.set_pitch(0.25)
+			await _frames(8)
+			await _shot("int_%s_%d" % [id, i])
+
+
+func _test_camera(game: Node) -> void:
+	# Caméra : hauteur stable en marchant et en courant (balancement léger seulement), marche franchie sans saut,
+	# position lissée entre deux pas de physique, balancement désactivable.
+	var p = game.player
+	game._spy_cd = 1.0e9
+	for kind in ["h", "f"]:
+		game.set_hero(kind, "Test")
+		p.global_position = Vector3(-8.0, 0.05, 2.2)
+		p.rotation.y = -PI / 2.0
+		p.set_pitch(0.0)
+		p.set_view(0)
+		await _frames(40)
+		var stand: float = p.eye_height()
+		for mv in ["marche", "course"]:
+			p.global_position = Vector3(-8.0, 0.05, 2.2)
+			await _frames(10)
+			Input.action_press("move_forward")
+			if mv == "course":
+				Input.action_press("sprint")
+			var dev := 0.0
+			var jump := 0.0
+			var last: float = p.cam.global_position.y - p.global_position.y
+			for i in range(70):
+				await get_tree().process_frame
+				var y: float = p.cam.global_position.y - p.global_position.y
+				if i > 5:
+					dev = maxf(dev, absf(p.eye_height() - stand))
+					jump = maxf(jump, absf(y - last))
+				last = y
+			Input.action_release("move_forward")
+			Input.action_release("sprint")
+			_check(dev < 0.03, "[%s] %s : la caméra reste à hauteur des yeux debout (écart max %.3f m)" % [kind, mv, dev])
+			_check(jump < 0.02, "[%s] %s : pas de saut vertical de la caméra (max %.3f m par image)" % [kind, mv, jump])
+		await _frames(30)
+		_check(absf(p.eye_height() - stand) < 0.01, "[%s] arrêt : la caméra revient aux yeux (%.3f m)" % [kind, p.eye_height()])
+	# balancement désactivé : hauteur constante en marchant
+	GameSettings.camera_bob = false
+	p.global_position = Vector3(-8.0, 0.05, 2.2)
+	await _frames(20)
+	var st2: float = p.eye_height()
+	Input.action_press("move_forward")
+	var dmax := 0.0
+	for i in range(60):
+		await get_tree().process_frame
+		if i > 20:
+			dmax = maxf(dmax, absf(p.eye_height() - st2))
+	Input.action_release("move_forward")
+	GameSettings.camera_bob = true
+	_check(dmax < 0.006, "balancement désactivé : hauteur constante (écart %.3f m)" % dmax)
+	# marche de 30 cm : le corps monte d'un coup, la caméra suit en douceur
+	game.set_hero("h", "Test")
+	await _frames(20)
+	p.global_position = Vector3(-8.0, 0.05, 2.2)
+	p.rotation.y = -PI / 2.0
+	var step := _wall(game, Vector3(-5.0, 0.15, 2.2), Vector3(2.0, 0.3, 3.0))
+	await _frames(20)
+	Input.action_press("move_forward")
+	var climbed := false
+	var vmax := 0.0
+	var lasty: float = p.cam.global_position.y
+	for i in range(80):
+		await get_tree().process_frame
+		var cy: float = p.cam.global_position.y
+		vmax = maxf(vmax, absf(cy - lasty))
+		lasty = cy
+		if p.global_position.y > 0.3:
+			climbed = true
+	Input.action_release("move_forward")
+	step.queue_free()
+	_check(climbed and vmax < 0.08, "marche de 30 cm : montée, caméra sans à-coup (max %.3f m par image)" % vmax)
+	# lissage : la caméra est toujours entre les deux dernières positions de physique
+	p.global_position = Vector3(-8.0, 0.05, 2.2)
+	await _frames(10)
+	Input.action_press("move_forward")
+	var between := true
+	for i in range(40):
+		await get_tree().process_frame
+		var o: Vector3 = p.render_origin()
+		var seg: Vector3 = p._pos_cur - p._pos_prev
+		var t: float = 0.0 if seg.length() < 0.0001 else (o - p._pos_prev).dot(seg) / seg.length_squared()
+		if t < -0.01 or t > 1.01:
+			between = false
+	Input.action_release("move_forward")
+	_check(between, "caméra lissée entre deux pas de physique (pas d'avance ni de retard au-delà d'un pas)")
+	# vue extérieure : jamais dans un mur ni derrière, rotations lentes et rapides, corps masqué quand la caméra est collée
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	var sph := SphereShape3D.new()
+	sph.radius = 0.06
+	var bad := 0
+	var hidden_ok := true
+	for place in [Vector3(0.0, 0.05, -1.1), Vector3(2.83, 0.05, -4.0), Vector3(2.83, 0.05, -6.6), Vector3(-6.0, 0.05, 0.0)]:
+		for view in [1, 2]:
+			for rate in [1.0, 9.0]:
+				p.set_view(view)
+				p.global_position = place
+				await _frames(10)
+				for i in range(90):
+					p.rotate_y(rate / 60.0)
+					await get_tree().process_frame
+					var c: Vector3 = p.cam.global_position
+					var rq := PhysicsRayQueryParameters3D.create(p.head.global_position, c, 1, [p.get_rid()])
+					var sq := PhysicsShapeQueryParameters3D.new()
+					sq.shape = sph
+					sq.transform = Transform3D(Basis(), c)
+					sq.collision_mask = 1
+					sq.exclude = [p.get_rid()]
+					if not space.intersect_ray(rq).is_empty() or not space.intersect_shape(sq, 1).is_empty():
+						bad += 1
+					var close: bool = c.distance_to(p.head.global_position) < p.CAM_CLOSE - 0.01
+					if close and p.body_shown():
+						hidden_ok = false
+	p.set_view(0)
+	_check(bad == 0, "vue extérieure : caméra jamais dans un mur ni derrière (%d images fautives sur 1440)" % bad)
+	_check(hidden_ok, "vue extérieure : corps masqué quand la caméra est collée à la tête")
+	game.set_hero("h", "Alex")
+
+
+# ---------------------------------------------------------------- parcours continu (lot 4)
+# parcours0 (menu) crée la partie comme un joueur, parcours1 la joue du réveil au deuxième sommeil
+# en suivant le guidage de la carte (marche réelle), parcours2 la recharge et compare.
+
+const PARCOURS_SLOT := 3
+const PARCOURS_EXPECT := "user://_test_parcours.json"
+const PARCOURS_BACKUP := "user://_test_parcours_slot3.json"
+
+
+func _test_parcours0(menu: Node) -> void:
+	print("== autotest menu : parcours0")
+	var sp := SaveManager.slot_path(PARCOURS_SLOT)
+	if FileAccess.file_exists(PARCOURS_BACKUP):
+		DirAccess.remove_absolute(PARCOURS_BACKUP)
+	if FileAccess.file_exists(sp):
+		DirAccess.copy_absolute(sp, PARCOURS_BACKUP)
+	SaveManager.delete_slot(PARCOURS_SLOT)
+	menu.refresh()
+	_check(menu.create_game(PARCOURS_SLOT, "Parcours", false, {"kind": "f", "name": "Élodie"}) == "", "nouvelle partie créée depuis le menu (Élodie, Femme)")
+	var d: Dictionary = SaveManager.read_slot(PARCOURS_SLOT)["data"]
+	_check(bool(d.get("fresh", false)) and d["hero"]["name"] == "Élodie", "emplacement neuf : introduction à jouer")
+	_finish("parcours0")
+
+
+func _plog(game: Node, tag: String) -> void:
+	print("  [%s] objectif : %s | carte : %s" % [tag, game._objective(), game.map_guidance().replace("\n", " / ")])
+
+
+func _turn_to(game: Node, target: Vector3) -> void:
+	var p = game.player
+	var to: Vector3 = target - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _contacts(game: Node) -> Array:
+	# Contacts de la capsule du joueur au dernier pas de physique (diagnostic d'un blocage).
+	var p = game.player
+	var hits: Array = []
+	for k in range(p.get_slide_collision_count()):
+		var col: KinematicCollision3D = p.get_slide_collision(k)
+		var cn = col.get_collider()
+		var cdesc := "?"
+		if cn != null:
+			var sh: Variant = (cn.get_child(0) as CollisionShape3D).shape if cn.get_child_count() > 0 and cn.get_child(0) is CollisionShape3D else null
+			cdesc = "%s pos=%s forme=%s" % [str(cn.get_path()), str(cn.global_position), str(sh.size) if sh is BoxShape3D else str(sh)]
+		hits.append("%s @(%.2f,%.2f,%.2f) n=%s" % [cdesc, col.get_position().x, col.get_position().y, col.get_position().z, str(col.get_normal())])
+	return hits
+
+
+func _walk_real(game: Node, pts: PackedVector3Array, max_frames := 2400) -> String:
+	# Marche réelle le long du tracé (touche Avancer). Ouvre la porte du studio si elle barre le chemin.
+	var p = game.player
+	var i := 1
+	var last: Vector3 = p.global_position
+	var still := 0
+	var doors := 0
+	_key(KEY_Z, true)
+	for f in range(max_frames):
+		if i >= pts.size():
+			break
+		var tgt: Vector3 = pts[i]
+		var d := Vector2(tgt.x - p.global_position.x, tgt.z - p.global_position.z)
+		if d.length() < (0.2 if i < pts.size() - 1 else 0.35):         # virages serrés : on ne coupe pas les angles
+			i += 1
+			continue
+		p.rotation.y = atan2(-d.x, -d.y)
+		p.set_pitch(0.0)
+		await get_tree().physics_frame
+		if p.global_position.distance_to(last) < 0.004:
+			still += 1
+		else:
+			still = 0
+		last = p.global_position
+		if still > 45:
+			var hits: Array = _contacts(game)
+			_key(KEY_Z, false)
+			await _frames(2)
+			var end: Vector3 = pts[pts.size() - 1]
+			if Vector2(end.x - p.global_position.x, end.z - p.global_position.z).length() < 1.2:
+				return "ok"                  # arrivé contre le comptoir ou le meuble visé
+			var dp: Vector3 = game.world.spots["door"]["point"]
+			if doors < 2 and Vector2(dp.x - p.global_position.x, dp.z - p.global_position.z).length() < 2.2 and not bool(game.camp.door["open"]):
+				_turn_to(game, dp)
+				await _frames(3)
+				print("  …  porte du studio fermée sur le chemin, invite « %s »" % game.interaction_text)
+				game.interact()
+				if game.dialog_open:
+					_dialog_pick(game, "L'ouvrir.")
+				await _frames(40)
+				doors += 1
+				still = 0
+				_key(KEY_Z, true)
+				continue
+			print("  …  tracé %s ; contacts %s ; y=%.3f ; en colère %s ; poursuite %s ; attaques %d ; menus %s ctl %s dlg %s carte %s tel %s busy %s" % [str(Array(pts).map(func(q): return "(%.2f,%.2f)" % [q.x, q.z])), hits, p.global_position.y, str(game.npc_ai), game.pursuit, game.attack_count, game._menus_open(), p.controls_enabled, game.dialog_open, game.card_open, game.phone_open, game.busy])
+			return "bloqué en (%.1f, %.1f), point %d/%d" % [p.global_position.x, p.global_position.z, i, pts.size()]
+	_key(KEY_Z, false)
+	await _frames(2)
+	return "ok" if i >= pts.size() else "temps dépassé"
+
+
+func _follow_map(game: Node, tag: String) -> bool:
+	# Suit le repère de la carte : jusqu'à la porte du lieu, puis à l'intérieur jusqu'au point de l'étape.
+	for leg in range(4):
+		game._route_t = -1.0
+		var dest: Vector3 = game._route_dest()
+		var gp: Vector3 = game.player.global_position
+		if dest == Vector3.INF:
+			_check(false, "%s : la carte indique une destination" % tag)
+			return false
+		var t: Dictionary = game.map_target_poi()
+		var at_dest := Vector2(dest.x - gp.x, dest.z - gp.z).length() < 1.2
+		if at_dest:
+			var pid := str(t.get("id", ""))
+			var sp: Vector3 = game._mission_spot_point(pid)
+			if t.get("zone", "") == game.zone and sp != Vector3.INF and not game._inside_poi(pid):
+				# devant la porte du commerce : on entre vers le point de l'étape
+				var inner: PackedVector3Array = game.map_plan(game.zone).path(gp, sp)
+				var r0: String = await _walk_real(game, inner)
+				_check(r0 == "ok" and game._inside_poi(pid), "%s : on entre dans le lieu par sa porte (%s)" % [tag, r0])
+				continue
+			return true
+		var pts: PackedVector3Array = game.map_route_points()
+		if pts.size() < 2:
+			_check(false, "%s : itinéraire calculable depuis (%.1f, %.1f)" % [tag, gp.x, gp.z])
+			return false
+		var r: String = await _walk_real(game, pts)
+		if r != "ok":
+			_check(false, "%s : marche jusqu'au repère (%s)" % [tag, r])
+			return false
+	return false
+
+
+func _use_spot_here(game: Node, spot: String, expect: String, tag: String) -> String:
+	# Depuis l'endroit où la marche s'est arrêtée : se tourner vers le point, lire l'invite, interagir.
+	_turn_to(game, game.world.spots[spot]["point"])
+	await _frames(3)
+	_check(expect == "" or game.interaction_text == expect, "%s : invite « %s »" % [tag, game.interaction_text])
+	return game.interact()
+
+
+func _take_metro(game: Node, tag: String) -> bool:
+	_check(await _follow_map(game, tag + " (vers le métro)"), "%s : la carte mène à la bouche de métro" % tag)
+	var from: String = game.zone
+	var r: String = await _use_spot_here(game, "metro_" + from, "", tag)
+	_check(r == "metro" and game.metro_open and not game.player.controls_enabled, "%s : écran du métro ouvert, déplacements coupés" % tag)
+	var rec: int = game._recommended_ride(game.metro_options)
+	_check(rec >= 0, "%s : trajet conseillé indiqué" % tag)
+	if rec < 0:
+		return false
+	var m0: int = game.camp.money
+	game.ride(game.metro_options[rec])
+	await _wait_until(func(): return not game.busy, 600)
+	await _frames(4)
+	_check(game.zone != from and game.camp.money == m0 - int(game.metro_options[rec]["fare"]) and game.player.controls_enabled, "%s : arrivée à %s, ticket payé une fois, contrôles rendus" % [tag, game.zone])
+	return true
+
+
+func _read_unread(game: Node, tag: String) -> void:
+	game.toggle_phone()
+	await _frames(2)
+	game.ui.show_tab("messages")
+	var ids: Array = []
+	for n in game.camp.notifs:
+		if not bool(n.get("read", false)):
+			ids.append(str(n["id"]))
+	for id in ids:
+		game.read_notif(id)
+	game.toggle_phone()
+	await _frames(3)
+	print("  …  %s : %d message(s) lu(s) %s" % [tag, ids.size(), ids])
+
+
+func _sleep_night(game: Node, tag: String) -> void:
+	# Rentrer au lit (depuis l'endroit où l'on est), attendre la nuit si besoin, dormir ; sauvegarde du réveil.
+	var bed: Vector3 = game.world.bed_point
+	var pl = game.map_plan("gares")
+	var path: PackedVector3Array = pl.path(game.player.global_position, Vector3(bed.x, 0, bed.z))
+	var r: String = await _walk_real(game, path)
+	_check(r == "ok", "%s : retour au lit à pied (%s)" % [tag, r])
+	_turn_to(game, bed)
+	await _frames(3)
+	var res: String = game.interact()
+	if res == "toosoon":
+		_check(game.dialog_open, "%s : pas sommeil, le lit propose d'attendre" % tag)
+		_dialog_pick(game, "Attendre la nuit (20 h).")
+		await _wait_until(func(): return not game.busy, 600)
+		await _frames(3)
+		_turn_to(game, bed)
+		await _frames(3)
+		res = game.interact()
+	_check(res == "sleep_ask" and game.dialog_open, "%s : le lit demande confirmation" % tag)
+	var d0: int = game.day
+	_dialog_pick(game, "Dormir.")
+	_check(await _wait_signal(game.slept, 12.0), "%s : la nuit passe" % tag)
+	await _frames(3)
+	var saved: Dictionary = SaveManager.read_slot(PARCOURS_SLOT)["data"]
+	_check(game.day == d0 + 1 and game.last_wake_save == "ok" and game.ui.save_indicator_visible(), "%s : réveil jour %d, « Partie sauvegardée » après écriture" % [tag, game.day])
+	_check(int(saved["day"]) == game.day and is_equal_approx(float(saved["minutes"]), 420.0), "%s : le fichier contient le réveil (jour %d, 07:00)" % [tag, int(saved["day"])])
+
+
+func _test_parcours1(game: Node) -> void:
+	var c = game.camp
+	var p = game.player
+	await _frames(4)
+	# 0. arrivée
+	_check(SaveManager.active_slot == PARCOURS_SLOT and game.hero_name == "Élodie" and game.hero_kind == "f" and p.character == "f", "partie d'Élodie chargée")
+	_check(not bool(SaveManager.read_slot(PARCOURS_SLOT)["data"]["fresh"]), "première sauvegarde écrite dès l'arrivée")
+	_check("téléphone" in game.ui._toast_text, "message d'accueil avec les touches : « %s »" % game.ui._toast_text.left(80))
+	_plog(game, "réveil")
+	_check("notifications" in game._objective(), "objectif 1 : regarder ses notifications")
+	# 1. notifications d'accueil, puis message de Maryse
+	await _read_unread(game, "accueil")
+	await _frames(3)
+	_check(c.mission_active() == "laverie" and c.unread() == 1, "les messages lus, Maryse écrit (mission laverie)")
+	_plog(game, "après accueil")
+	await _read_unread(game, "Maryse")
+	_plog(game, "après Maryse")
+	_check(c.map_target == "laverie" and "Mission :" in game.map_guidance(), "la carte guide vers la laverie")
+	# 2. appel de Yanis ; le téléphone ne s'ouvre pas par-dessus l'appel
+	game.toggle_phone()
+	await _frames(2)
+	game.call_yanis()
+	_check(game.dialog_open and "Élodie" in game.ui.dialog_text, "appel de Yanis : il dit ton prénom")
+	game.toggle_phone()
+	_check(not game.phone_open, "pendant l'appel, le téléphone ne se rouvre pas")
+	var steps := 0
+	while game.dialog_open and steps < 20:
+		game.choose_dialog(0)
+		steps += 1
+		await _frames(1)
+	_check(not game.dialog_open and c.yanis_called_day == 1 and p.controls_enabled, "appel terminé (%d échanges), contrôles rendus" % steps)
+	_plog(game, "après Yanis")
+	# 3. volets et récolte, comme indiqué
+	if "volets" in game._objective():
+		_look_at_point(game, game.world.spots["shutters"]["point"], 1.5)
+		await _frames(3)
+		_check(game.interaction_text == "Ouvrir les volets" and game.interact() == "shutters", "volets ouverts")
+	_plog(game, "après volets")
+	if game._objective().begins_with("Récolte"):
+		_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
+		await _frames(3)
+		_check(game.interact() == "harvest", "première récolte")
+		_check(game.player.held_id != "brume" and "sac" in game.ui._toast_text, "la récolte va dans le sac, pas en main (en main : « %s »)" % game.player.held_id)
+		if game.dialog_open:
+			game._close_dialog()
+	_plog(game, "après récolte")
+	_check(game._objective() == "Mission : " + str(c.mission_step("laverie")["text"]), "HUD : la ligne d'objectif donne la mission, comme la carte")
+	# 4. mission laverie, à pied en suivant la carte
+	p.global_position = game.find_free_position(Vector3(0.0, 0.05, -3.2))
+	await _frames(3)
+	_check(await _follow_map(game, "laverie"), "la carte mène à la centrale de la laverie")
+	_plog(game, "dans la laverie")
+	var m0: int = c.money
+	var r2: String = await _use_spot_here(game, "laverie_centrale", "Payer une machine (3 €)", "centrale")
+	_check(game.dialog_open, "confirmation d'achat")
+	_dialog_pick(game, "Acheter")
+	await _frames(2)
+	_check(c.money == m0 - 3 and int(c.missions["laverie"]["step"]) == 1, "machine payée, étape 2 (%s)" % r2)
+	_plog(game, "machine payée")
+	_check(game._objective().begins_with("Mission : Parle à Maryse"), "HUD : l'objectif passe à Maryse")
+	_check("Maryse" in game.map_guidance(), "la carte passe à l'étape « Parle à Maryse »")
+	game._route_t = -1.0
+	_check(await _follow_map(game, "Maryse"), "le repère mène à Maryse")
+	await _use_spot_here(game, "laverie_gerante", "Parler à Maryse", "Maryse")
+	_check(c.missions["laverie"]["state"] == "done" and c.money == m0 and c.map_target == "", "Maryse rembourse : mission terminée, repère retiré")
+	_dialog_pick(game, "Merci, Maryse.")
+	await _frames(2)
+	game.interact()
+	await _frames(2)
+	_check(c.money == m0, "lui reparler ne rembourse pas deux fois")
+	if game.dialog_open:
+		game._close_dialog()
+	_plog(game, "laverie terminée")
+	_check(not game._objective().begins_with("Mission"), "HUD : mission terminée, l'objectif revient au quotidien")
+	# 5. première nuit
+	await _sleep_night(game, "nuit 1")
+	_check(c.mission_active() == "graineterie" and c.map_target == "graineterie", "au réveil : mission graineterie, repère posé")
+	_plog(game, "réveil jour 2")
+	await _read_unread(game, "matin 2")
+	_plog(game, "jour 2, messages lus")
+	_check("Graineterie" in game._objective(), "HUD : objectif graineterie")
+	# 6. graineterie : métro puis comptoir
+	await _take_metro(game, "aller")
+	_check(game.zone == "republique", "descente à République")
+	_plog(game, "République")
+	_check(await _follow_map(game, "graineterie"), "la carte mène au comptoir de la graineterie")
+	await _use_spot_here(game, "graineterie", "Demander l'échantillon", "comptoir")
+	_check(int(c.ingredients.get("mouette", 0)) == 1 and c.map_target == "studio", "échantillon reçu, repère sur le studio")
+	_dialog_pick(game, "Merci.")
+	await _frames(2)
+	_plog(game, "échantillon reçu")
+	_check(game._objective().begins_with("Mission : Rentre au studio"), "HUD : objectif retour au bac")
+	# 7. retour au studio et bac
+	await _take_metro(game, "retour")
+	_check(game.zone == "gares", "retour à Gares")
+	_check(await _follow_map(game, "studio"), "la carte ramène au bac du studio")
+	var r3: String = await _use_spot_here(game, "pot", "", "bac")
+	_check(c.missions["graineterie"]["state"] == "done", "bac ouvert : mission terminée (%s)" % r3)
+	if game.dialog_open:
+		var labels: Array = game._dialog["choices"].map(func(ch): return str(ch["label"]))
+		var bd := -1
+		for i in range(labels.size()):
+			if str(labels[i]).begins_with("Blue Dream"):
+				bd = i
+		_check(bd >= 0, "Blue Dream proposée dans le bac (%s)" % [labels])
+		if bd >= 0:
+			game.choose_dialog(bd)
+		if game.dialog_open:
+			game._close_dialog()
+	await _frames(2)
+	_check(c.pot["state"] == "growing" and int(c.ingredients.get("mouette", 0)) == 0, "Blue Dream plantée")
+	_plog(game, "Blue Dream plantée")
+	# 8. deuxième nuit
+	await _sleep_night(game, "nuit 2")
+	_check(c.mission_active() == "vetements", "jour 3 : mission Fil & Aiguille proposée")
+	_plog(game, "réveil jour 3")
+	var gp: Vector3 = p.global_position
+	var ex := {"day": game.day, "minutes": game.minutes, "money_c": c.money_c, "inventory": game.inventory.to_array(), "selected": game.inventory.selected,
+		"missions": c.missions, "map_target": c.map_target, "pot": c.pot["state"], "unread": c.unread(), "yanis": c.yanis_calls,
+		"pos": [gp.x, gp.y, gp.z], "yaw": p.rotation.y, "shutters": c.shutters_open}
+	var f := FileAccess.open(PARCOURS_EXPECT, FileAccess.WRITE)
+	f.store_string(JSON.stringify(ex))
+	f.close()
+
+
+func _same(a: Variant, b: Variant) -> bool:
+	# égalité après un aller-retour JSON des deux côtés (les entiers relus deviennent des décimaux)
+	return JSON.stringify(JSON.parse_string(JSON.stringify(a))) == JSON.stringify(JSON.parse_string(JSON.stringify(b)))
+
+
+func _test_parcours2(game: Node) -> void:
+	# On a quitté au réveil du jour 3 : on recharge et on retrouve tout.
+	var ex: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PARCOURS_EXPECT))
+	var c = game.camp
+	await _frames(4)
+	_check(game.hero_name == "Élodie" and game.hero_kind == "f" and game.player.character == "f" and not game.creating_hero, "Élodie, Femme, sans repasser par la création")
+	_check(game.day == int(ex["day"]) and absf(game.minutes - float(ex["minutes"])) < 1.0, "jour %d, %02d:%02d" % [game.day, int(game.minutes) / 60, int(game.minutes) % 60])
+	_check(_same(game.inventory.to_array(), ex["inventory"]) and game.inventory.selected == int(ex["selected"]), "inventaire identique %s" % str(game.inventory.to_array()))
+	_check(c.money_c == int(ex["money_c"]), "argent identique (%s)" % Campaign.fmt(c.money))
+	_check(_same(c.missions, ex["missions"]) and c.map_target == str(ex["map_target"]) and c.mission_active() == "vetements", "missions et repère identiques (%s)" % c.map_target)
+	_check(c.pot["state"] == str(ex["pot"]) and c.unread() == int(ex["unread"]) and c.yanis_calls == int(ex["yanis"]) and c.shutters_open == bool(ex["shutters"]), "bac, messages, appels et volets identiques")
+	var gp: Vector3 = game.player.global_position
+	_check(Vector2(gp.x - float(ex["pos"][0]), gp.z - float(ex["pos"][2])).length() < 0.05, "même place au réveil")
+	_check(game.player.controls_enabled and not game.busy and not game.dialog_open, "on peut jouer tout de suite")
+	_plog(game, "rechargé")
+	SaveManager.delete_slot(PARCOURS_SLOT)
+	if FileAccess.file_exists(PARCOURS_BACKUP):
+		DirAccess.rename_absolute(PARCOURS_BACKUP, SaveManager.slot_path(PARCOURS_SLOT))
+	DirAccess.remove_absolute(PARCOURS_EXPECT)
+
+
+func _test_pluie(game: Node) -> void:
+	# Pluie : jamais sous un toit (studio, laverie, boutiques, pièces derrière les fenêtres), toujours dans la rue.
+	var w = game.world
+	var p = game.player
+	await _frames(3)
+	_check(w._rain_mat != null and w._rain_mat.shader != null, "pluie : shader d'abris en place")
+	for case in [["studio", Vector3(0.0, 1.5, -4.0), true], ["studio, sous le plafond", Vector3(-2.0, 3.0, -6.0), true],
+			["laverie", Vector3(11.0, 1.5, 13.0), true], ["rue devant le studio", Vector3(0.0, 1.5, 3.0), false],
+			["trottoir de la laverie", Vector3(12.0, 1.5, 7.5), false], ["au-dessus des toits", Vector3(0.0, 11.0, -4.0), false]]:
+		p.global_position = Vector3(case[1].x, 0.05, case[1].z) if case[1].y < 4.0 else Vector3(0.0, 0.05, 2.0)
+		w._rain_at = Vector3.INF
+		w.follow(p.global_position)
+		_check(w.rain_hidden_at(case[1]) == case[2], "pluie %s à %s : %s" % ["masquée" if case[2] else "visible", case[0], str(case[1])])
+	# pièce derrière une fenêtre d'immeuble (façade creusée) et boutiques d'autres quartiers
+	for id in ["graineterie", "vetements"]:
+		var poi: Dictionary = w.poi(id)
+		var c: Vector2 = (poi["inside"] as Rect2).get_center()
+		p.global_position = Vector3(c.x, 0.05, c.y)
+		w._rain_at = Vector3.INF
+		w.follow(p.global_position)
+		_check(w.rain_hidden_at(Vector3(c.x, 1.5, c.y)) and not w.rain_hidden_at(poi["door"] + Vector3(0, 1.5, 0) + (Vector3(0, 0, 1.2) if (poi["door"] as Vector3).z > c.y else Vector3(0, 0, -1.2))), "pluie : masquée dans %s, visible devant sa porte" % id)
+	var f := 0
+	for b in w.rain_shelters:
+		if (b[0] as Rect2).has_point(Vector2(0.0, 3.0)) or (b[0] as Rect2).has_point(Vector2(12.0, 7.5)):
+			f += 1
+	_check(f == 0, "aucun abri ne recouvre la rue (%d)" % f)
+	print("  …  %d abris déclarés, %d transmis autour du joueur" % [w.rain_shelters.size(), w._rain_count])
+
+
+func _shots_pluie(game: Node) -> void:
+	# Captures avant / après : la même vue sans les abris (comportement d'origine) puis avec.
+	_size_from_args()
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	GameSettings.quality = 2
+	GameSettings.apply_quality()
+	game.world.apply_quality()
+	game.camp.shutters_open = true
+	game.world.set_shutters(true)
+	var p = game.player
+	for v in [["studio", Vector3(0.0, 0.05, -5.5), 0.0, 0.15], ["laverie", Vector3(11.0, 0.05, 14.5), 0.0, 0.1]]:
+		p.global_position = v[1]
+		p.rotation.y = v[2]
+		p.set_pitch(v[3])
+		await _frames(40)
+		var n: int = game.world._rain_count
+		game.world._rain_mat.set_shader_parameter("count", 0)
+		await _frames(20)
+		await _shot("pluie_%s_avant" % v[0])
+		game.world._rain_mat.set_shader_parameter("count", n)
+		await _frames(20)
+		await _shot("pluie_%s_apres" % v[0])
+
+
+func _ui_faults(root: Node, state: String) -> Array:
+	# Textes visibles hors de l'écran, qui sortent de leur panneau, ou dont des lignes sont coupées.
+	var bad: Array = []
+	var vr: Rect2 = get_viewport().get_visible_rect().grow(1.0)
+	for n in root.find_children("*", "Control", true, false):
+		var c := n as Control
+		if not c.is_visible_in_tree() or c.size.x < 1.0 or c.size.y < 1.0:
+			continue
+		var txt := ""
+		if c is Label:
+			txt = (c as Label).text
+		elif c is Button:
+			txt = (c as Button).text
+		elif c is RichTextLabel:
+			txt = (c as RichTextLabel).get_parsed_text()
+		if txt.strip_edges() == "" or c.modulate.a < 0.05:
+			continue
+		if "{prenom}" in txt or RegEx.create_from_string("[{][^{}]*[|][^{}]*[}]").search(txt) != null:
+			bad.append("%s : accord non résolu dans « %s »" % [state, txt.replace("
+", " ").left(60)])
+		var r := c.get_global_rect()
+		var nm := "« %s »" % txt.replace("\n", " ").left(40)
+		# dans une liste qui défile (ou une zone qui découpe son contenu) : seule la partie visible compte
+		var clip := Rect2()
+		var q: Node = c.get_parent()
+		while q is Control:
+			if (q as Control).clip_contents or q is ScrollContainer:
+				clip = (q as Control).get_global_rect() if clip.size == Vector2.ZERO else clip.intersection((q as Control).get_global_rect())
+			q = q.get_parent()
+		if clip.size != Vector2.ZERO:
+			if not clip.intersects(r):
+				continue
+			if not vr.encloses(clip):
+				bad.append("%s : %s dans une zone qui sort de l'écran %s" % [state, nm, clip])
+			continue                      # liste qui défile : le reste se lit en faisant défiler
+		if not vr.encloses(r):
+			bad.append("%s : %s hors écran %s" % [state, nm, r])
+			continue
+		if c is Label:
+			var l := c as Label
+			if l.autowrap_mode != TextServer.AUTOWRAP_OFF and l.get_line_count() > l.get_visible_line_count():
+				bad.append("%s : %s coupé (%d lignes sur %d)" % [state, nm, l.get_visible_line_count(), l.get_line_count()])
+			elif l.autowrap_mode == TextServer.AUTOWRAP_OFF and not l.clip_text and l.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
+				var w := l.get_theme_font("font").get_multiline_string_size(l.text, l.horizontal_alignment, -1, l.get_theme_font_size("font_size")).x
+				if w > l.size.x + 2.0:
+					bad.append("%s : %s plus large que sa boîte (%d > %d px)" % [state, nm, int(w), int(l.size.x)])
+		# le panneau qui le contient
+		var a: Node = c.get_parent()
+		while a != null and a is Control and not (a is PanelContainer or a is Panel):
+			a = a.get_parent()
+		if a is Control and (a as Control).is_visible_in_tree() and not (a as Control).get_global_rect().grow(2.0).encloses(r):
+			bad.append("%s : %s déborde de son panneau" % [state, nm])
+	return bad
+
+
+func _sonde_hud(game: Node) -> void:
+	# HUD et menus dans des états chargés (consignes longues, dialogue long, téléphone, métro, pause, réglages).
+	_size_from_args()
+	await _frames(5)
+	var tag := "%dx%d" % [get_window().size.x, get_window().size.y]
+	var c = game.camp
+	game._spy_cd = 1.0e9
+	game.debt_end_enabled = false
+	var shoot := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			shoot = true
+	var all: Array = []
+	var states := {}
+	var step := func(name: String) -> void:
+		await _frames(20)
+		var f: Array = _ui_faults(game.ui, name) + _ui_faults(game.pause_menu, name)
+		all.append_array(f)
+		states[name] = f.size()
+		if shoot:
+			await _shot("hud_%s" % name)
+	# 1. accueil : message d'arrivée long, objectif « notifications »
+	game.ui.toast("Un train passe derrière les murs. Ton téléphone vibre. [%s] : téléphone · [%s] : carte · [%s] : changer de vue." % [GameSettings.key_text("toggle_phone"), GameSettings.key_text("toggle_map"), GameSettings.key_text("view")], 30.0)
+	await step.call("accueil")
+	# 2. mission longue dans la ligne d'objectif (étape la plus longue)
+	_read_all(game)
+	c.shutters_open = true
+	c.pot = {"state": "growing", "yield": 6, "ready_at": 1.0e9, "ingredients": [], "care": 0, "care_day": 0}
+	c.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}, "graineterie": {"state": "active", "step": 1, "day": 2, "done_day": 0}}
+	c.map_target = "studio"
+	game.inventory.add("brume", 6)
+	game._refresh()
+	game.ui.toast("Échantillon reçu : 1 graine de Blue Dream. Rentre au studio, au bac de culture.", 30.0)
+	await step.call("mission")
+	# 3. objectif le plus long (plante qui pousse, demande acceptée)
+	var k: String = c.demands.keys()[0] if not c.demands.is_empty() else ""
+	if k != "":
+		c.missions["graineterie"]["state"] = "done"
+		c.demands[k]["state"] = "accepted"
+		c.demands[k]["qty"] = 50
+		game._refresh()
+		await step.call("objectif_long")
+		c.demands[k]["state"] = "new"
+		game._refresh()
+	# 4. dialogue long avec trois réponses
+	game.open_dialog("Maryse · laverie Ker Écume", "« Voilà, Élodie, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
+		[{"label": "Merci, Maryse.", "do": "close"}, {"label": "Le séchoir, c'est par où ? Je ne trouve jamais le bon.", "do": "close"}, {"label": "(Lui demander des nouvelles de Loïc, qui dort sur les sièges)", "do": "close"}])
+	await step.call("dialogue")
+	game._close_dialog()
+	# 5. téléphone
+	game.toggle_phone()
+	for t in ["daily", "demandes", "messages", "clients", "stock", "bank"]:
+		game.ui.show_tab(t)
+		await step.call("tel_" + t)
+	game.toggle_phone()
+	# 6. métro, carte, pause, réglages
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	await step.call("metro")
+	game.close_metro()
+	game.stash.add("brume", 26)
+	game.stash.add("cles", 1)
+	game.open_stash()
+	await step.call("armoire")
+	game.close_stash()
+	game.open_pause()
+	await step.call("pause")
+	game.pause_menu.show_page("settings")
+	var tabs = game.pause_menu.settings_panel.tabs
+	for i in range(tabs.get_tab_count()):
+		tabs.current_tab = i
+		await step.call("reglages_%d" % (i + 1))
+	game.close_pause()
+	for f in all:
+		print("  …  ", f)
+	_check(all.is_empty(), "[%s] aucun texte hors écran, hors de son panneau ou coupé (%d défaut(s) sur %d états)" % [tag, all.size(), states.size()])
+
+
+func _path_hits(game: Node, pts: PackedVector3Array) -> int:
+	# Points du tracé (tous les 10 cm) où le corps du joueur (rayon 33 cm) toucherait le décor.
+	var space = game.player.get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.33
+	cap.height = 1.3
+	q.shape = cap
+	q.collision_mask = 1
+	q.exclude = [game.player.get_rid(), game.world.door_body.get_rid()]
+	var n := 0
+	for k in range(1, pts.size()):
+		var a: Vector3 = pts[k - 1]
+		var b: Vector3 = pts[k]
+		var steps := maxi(1, int(Vector2(b.x - a.x, b.z - a.z).length() / 0.1))
+		for s in range(steps + 1):
+			var p := a.lerp(b, float(s) / float(steps))
+			var p0: Vector3 = pts[0]
+			var p1: Vector3 = pts[pts.size() - 1]
+			if Vector2(p.x - p0.x, p.z - p0.z).length() < 0.8 or Vector2(p.x - p1.x, p.z - p1.z).length() < 0.8:
+				continue                      # départ et arrivée : contre le lit ou le comptoir visé
+			q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x, 0.95, p.z))
+			var hit: Array = space.intersect_shape(q, 1)
+			if not hit.is_empty():
+				if n == 0:
+					print("  …  contact en (%.2f, %.2f) avec %s" % [p.x, p.z, str(hit[0]["collider"].get_parent().name) + " " + str((hit[0]["collider"] as Node3D).global_position)])
+				n += 1
+	return n
+
+
+func _test_mineurs(game: Node) -> void:
+	# Les cinq points mineurs du rapport de jouabilité.
+	var w = game.world
+	var p = game.player
+	game._spy_cd = 1.0e9
+	await _frames(3)
+	# 1. réglages : toutes les touches de l'onglet Commandes alignées en deux colonnes
+	game.open_pause()
+	game.pause_menu.show_page("settings")
+	game.pause_menu.settings_panel.tabs.current_tab = 0
+	await _frames(4)
+	var xs := {}
+	for id in game.pause_menu.settings_panel.key_buttons:
+		xs[int(round((game.pause_menu.settings_panel.key_buttons[id] as Control).global_position.x))] = true
+	_check(xs.size() == 2, "réglages : les touches sont alignées en deux colonnes (%s)" % str(xs.keys()))
+	game.close_pause()
+	# 2. annonces : voile sombre derrière le texte
+	var sb = game.ui._toast_panel.get_theme_stylebox("panel")
+	_check(sb is StyleBoxFlat and (sb as StyleBoxFlat).bg_color.a > 0.3, "annonces : fond sombre derrière le texte")
+	# 3. abris de pluie
+	for case in [["sous l'abribus", Vector3(-14.0, 1.5, 0.9), true], ["devant l'abribus", Vector3(-14.0, 1.5, 3.2), false],
+			["sous l'auvent de la laverie", Vector3(10.0, 1.5, 8.4), true], ["au-dessus de l'auvent", Vector3(10.0, 3.2, 8.4), false]]:
+		p.global_position = Vector3(case[1].x, 0.05, case[1].z + 2.0)
+		w._rain_at = Vector3.INF
+		w.follow(p.global_position)
+		_check(w.rain_hidden_at(case[1]) == case[2], "pluie %s : %s" % [case[0], "masquée" if case[2] else "visible"])
+	# 4. agent en poursuite arrivé dans la porte de la laverie : il libère le seuil
+	p.global_position = Vector3(14.9, 0.05, 9.6)
+	var cop: Node3D = w.actor("police_1")
+	cop.global_position = Vector3(14.9, 0.0, 8.6)
+	game._anger("police_1", false, false, true)
+	await _frames(90)
+	var door := Vector3(15.0, 0.0, 8.85)
+	var cd := Vector2(cop.global_position.x - door.x, cop.global_position.z - door.z).length()
+	var free: bool = game._spot_ok(Vector3(15.0, 0.05, 8.85))
+	_check(cd >= 0.7 and free, "l'agent s'écarte du seuil (%.2f m) : la porte reste franchissable (%s)" % [cd, free])
+	game._calm_all()
+	game._arrest_cd = 60.0
+	# 5. tracés de la carte : le corps du joueur ne frôle plus les jambages
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	var pl = game.map_plan("gares")
+	var bed: Vector3 = w.bed_point
+	var total := 0
+	for leg in [[Vector3(bed.x, 0, bed.z), Vector3(15.0, 0, 8.85)], [Vector3(bed.x, 0, bed.z), w.poi("metro_gares")["door"]], [Vector3(14.75, 0, 11.25), Vector3(bed.x, 0, bed.z)]]:
+		var path: PackedVector3Array = pl.path(leg[0], leg[1])
+		var hits := _path_hits(game, path)
+		total += hits
+		print("  …  tracé %s → %s : %d point(s) de contact sur %d segments" % [leg[0], leg[1], hits, path.size() - 1])
+	_check(total == 0, "tracés de la carte : aucun passage collé à un mur ou un jambage (%d)" % total)
+
+
+const ICON_DIR := "res://assets/ui/icones"
+
+
+func _mesh_aabb(n: Node) -> AABB:
+	var box := AABB()
+	var first := true
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
+func _gen_icones(_game: Node) -> void:
+	# Icônes de l'inventaire rendues depuis les modèles 3D tenus en main : fond transparent, vue de trois quarts.
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ICON_DIR))
+	for id in Inventory.defs():
+		var vp := SubViewport.new()
+		vp.size = Vector2i(512, 512)
+		vp.transparent_bg = true
+		vp.own_world_3d = true
+		vp.msaa_3d = Viewport.MSAA_4X
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(vp)
+		var env := Environment.new()
+		env.background_mode = Environment.BG_CLEAR_COLOR
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(1, 1, 1)
+		env.ambient_light_energy = 1.1
+		var we := WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+		var key := DirectionalLight3D.new()
+		key.light_energy = 1.7
+		key.rotation = Vector3(deg_to_rad(-45), deg_to_rad(35), 0)
+		vp.add_child(key)
+		var fill := DirectionalLight3D.new()
+		fill.light_energy = 0.45
+		fill.rotation = Vector3(deg_to_rad(-20), deg_to_rad(-140), 0)
+		vp.add_child(fill)
+		var rim := DirectionalLight3D.new()                 # contre-jour : détache les objets sombres du fond de la barre
+		rim.light_energy = 1.4
+		rim.rotation = Vector3(deg_to_rad(-15), deg_to_rad(180), 0)
+		vp.add_child(rim)
+		var m: Node3D = Inventory.model(id)
+		vp.add_child(m)
+		await _frames(2)
+		var bb := _mesh_aabb(m)
+		var center := bb.get_center()
+		var ext := maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
+		var cam := Camera3D.new()
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.size = ext * 1.35
+		cam.near = 0.01
+		cam.far = 10.0
+		vp.add_child(cam)
+		var dir := Vector3(0.55, 0.75, 1.0).normalized()
+		cam.look_at_from_position(center + dir * (ext * 3.0 + 0.2), center, Vector3.UP)
+		cam.current = true
+		await _frames(8)
+		await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		img.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+		img = _icon_outline(img)
+		var path := "%s/%s.png" % [ICON_DIR, id]
+		img.save_png(ProjectSettings.globalize_path(path))
+		print("  …  icône %s : %s (objet %.3f m)" % [id, path, ext])
+		vp.queue_free()
+	_check(Inventory.defs().keys().all(func(k): return FileAccess.file_exists("%s/%s.png" % [ICON_DIR, k])), "une icône par objet de l'inventaire")
+
+
+func _icon_outline(img: Image) -> Image:
+	# Liseré clair de 2 px autour de l'objet : un objet sombre (les clés) reste lisible sur les cases sombres de la barre.
+	var out := img.duplicate() as Image
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			if img.get_pixel(x, y).a > 0.5:
+				continue
+			var near := 0.0
+			for dy in range(-2, 3):
+				for dx in range(-2, 3):
+					var qx := x + dx
+					var qy := y + dy
+					if qx >= 0 and qy >= 0 and qx < w and qy < h and img.get_pixel(qx, qy).a > 0.5:
+						near = maxf(near, 1.0 - (Vector2(dx, dy).length() - 1.0) / 2.0)
+			if near > 0.0:
+				var c := img.get_pixel(x, y)
+				var a := clampf(near, 0.0, 1.0) * 0.55
+				out.set_pixel(x, y, Color(0.92, 0.94, 0.97, maxf(c.a, a)))
+	return out
+
+
+func _shots_barre(game: Node) -> void:
+	# Barre d'inventaire : clés seules, weed en pile, case sélectionnée.
+	_size_from_args()
+	game.inventory.clear()
+	game.inventory.add("cles", 1)
+	game.inventory.add("brume", 6)
+	game.inventory.select(1)
+	game._emit_inventory()
+	await _frames(20)
+	await _shot("barre")
+
+
+func _weed_by_variety(c) -> Dictionary:
+	# quantités par (variété, qualité), sac et armoire réunis : ce qui doit rester constant
+	var out := {}
+	for src in [c.lots, c.stash_lots]:
+		for l in src:
+			var k := "%s/%d" % [str(l["ings"]), int(l["quality"])]
+			out[k] = int(out.get(k, 0)) + int(l["qty"])
+	return out
+
+
+func _test_armoire(game: Node) -> void:
+	# Armoire du studio : 27 cases, déposer et reprendre sans rien perdre, fouille, objectif, sauvegarde, menus.
+	var c = game.camp
+	var inv = game.inventory
+	var st = game.stash
+	var p = game.player
+	game._spy_cd = 1.0e9
+	await _frames(3)
+	_check(st.slots.size() == 27 and st.count("brume") == 0, "armoire : 27 cases, vide au départ")
+	# deux variétés dans le sac : 14 classiques (qualité 3), 6 Blue Dream (qualité 5), et les clés
+	c.lots = []
+	c.add_lot([], 3, 14, 1)
+	c.add_lot(["mouette"], 5, 6, 1)
+	inv.clear()
+	inv.add("cles", 1)
+	game._sync_stock()
+	var ref: Dictionary = _weed_by_variety(c)
+	_check(inv.count("brume") == 20 and inv.selected_id() == "cles", "sac : 20 unités et les clés en main")
+	# ouvrir en regardant l'armoire
+	_look_at_point(game, game.world.spots["armoire"]["point"], 1.4)
+	p.global_position.x = 1.0
+	p.global_position.z = -3.2
+	_turn_to(game, game.world.spots["armoire"]["point"])
+	await _frames(3)
+	_check(game.interaction_text == "Ouvrir l'armoire", "invite : « %s »" % game.interaction_text)
+	_check(game.interact() == "armoire" and game.stash_open and game.ui.stash_panel.visible, "panneau de l'armoire ouvert")
+	_check(not p.controls_enabled and not game._can_act(), "déplacements coupés pendant le rangement")
+	game.toggle_phone()
+	_check(not game.phone_open, "le téléphone ne s'ouvre pas par-dessus l'armoire")
+	_check(game.ui.stash_grid.get_child_count() == 27 and game.ui.bag_grid.get_child_count() == 9 and game.ui.stash_grid.columns == 9, "affichage : 3 lignes de 9 cases, sac de 9 cases")
+	# déposer toute la weed (deux piles), une unité, puis reprendre
+	var moved := 0
+	for i in range(9):
+		if not inv.is_empty(i) and inv.slots[i]["id"] == "brume":
+			moved += game.stash_move(true, i, true)
+	_check(moved == 20 and inv.count("brume") == 0 and st.count("brume") == 20 and c.total_qty() == 0 and c.stash_qty() == 20, "toute la weed déposée : sac 0, armoire 20")
+	_check(_weed_by_variety(c) == ref, "variétés et qualités conservées dans l'armoire %s" % str(_weed_by_variety(c)))
+	var b0 := game.ui.stash_grid.get_child(0) as Button
+	_check((b0.get_node("Img") as TextureRect).texture != null and (b0.get_node("Qty") as Label).text == "×10", "armoire : icône et quantité affichées")
+	var got: int = game.stash_move(false, 0, false)
+	_check(got == 1 and inv.count("brume") == 1 and st.count("brume") == 19 and c.total_qty() == 1, "reprendre une seule unité")
+	_check(p.held_id == "cles", "la weed reprise va dans le sac, les clés restent en main")
+	for i in range(27):
+		if not st.is_empty(i):
+			game.stash_move(false, i, true)
+	_check(inv.count("brume") == 20 and st.count("brume") == 0 and c.total_qty() == 20 and c.stash_qty() == 0 and _weed_by_variety(c) == ref, "tout repris : rien de perdu ni de dupliqué")
+	# clés
+	var ks := -1
+	for i in range(9):
+		if not inv.is_empty(i) and inv.slots[i]["id"] == "cles":
+			ks = i
+	game.stash_move(true, ks, true)
+	_check(st.count("cles") == 1 and inv.count("cles") == 0 and p.held_id == "", "les clés se rangent aussi (main vide)")
+	game.stash_move(false, st.slots.find(st.slots.filter(func(e): return not e.is_empty() and e["id"] == "cles")[0]), true)
+	# armoire pleine
+	var keep: Array = st.to_array()
+	for i in range(27):
+		st.slots[i] = {"id": "brume", "qty": 10}
+	_check(game.stash_move(true, 0, true) == 0 or inv.is_empty(0), "armoire pleine : rien ne bouge")
+	_check(inv.count("brume") == 20 and game.ui.stash_note.visible and "pleine" in game.ui.stash_note.text, "armoire pleine : le sac garde tout, le panneau le dit")
+	st.from_array(keep)
+	# fermer : E, puis Échap
+	game.close_stash()
+	_check(not game.stash_open and p.controls_enabled, "fermeture : contrôles rendus")
+	game.open_stash()
+	var ev := InputEventAction.new()
+	ev.action = "ui_cancel"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _frames(3)
+	_check(not game.stash_open and not game.pause_open, "Échap referme l'armoire (sans ouvrir la pause)")
+	# fouille : seule la weed portée est saisie
+	game.open_stash()
+	for i in range(9):
+		if not inv.is_empty(i) and inv.slots[i]["id"] == "brume" and int(inv.slots[i]["qty"]) == 10:
+			game.stash_move(true, i, true)
+			break
+	game.close_stash()
+	var carried: int = inv.count("brume")
+	game._search("police_1")
+	_dialog_pick(game, "Te laisser fouiller.")
+	await _frames(2)
+	_check(inv.count("brume") == 0 and st.count("brume") == 10 and c.stash_qty() == 10, "fouille : %d unité(s) portée(s) saisie(s), les 10 de l'armoire restent" % carried)
+	# objectif : vente acceptée sans weed sur soi
+	_read_all(game)
+	c.shutters_open = true
+	c.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}}
+	c.pot = {"state": "growing", "yield": 6, "ready_at": 1.0e9, "ingredients": [], "care": 0, "care_day": 0}
+	var k: String = c.demands.keys()[0]
+	c.demands[k]["state"] = "accepted"
+	c.demands[k]["qty"] = 3
+	game._refresh()
+	_check("armoire du studio" in game._objective(), "objectif : « %s »" % game._objective())
+	c.demands[k]["state"] = "new"
+	# sauvegarde et rechargement
+	_keep_slot3()
+	SaveManager.active_slot = 3
+	SaveManager.current_data = SaveManager.new_data("Armoire")
+	_check(game.save_game() == "", "sauvegarde écrite")
+	var data: Dictionary = SaveManager.read_slot(3)["data"]
+	var before: Array = st.to_array()
+	st.clear()
+	c.stash_lots = []
+	game._apply_save(data)
+	_check(_same(st.to_array(), before) and game.camp.stash_qty() == 10, "rechargement : armoire identique (10 unités)")
+	var old: Dictionary = data.duplicate(true)
+	old.erase("stash")
+	(old["camp"] as Dictionary).erase("stash_lots")
+	game._apply_save(old)
+	_check(st.count("brume") == 0 and game.camp.stash_qty() == 0, "ancienne sauvegarde : armoire vide")
+	_restore_slot3()
+	SaveManager.active_slot = 0
+
+
+func _shots_armoire(game: Node) -> void:
+	_size_from_args()
+	var c = game.camp
+	c.lots = []
+	c.add_lot([], 3, 24, 1)
+	game.inventory.clear()
+	game.inventory.add("cles", 1)
+	game._sync_stock()
+	game.stash.add("brume", 26)
+	game.open_stash()
+	await _frames(20)
+	await _shot("armoire")
+
+
+func _test_impasses(game: Node) -> void:
+	# Toujours une solution : quel que soit l'état (graines, bac, sac, armoire, argent, vente acceptée),
+	# l'objectif donne une action faisable, ou annonce l'impasse quand il n'y en a vraiment plus.
+	var c = game.camp
+	var inv = game.inventory
+	var st = game.stash
+	game._spy_cd = 1.0e9
+	await _frames(3)
+	_read_all(game)
+	c.shutters_open = true
+	c.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}, "graineterie": {"state": "done", "step": 2, "day": 2, "done_day": 2},
+		"vetements": {"state": "done", "step": 2, "day": 3, "done_day": 3}}
+	c.map_target = ""
+	game.player.global_position = Vector3(0.0, 0.05, -4.0)
+	game._update_zone()
+	var k: String = c.demands.keys()[0]
+	var now := Campaign.abs_time(game.day, game.minutes)
+	var bad: Array = []
+	var n := 0
+	var seen_dead := 0
+	var seen_buy := 0
+	for seeds in [0, 1]:
+		for pot in ["empty", "growing", "ready"]:
+			for carried in [0, 5]:
+				for kept in [0, 5]:
+					for money in [-50, -195]:
+						for accepted in [false, true]:
+							c.classic_seeds = seeds
+							c.ingredients = {}
+							c.pot = {"state": pot, "yield": 6, "ready_at": (now + 600.0) if pot == "growing" else (now - 10.0 if pot == "ready" else 0.0), "ingredients": [], "care": 0, "care_day": 0}
+							if pot == "ready":
+								c.pot["state"] = "growing"          # prête : la date est passée
+							c.lots = []
+							c.stash_lots = []
+							inv.clear()
+							st.clear()
+							if carried > 0:
+								c.add_lot([], 3, carried, 1)
+							game._sync_stock()
+							if kept > 0:
+								st.add("brume", kept)
+								c.stash_put([{"id": 99, "ings": [], "quality": 3, "qty": kept, "day": 1}])
+							c.money = money
+							c.map_target = ""
+							game._seed_target_auto = false
+							for d in c.demands:
+								c.demands[d]["state"] = "new"
+							if accepted:
+								c.demands[k]["state"] = "accepted"
+								c.demands[k]["qty"] = 8
+							game._refresh()
+							var o: String = game._objective()
+							n += 1
+							var tag := "graines %d, bac %s, sac %d, armoire %d, %d €, vente %s : « %s »" % [seeds, pot, carried, kept, money, accepted, o]
+							var ready: bool = c.pot_ready(now)
+							var dead: bool = carried == 0 and kept == 0 and pot == "empty" and seeds == 0 and not game.seeds_affordable()
+							if o.strip_edges() == "":
+								bad.append("objectif vide · " + tag)
+							if "eplante" in o and seeds == 0 and not "Achètes-en" in o:
+								bad.append("replanter sans graine · " + tag)
+							if "écolte" in o and not ready and not "sera prête" in o:
+								bad.append("récolter une plante qui n'est pas prête · " + tag)
+							if "armoire du studio" in o and kept == 0:
+								bad.append("armoire vide citée · " + tag)
+							if "Achètes-en" in o and (seeds > 0 or not game.seeds_affordable()):
+								bad.append("achat de graines inutile ou impossible · " + tag)
+							if dead != ("Impasse" in o):
+								bad.append("impasse %s · %s" % ["non annoncée" if dead else "annoncée à tort", tag])
+							if "Achètes-en" in o:
+								seen_buy += 1
+								if c.map_target != "graineterie":
+									bad.append("repère absent de la graineterie · " + tag)
+							if dead:
+								seen_dead += 1
+	for b in bad:
+		print("  …  ", b)
+	_check(bad.is_empty(), "%d états : toujours une action faisable, impasse annoncée seulement quand il n'y a plus rien (%d défaut(s))" % [n, bad.size()])
+	_check(seen_buy > 0 and seen_dead > 0, "cas vus : acheter des graines (%d), impasse (%d)" % [seen_buy, seen_dead])
+	# l'enchaînement : graineterie → graine achetée → repère sur le studio → plantée → repère retiré
+	c.lots = []
+	c.stash_lots = []
+	inv.clear()
+	st.clear()
+	game._sync_stock()
+	c.classic_seeds = 0
+	c.ingredients = {}
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	c.money = -50
+	c.map_target = ""
+	game._seed_target_auto = false
+	for d in c.demands:
+		c.demands[d]["state"] = "new"
+	game._refresh()
+	_check(c.map_target == "graineterie" and "Graineterie des Quais" in game.map_guidance(), "repère posé sur la graineterie : « %s »" % game.map_guidance().replace("\n", " / "))
+	c.classic_seeds = 1
+	game._refresh()
+	_check(c.map_target == "studio" and "replante" in game._objective(), "graine achetée : repère sur le studio, « %s »" % game._objective())
+	c.classic_seeds = 0
+	c.pot = {"state": "growing", "yield": 6, "ready_at": now + 2880.0, "ingredients": [], "care": 0, "care_day": 0}
+	game._refresh()
+	_check(c.map_target == "" and not game._seed_target_auto, "plantée : repère retiré")
+	# un repère choisi par le joueur n'est pas remplacé
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	c.map_target = "vetements"
+	game._refresh()
+	_check(c.map_target == "vetements", "un repère choisi par le joueur reste en place")
+	# textes des objectifs du jour
+	c.build_daily(game.day)
+	var texts := " | ".join(c.daily["tasks"].map(func(t): return str(t["text"])))
+	_check(not "20 €" in texts and not "Téléphone → Stock" in texts and "Graineterie des Quais" in texts, "objectifs du jour : prix et lieu justes (%s)" % texts)

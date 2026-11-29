@@ -19,6 +19,10 @@ signal metro_closed
 signal notif_choice(nid: String, idx: int)
 signal lot_selected(id: int)
 const MapViewScript := preload("res://scripts/map_view.gd")
+const MinimapScript := preload("res://scripts/minimap.gd")
+signal map_follow(id: String)
+signal map_unfollow
+signal map_full_closed
 signal ingredient_bought(id: String)
 signal map_requested(zone: String)
 signal dialog_choice(idx: int)
@@ -26,6 +30,8 @@ signal purchase_requested(id: String)
 signal card_choice(idx: int)
 signal replay_requested
 signal menu_requested
+signal stash_moved(from_bag: bool, index: int, whole: bool)   # armoire du studio : déplacer une pile (ou une unité)
+signal stash_closed
 
 var offers := {}
 var shown_message := ""
@@ -61,6 +67,25 @@ var _notice_key: Label
 var _toast_panel: PanelContainer
 var _toast_label: Label
 var _fps_panel: PanelContainer
+var _save_panel: PanelContainer
+var _game: Node
+var _map_panel: PanelContainer
+var _map_view: Control
+var _map_zone_label: Label
+var _map_hint_label: Label
+var _map_keys: HBoxContainer
+var _map_hint_t := 0.0
+var map_full: Control
+var _map_big: Control
+var _map_net: Control
+var _map_list: VBoxContainer
+var _map_title: Label
+var _map_detail: Label
+var _map_guide: Label
+var _map_follow_btn: Button
+var _map_unfollow_btn: Button
+var _map_data := {}
+var _save_time := 0.0
 var _hearts: Control
 var _bar_panel: Control
 var _stam_root: Control
@@ -132,6 +157,7 @@ func setup(offers_data: Dictionary) -> void:
 	_build_bilan()
 	_build_metro()
 	_build_dialog()
+	_build_stash()
 	_build_card()
 	_build_fitting()
 	_flash = ColorRect.new()
@@ -151,6 +177,10 @@ func setup(offers_data: Dictionary) -> void:
 
 func bind(game: Node) -> void:
 	_player = game.player
+	set_game(game)
+	map_follow.connect(game.map_follow)
+	map_unfollow.connect(game.map_unfollow)
+	map_full_closed.connect(game.close_map_full)
 	game.state_changed.connect(refresh)
 	game.money_changed.connect(_on_money_changed)
 	game.message_received.connect(notify_message)
@@ -240,6 +270,31 @@ func _build_hud() -> void:
 	var end := Control.GROW_DIRECTION_END
 	var begin := Control.GROW_DIRECTION_BEGIN
 	var both := Control.GROW_DIRECTION_BOTH
+
+	# carte (haut gauche, au-dessus de l'objectif) : plan du quartier, position, repère suivi
+	_map_panel = _cut_panel(0, 12, 0, 12, "left", Style.LINE_A, Vector2(10, 8))
+	var mpv := VBoxContainer.new()
+	mpv.add_theme_constant_override("separation", _s(4))
+	var mph := HBoxContainer.new()
+	mph.add_theme_constant_override("separation", _s(6))
+	mph.add_child(Style.icon("map", _s(16), Style.LINE_A))
+	_map_zone_label = Style.bold("", _s(Style.FS_SMALL), Style.TEXT)
+	_map_zone_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mph.add_child(_map_zone_label)
+	_map_keys = HBoxContainer.new()
+	_map_keys.add_theme_constant_override("separation", _s(4))
+	mph.add_child(_map_keys)
+	mpv.add_child(mph)
+	_map_view = MinimapScript.new()
+	_map_view.game = _game
+	_map_view.custom_minimum_size = Vector2(_s(300), _s(160))
+	mpv.add_child(_map_view)
+	_map_hint_label = Style.wrap_label("", _s(Style.FS_CAPTION), Style.TEXT_2, _s(300))
+	mpv.add_child(_map_hint_label)
+	_map_panel.add_child(mpv)
+	hud_root.add_child(_map_panel)
+	_anchor(_map_panel, 0, 0, m, m, end, end)
+	_fill_map_keys()
 
 	# objectif du jour (haut gauche) : filet sodium, coins coupés en haut à droite et en bas à gauche
 	var obj := _cut_panel(0, 12, 0, 12, "left", Style.ACCENT, Vector2(16, 14))
@@ -474,6 +529,15 @@ func _build_hud() -> void:
 
 	# bandeau de texte (au-dessus de l'inventaire)
 	_toast_panel = _bare_panel()
+	# annonces et sous-titres : voile sombre léger derrière le texte, lisible sur un mur clair ou le ciel
+	var veil := StyleBoxFlat.new()
+	veil.bg_color = Color(0.04, 0.05, 0.07, 0.55)
+	veil.set_corner_radius_all(6)
+	veil.content_margin_left = _s(14)
+	veil.content_margin_right = _s(14)
+	veil.content_margin_top = _s(6)
+	veil.content_margin_bottom = _s(6)
+	_toast_panel.add_theme_stylebox_override("panel", veil)
 	_toast_label = Style.outline(Style.wrap_label("", _s(Style.FS_BODY), Style.TEXT, _s(560)))
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_panel.add_child(_toast_label)
@@ -486,6 +550,17 @@ func _build_hud() -> void:
 	_fps_panel.add_child(_fps_label)
 	hud_root.add_child(_fps_panel)
 	_anchor(_fps_panel, 0, 1, m, -m, end, begin)
+
+	# « Partie sauvegardée » (bas droite, discret)
+	_save_panel = _bare_panel()
+	var sv := HBoxContainer.new()
+	sv.add_theme_constant_override("separation", _s(6))
+	sv.add_child(Style.outline(Style.icon("save", _s(Style.FS_SMALL), Style.TEXT_2)))
+	sv.add_child(Style.outline(Style.label("Partie sauvegardée", _s(Style.FS_SMALL), Style.TEXT_2)))
+	_save_panel.add_child(sv)
+	hud_root.add_child(_save_panel)
+	_anchor(_save_panel, 1, 1, -m, -m, begin, begin)
+	_save_panel.visible = _save_time > 0.0
 
 	_refresh_hud_values()
 
@@ -504,6 +579,15 @@ func _make_slot(i: int) -> Control:
 	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon.size = Vector2(sz, sz)
 	p.add_child(icon)
+	var img := TextureRect.new()             # image de l'objet (rendue depuis son modèle 3D) ; la lettre reste en secours
+	img.name = "Img"
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	img.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	img.position = Vector2(_s(8), _s(7))
+	img.size = Vector2(sz - _s(13), sz - _s(13))      # en retrait : le numéro de la case reste lisible
+	p.add_child(img)
 	var qty := Style.outline(Style.mono("", _s(Style.FS_CAPTION), Style.TEXT), 3)
 	qty.name = "Qty"
 	qty.position = Vector2(sz - _s(26), sz - _s(24))
@@ -511,6 +595,18 @@ func _make_slot(i: int) -> Control:
 	qty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	p.add_child(qty)
 	return p
+
+
+const ICON_DIR := "res://assets/ui/icones"
+var _icons := {}
+
+
+func item_icon(id: String) -> Texture2D:
+	# Icône de l'objet (générée par --autotest=icones depuis le modèle 3D), ou null si elle manque.
+	if not _icons.has(id):
+		var path := "%s/%s.png" % [ICON_DIR, id]
+		_icons[id] = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	return _icons[id]
 
 
 func _update_hotbar() -> void:
@@ -526,13 +622,16 @@ func _update_hotbar() -> void:
 		cell.set_border_width_all(3 if sel else 1)
 		p.add_theme_stylebox_override("panel", cell)
 		var icon: Label = p.get_node("Icon")
+		var img: TextureRect = p.get_node("Img")
 		var qty: Label = p.get_node("Qty")
 		if e.is_empty():
 			icon.text = ""
+			img.texture = null
 			qty.text = ""
 		else:
 			var d: Dictionary = defs[e["id"]]
-			icon.text = d["letter"]
+			img.texture = item_icon(str(e["id"]))
+			icon.text = "" if img.texture != null else d["letter"]
 			icon.add_theme_color_override("font_color", d["color"])
 			qty.text = "×%d" % e["qty"] if int(e["qty"]) > 1 else ""
 	var cur: Dictionary = _slots[_selected] if _selected < _slots.size() else {}
@@ -607,7 +706,7 @@ func prompt_key_text() -> String:
 
 
 func _apply_visibility() -> void:
-	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible)
+	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible) 		and not (stash_panel != null and stash_panel.visible)      # armoire : le sac est dans le panneau, le HUD s'efface
 	_money_panel.visible = not _phone_open
 	_notice_panel.visible = _notice_time > 0.0 and not _phone_open
 	_toast_panel.visible = _toast_text != "" and not _phone_open
@@ -616,6 +715,11 @@ func _apply_visibility() -> void:
 	if _name_label != null:
 		_name_label.visible = target_name != "" and not _phone_open
 	_fps_panel.visible = GameSettings.show_fps
+	if _save_panel != null:
+		_save_panel.visible = _save_time > 0.0 and not _phone_open
+	if _map_panel != null:
+		_map_panel.visible = GameSettings.map_on and _game != null and not _map_blocked()
+		_place_objective()
 	if _bar_panel != null:
 		_bar_panel.visible = not ((dialog_panel != null and dialog_panel.visible) or (phone != null and phone.visible) or (fitting_panel != null and fitting_panel.visible))
 
@@ -628,6 +732,7 @@ func _on_bindings_changed() -> void:
 	if hud_root == null:
 		return
 	_notice_key.text = GameSettings.key_text("toggle_phone")
+	_fill_map_keys()
 	_update_prompt_labels()
 	if not _last_state.is_empty():
 		refresh(_last_state)
@@ -660,10 +765,15 @@ func _update_stamina(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_stamina(delta)
+	_update_map_hud(delta)
 	_fps_timer -= delta
 	if _fps_timer <= 0.0 and _fps_label != null:
 		_fps_timer = 0.25
 		_update_fps()
+	if _save_time > 0.0:
+		_save_time -= delta
+		if _save_time <= 0.0:
+			_apply_visibility()
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		if _toast_time <= 0.0:
@@ -676,7 +786,269 @@ func _process(delta: float) -> void:
 			_apply_visibility()
 
 
+func _fill_map_keys() -> void:
+	if _map_keys == null:
+		return
+	for c in _map_keys.get_children():
+		_map_keys.remove_child(c)
+		c.queue_free()
+	_map_keys.add_child(_keycap(GameSettings.key_text("toggle_map")))
+	_map_keys.add_child(_keycap(GameSettings.key_text("map_full")))
+	_map_keys.add_child(Style.label("agrandir", _s(Style.FS_CAPTION), Style.TEXT_3))
+
+
+func minimap_visible() -> bool:
+	return _map_panel != null and _map_panel.is_visible_in_tree()
+
+
+func _map_blocked() -> bool:
+	# la minicarte s'efface derrière le téléphone, le métro, la carte agrandie et la cabine ; elle reste pendant un dialogue
+	return (phone != null and phone.visible) or (metro_panel != null and metro_panel.visible) or (map_full != null and map_full.visible) \
+		or (fitting_panel != null and fitting_panel.visible) or (card_root != null and card_root.visible)
+
+
+func _update_map_hud(delta: float) -> void:
+	if _map_panel == null or _game == null:
+		return
+	_map_hint_t -= delta
+	if _map_hint_t > 0.0:
+		return
+	_map_hint_t = 0.25
+	_map_zone_label.text = _zone_name.to_upper() if _zone_name != "" else ""
+	var g: String = _game.map_guidance()
+	if g != _map_hint_label.text or _map_hint_label.visible != (g != ""):
+		_map_hint_label.text = g
+		_map_hint_label.visible = g != ""
+		_map_panel.reset_size()
+		_place_objective.call_deferred()
+
+
+func _place_objective() -> void:
+	# l'objectif du jour se range sous la carte quand elle est affichée
+	if _obj_panel == null:
+		return
+	var y := Style.MARGIN
+	if _map_panel != null and _map_panel.visible:
+		y += int(_map_panel.get_combined_minimum_size().y) + _s(8)
+	_obj_panel.offset_top = y
+	_obj_panel.offset_bottom = y
+
+
+func set_game(game: Node) -> void:
+	_game = game
+	if _map_view != null:
+		_map_view.game = game
+
+
+func show_map_full(d: Dictionary) -> void:
+	# Carte agrandie : plan du quartier (noms des lieux), réseau (quartiers grisés), lieux découverts, suivi, itinéraire.
+	_map_data = d
+	if map_full == null:
+		_build_map_full()
+	_map_big.game = _game
+	_map_title.text = "Carte · %s" % str(d.get("zone_name", ""))
+	_map_net.here = str(d.get("here", ""))
+	_map_net.discovered = d.get("discovered", [])
+	_map_net.route = d.get("route", [])
+	_map_net.highlight = str(d.get("highlight", ""))
+	_map_net.marks = d.get("marks", {})
+	_map_net.queue_redraw()
+	for c in _map_list.get_children():
+		_map_list.remove_child(c)
+		c.queue_free()
+	var target := str(d.get("target", ""))
+	var focus_b: Button = null
+	for p in d.get("pois", []):
+		var b := Button.new()
+		var tag := "  · suivi" if p["id"] == target else ""
+		b.text = "%s — %s%s" % [p["zone_name"], p["name"], tag]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
+		b.clip_text = true
+		var pid: String = p["id"]
+		b.pressed.connect(func(): _select_map_poi(pid))
+		b.focus_entered.connect(func(): _select_map_poi(pid, false))
+		_map_list.add_child(b)
+		if pid == str(d.get("selected", "")):
+			focus_b = b
+	_select_map_poi(str(d.get("selected", "")), false)
+	_map_guide.text = str(d.get("guidance", ""))
+	_map_unfollow_btn.visible = target != ""
+	map_full.visible = true
+	_phone_open = true
+	_apply_visibility()
+	if focus_b != null and Pad.pad_active():
+		_set_focusable(map_full, true)
+		focus_b.grab_focus.call_deferred()
+
+
+func _select_map_poi(id: String, _from_click := true) -> void:
+	if _map_big == null:
+		return
+	_map_big.selected = id
+	var info: Dictionary = {}
+	for p in _map_data.get("pois", []):
+		if p["id"] == id:
+			info = p
+	if info.is_empty():
+		_map_detail.text = "Choisis un lieu dans la liste ou sur le plan."
+		_map_follow_btn.disabled = true
+		_map_follow_btn.text = "Suivre ce lieu"
+		return
+	_map_detail.text = "%s\n%s\nQuartier : %s" % [info["name"], info["activity"], info["zone_name"]]
+	_map_follow_btn.disabled = false
+	_map_follow_btn.text = "Suivi en cours" if id == str(_map_data.get("target", "")) else "Suivre : %s" % info["name"]
+
+
+func hide_map_full() -> void:
+	if map_full != null:
+		map_full.visible = false
+	_phone_open = false
+	_apply_visibility()
+
+
+func map_full_visible() -> bool:
+	return map_full != null and map_full.visible
+
+
+func _build_map_full() -> void:
+	map_full = Control.new()
+	map_full.theme = Style.theme()
+	add_child(map_full)
+	map_full.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_full.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	map_full.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
+	map_full.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, Style.SP_16)
+	panel.add_child(mc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", Style.SP_8)
+	mc.add_child(v)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", Style.SP_8)
+	top.add_child(Style.icon("map", Style.FS_TITLE, Style.LINE_A))
+	_map_title = Style.title("Carte", Style.FS_TITLE, Style.TEXT)
+	_map_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_map_title)
+	v.add_child(top)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Style.SP_16)
+	v.add_child(row)
+	_map_big = MinimapScript.new()
+	_map_big.big = true
+	_map_big.game = _game
+	_map_big.custom_minimum_size = Vector2(640, 440)
+	_map_big.mouse_filter = Control.MOUSE_FILTER_STOP
+	_map_big.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			var id: String = _map_big.poi_at(ev.position)
+			if id != "":
+				_select_map_poi(id))
+	row.add_child(_map_big)
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", Style.SP_8)
+	side.custom_minimum_size = Vector2(380, 0)
+	row.add_child(side)
+	_map_net = MapViewScript.new()
+	_map_net.min_size = Vector2(380, 170)
+	_map_net.legend = false
+	side.add_child(_map_net)
+	side.add_child(Style.caption("Lieux découverts"))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(380, 104)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	side.add_child(sc)
+	_map_list = VBoxContainer.new()
+	_map_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map_list.add_theme_constant_override("separation", 2)
+	sc.add_child(_map_list)
+	_map_detail = Style.wrap_label("", Style.FS_SMALL, Style.TEXT, 380)
+	side.add_child(_map_detail)
+	_map_follow_btn = Button.new()
+	_map_follow_btn.focus_mode = Control.FOCUS_NONE
+	_map_follow_btn.pressed.connect(func():
+		if _map_big.selected != "":
+			map_follow.emit(_map_big.selected))
+	side.add_child(_map_follow_btn)
+	_map_unfollow_btn = Button.new()
+	_map_unfollow_btn.text = "Ne plus suivre"
+	_map_unfollow_btn.focus_mode = Control.FOCUS_NONE
+	_map_unfollow_btn.pressed.connect(func(): map_unfollow.emit())
+	side.add_child(_map_unfollow_btn)
+	_map_guide = Style.wrap_label("", Style.FS_SMALL, Style.ACCENT, 1040)
+	v.add_child(_map_guide)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", Style.SP_16)
+	foot.add_child(Style.hint(GameSettings.key_text("map_full"), "fermer"))
+	foot.add_child(Style.label("Clic ou sélection : choisir un lieu", Style.FS_SMALL, Style.TEXT_3))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(sp)
+	var close := Button.new()
+	close.text = "Fermer la carte"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): map_full_closed.emit())
+	foot.add_child(close)
+	v.add_child(foot)
+
+
+func show_saved(seconds := 2.5) -> void:
+	_save_time = seconds
+	_apply_visibility()
+
+
+func save_indicator_visible() -> bool:
+	return _save_panel != null and _save_panel.visible
+
+
+# ---------- prénom et accords : « {prenom} », « {masculin|féminin} » ----------
+
+var _fmt_re: RegEx
+
+
+func fmt(t: String) -> String:
+	if not "{" in t:
+		return t
+	var k := "h"
+	var n := "Alex"
+	if _game != null:
+		k = str(_game.hero_kind)
+		n = str(_game.hero_name)
+	t = t.replace("{prenom}", n)
+	if _fmt_re == null:
+		_fmt_re = RegEx.new()
+		_fmt_re.compile("[{]([^{}|]*)[|]([^{}|]*)[}]")
+	var out := ""
+	var last := 0
+	for m in _fmt_re.search_all(t):
+		out += t.substr(last, m.get_start() - last) + (m.get_string(2) if k == "f" else m.get_string(1))
+		last = m.get_end()
+	return out + t.substr(last)
+
+
+func _fmt_tree(n: Node) -> void:
+	if n is Label:
+		(n as Label).text = fmt((n as Label).text)
+	elif n is Button:
+		(n as Button).text = fmt((n as Button).text)
+	elif n is RichTextLabel:
+		(n as RichTextLabel).text = fmt((n as RichTextLabel).text)
+	for c in n.get_children():
+		_fmt_tree(c)
+
+
 func toast(text: String, seconds := 6.0) -> void:
+	text = fmt(text)
 	_toast_text = text
 	_toast_label.text = text
 	_toast_time = seconds
@@ -852,6 +1224,155 @@ func _build_metro() -> void:
 	mc.add_child(metro_box)
 
 
+# ---------- armoire du studio ----------
+
+const STASH_CELL := 56
+var stash_panel: PanelContainer
+var stash_grid: GridContainer
+var bag_grid: GridContainer
+var stash_count: Label
+var stash_note: Label
+
+
+func _build_stash() -> void:
+	# Armoire : 3 lignes de 9 cases, le sac (9 cases) en dessous.
+	stash_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
+	stash_panel.theme = Style.theme()
+	stash_panel.name = "Armoire"
+	add_child(stash_panel)
+	stash_panel.visible = false
+	stash_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	stash_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	stash_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, Style.SP_24)
+	stash_panel.add_child(mc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	mc.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_child(Style.title("Armoire", Style.FS_TITLE, Style.TEXT))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	stash_count = Style.caption("", Style.TEXT_3)
+	stash_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(stash_count)
+	v.add_child(head)
+	stash_note = Style.bold("", Style.FS_CAPTION, Style.ACCENT)       # « L'armoire est pleine. »… (le HUD est masqué)
+	stash_note.visible = false
+	v.add_child(stash_note)
+	stash_grid = _stash_grid(false, 27)
+	v.add_child(stash_grid)
+	v.add_child(Style.bold("Sac", Style.FS_BODY, Style.TEXT))
+	bag_grid = _stash_grid(true, Inventory.SIZE)
+	v.add_child(bag_grid)
+	v.add_child(Style.wrap_label("Clic, A ou Entrée : déplacer la pile · Clic droit ou X : une seule unité · Échap, B ou E : fermer", Style.FS_CAPTION, Style.TEXT_3, 9 * STASH_CELL + 8 * 6))
+	var close := Button.new()
+	close.text = "Fermer l'armoire"
+	close.focus_mode = Control.FOCUS_ALL
+	close.pressed.connect(func(): stash_closed.emit())
+	v.add_child(close)
+
+
+func _stash_grid(bag: bool, n: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = 9
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	for i in range(n):
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(STASH_CELL, STASH_CELL)
+		b.focus_mode = Control.FOCUS_ALL
+		b.clip_contents = true
+		var img := TextureRect.new()
+		img.name = "Img"
+		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		img.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		img.offset_left = 6
+		img.offset_top = 6
+		img.offset_right = -6
+		img.offset_bottom = -6
+		b.add_child(img)
+		var q := Style.outline(Style.mono("", Style.FS_CAPTION, Style.TEXT), 3)
+		q.name = "Qty"
+		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		q.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		q.offset_left = -40
+		q.offset_top = -22
+		q.offset_right = -4
+		q.offset_bottom = -2
+		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(q)
+		var idx := i
+		b.pressed.connect(func(): stash_moved.emit(bag, idx, true))
+		b.gui_input.connect(func(ev: InputEvent):
+			var one: bool = (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT) \
+				or (ev is InputEventJoypadButton and ev.pressed and ev.button_index == JOY_BUTTON_X) \
+				or (ev is InputEventKey and ev.pressed and not ev.echo and ev.physical_keycode == KEY_X)
+			if one:
+				stash_moved.emit(bag, idx, false)
+				b.accept_event())
+		g.add_child(b)
+	return g
+
+
+func _fill_stash_grid(g: GridContainer, slots: Array) -> void:
+	var defs: Dictionary = Inventory.defs()
+	for i in range(g.get_child_count()):
+		var b := g.get_child(i) as Button
+		var e: Dictionary = slots[i] if i < slots.size() else {}
+		var img := b.get_node("Img") as TextureRect
+		var q := b.get_node("Qty") as Label
+		if e.is_empty():
+			img.texture = null
+			q.text = ""
+			b.text = ""
+			b.tooltip_text = ""
+		else:
+			var id := str(e["id"])
+			img.texture = item_icon(id)
+			b.text = "" if img.texture != null else str(defs[id]["letter"])
+			q.text = "×%d" % int(e["qty"]) if int(e["qty"]) > 1 else ""
+			b.tooltip_text = str(defs[id]["name"])
+
+
+func show_stash(stash_slots: Array, bag_slots: Array) -> void:
+	stash_notice("")
+	refresh_stash(stash_slots, bag_slots)
+	stash_panel.visible = true
+	_phone_open = true
+	_apply_visibility()
+	var fo := get_viewport().gui_get_focus_owner()
+	if fo == null or not stash_panel.is_ancestor_of(fo):
+		(bag_grid.get_child(0) as Control).grab_focus()       # à la manette : une case est sélectionnée d'office
+
+
+func refresh_stash(stash_slots: Array, bag_slots: Array) -> void:
+	_fill_stash_grid(stash_grid, stash_slots)
+	_fill_stash_grid(bag_grid, bag_slots)
+	var used := 0
+	for e in stash_slots:
+		if not (e as Dictionary).is_empty():
+			used += 1
+	stash_count.text = "%d / %d cases" % [used, stash_slots.size()]
+
+
+func stash_notice(text: String) -> void:
+	stash_note.text = text
+	stash_note.visible = text != ""
+
+
+func hide_stash() -> void:
+	stash_panel.visible = false
+	_phone_open = false
+	_apply_visibility()
+
+
 func _build_dialog() -> void:
 	dialog_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
 	dialog_panel.theme = Style.theme()
@@ -889,6 +1410,9 @@ func _build_card() -> void:
 
 
 func show_card(title: String, text: String, photo := "", buttons: Array = ["Continuer"]) -> void:
+	title = fmt(title)
+	text = fmt(text)
+	buttons = buttons.map(func(b): return fmt(str(b)))
 	# Écran plein (noir) : titre, texte, photo éventuelle, boutons.
 	for c in card_box.get_children():
 		card_box.remove_child(c)
@@ -939,6 +1463,9 @@ func hide_card() -> void:
 
 
 func show_dialog(speaker: String, text: String, labels: Array) -> void:
+	speaker = fmt(speaker)
+	text = fmt(text)
+	labels = labels.map(func(l): return fmt(str(l)))
 	for c in dialog_box.get_children():
 		dialog_box.remove_child(c)
 		c.queue_free()
@@ -1084,7 +1611,7 @@ func hide_dialog() -> void:
 	_apply_visibility()
 
 
-func show_metro(station: String, options: Array, title := "") -> void:
+func show_metro(station: String, options: Array, title := "", recommend := -1) -> void:
 	for c in metro_box.get_children():
 		metro_box.remove_child(c)
 		c.queue_free()
@@ -1099,6 +1626,9 @@ func show_metro(station: String, options: Array, title := "") -> void:
 		var o: Dictionary = options[i]
 		var b := Button.new()
 		b.text = ("%s   (direction %s)" % [Transit.ride_text(o), o["toward"]]) if o["mode"] != "car" else Transit.ride_text(o)
+		if i == recommend:
+			b.text += "   · conseillé pour ton repère"
+			b.add_theme_color_override("font_color", Style.ACCENT)
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var idx := i
@@ -1153,6 +1683,8 @@ var _pad_focus_t := 0.0
 func _pad_root() -> Control:
 	if dialog_panel != null and dialog_panel.visible:
 		return dialog_panel
+	if map_full != null and map_full.visible:
+		return map_full
 	if fitting_panel != null and fitting_panel.visible:
 		return fitting_panel
 	if metro_panel != null and metro_panel.visible:
@@ -1328,6 +1860,9 @@ func _phone_status_bar() -> Control:
 	_phone_clock.add_theme_font_override("font", Style.mono_font())
 	_phone_clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_phone_clock)
+	var who := Style.label(fmt("{prenom}"), 13, Style.TEXT_2)       # profil du téléphone : le prénom du joueur
+	who.name = "Profil"
+	top.add_child(who)
 	var cam := Panel.new()
 	var cs := StyleBoxFlat.new()
 	cs.bg_color = Color.BLACK
@@ -1411,6 +1946,8 @@ func _build_phone_content(st: Dictionary) -> void:
 	foot.add_theme_constant_override("separation", Style.SP_12)
 	foot.add_child(Style.hint(GameSettings.key_text("toggle_phone"), "fermer", Style.TEXT_3))
 	phone_body.add_child(foot)
+	_fmt_tree(phone_body)        # prénom et accords, aussi quand on change d'onglet
+
 
 
 func _gauge(label: String, value: float, color: Color) -> Control:
@@ -1440,6 +1977,32 @@ func _gauge(label: String, value: float, color: Color) -> Control:
 
 
 func _daily_view(st: Dictionary) -> void:
+	# mission de découverte en cours : même étape que le repère de la carte
+	for m in st.get("missions", []):
+		if m["done"]:
+			continue
+		var card := Style.panel(Style.BG_RAISED, Style.ACCENT, Style.R_MD, Vector2(Style.SP_12, Style.SP_8))
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 4)
+		var ch := HBoxContainer.new()
+		ch.add_theme_constant_override("separation", 6)
+		ch.add_child(Style.icon("map-pin", Style.FS_SMALL, Style.ACCENT))
+		ch.add_child(Style.caption("Mission · étape %d/%d" % [int(m["step"]) + 1, int(m["steps"])], Style.ACCENT))
+		cv.add_child(ch)
+		cv.add_child(Style.bold(str(m["title"]), Style.FS_BODY, Style.TEXT))
+		cv.add_child(Style.wrap_label(str(m["text"]), Style.FS_CAPTION, Style.TEXT, 280))
+		var fb := Button.new()
+		fb.text = "Repère suivi sur la carte" if m["followed"] else "Suivre sur la carte"
+		fb.disabled = bool(m["followed"])
+		fb.focus_mode = Control.FOCUS_NONE
+		var poi: String = m["poi"]
+		fb.pressed.connect(func(): map_follow.emit(poi))
+		cv.add_child(fb)
+		card.add_child(cv)
+		phone_body.add_child(card)
+	for m in st.get("missions", []):
+		if m["done"]:
+			phone_body.add_child(Style.wrap_label("✓  Mission terminée : %s" % m["title"], Style.FS_CAPTION, Style.TEXT_2, 300))
 	var tasks: Array = st["daily"]
 	var done := 0
 	for t in tasks:

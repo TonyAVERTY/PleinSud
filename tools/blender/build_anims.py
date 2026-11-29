@@ -19,6 +19,7 @@ CLIPS = {
     "Jog_Fwd_Loop": "ual_jog", "Sprint_Loop": "ual_sprint", "Interact": "ual_interact", "PickUp_Table": "ual_pickup",
     "Hit_Chest": "ual_hit", "Hit_Head": "ual_hit_head", "Pistol_Aim_Neutral": "ual_pistol_aim", "Pistol_Shoot": "ual_pistol_shoot", "Pistol_Reload": "ual_pistol_reload",
     "Punch_Jab": "ual_punch", "Death01": "ual_death", "Sitting_Idle_Loop": "ual_sit_idle", "Sitting_Talking_Loop": "ual_sit_talk",
+    "Crouch_Idle_Loop": "ual_crouch_idle", "Crouch_Fwd_Loop": "ual_crouch_walk",
 }
 
 

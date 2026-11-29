@@ -5,6 +5,8 @@ extends RefCounted
 const B := preload("res://scripts/balance.gd")
 const V := preload("res://scripts/variants.gd")
 const W := preload("res://scripts/wardrobe.gd")
+const Transit := preload("res://scripts/transit.gd")
+const M := preload("res://scripts/missions.gd")
 
 var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
 var wardrobe_worn: Dictionary = W.DEFAULT_WORN.duplicate()   # tenue portée : emplacement -> article
@@ -91,6 +93,7 @@ var yanis_called_day := 0
 var late_count := 0
 var police_seen := 0
 var lots: Array = []                  # {id, ings, quality, qty, day}
+var stash_lots: Array = []            # lots de weed rangés dans l'armoire du studio (mêmes champs) : ni portés ni saisissables
 var next_lot := 1
 var selected_lot := 0
 var ingredients := {}
@@ -112,6 +115,9 @@ var door := {"open": false, "locked": false}
 var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, target}
 var earned_today := 0
 var visited_today: Array = []
+var map_discovered: Array = ["gares"]   # quartiers révélés sur la carte (Gares au départ)
+var missions: Dictionary = {}          # missions de découverte : id -> {"state": "active" | "done", "step", "day", "done_day"}
+var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
 
 
@@ -348,6 +354,41 @@ func take(qty: int, prefer_id: int) -> Array:
 	return out
 
 
+func stash_put(parts: Array) -> void:
+	# Range des parts de lots dans l'armoire (fusion par variété et qualité).
+	for p in parts:
+		var merged := false
+		for l in stash_lots:
+			if l["ings"] == p["ings"] and int(l["quality"]) == int(p["quality"]):
+				l["qty"] = int(l["qty"]) + int(p["qty"])
+				merged = true
+				break
+		if not merged:
+			stash_lots.append({"id": int(p["id"]), "ings": Array(p["ings"]).duplicate(), "quality": int(p["quality"]), "qty": int(p["qty"]), "day": int(p["day"])})
+
+
+func stash_take(qty: int) -> Array:
+	# Reprend qty unités de l'armoire, les plus anciennes d'abord. Retourne les parts reprises.
+	var out: Array = []
+	var need := qty
+	for l in stash_lots:
+		if need <= 0:
+			break
+		var n := mini(need, int(l["qty"]))
+		out.append({"id": l["id"], "ings": l["ings"].duplicate(), "quality": l["quality"], "qty": n, "day": l["day"]})
+		l["qty"] = int(l["qty"]) - n
+		need -= n
+	stash_lots = stash_lots.filter(func(l): return int(l["qty"]) > 0)
+	return out
+
+
+func stash_qty() -> int:
+	var n := 0
+	for l in stash_lots:
+		n += int(l["qty"])
+	return n
+
+
 func give_back(parts: Array, day: int) -> void:
 	for p in parts:
 		var merged := false
@@ -535,7 +576,7 @@ func _review(id: String, ev: Array, stars: int, wait: int, q: int, ings: Array) 
 			if ev.has("promise"):
 				parts.append("Promesse tenue. C'est noté.")
 		"laverie":
-			parts.append("Merci frérot, belle weed !" if stars >= 3 else "Bof, ta beuh aujourd'hui.")
+			parts.append("Merci {frérot|ma belle}, belle weed !" if stars >= 3 else "Bof, ta beuh aujourd'hui.")
 			if ev.has("bad_lot"):
 				parts.append("Un peu faible, non ?")
 			if ev.has("wait"):
@@ -768,7 +809,7 @@ func malo_meeting(option: String, day: int) -> Dictionary:
 		"explain":
 			malo["conflict"] = maxi(0, int(malo["conflict"]) - 10)
 			decide("malo_meet_explain", day, "Tu as expliqué ta journée chargée à Malo.")
-			malo["history"].append({"day": day, "text": "Tu lui as expliqué que tu étais débordé."})
+			malo["history"].append({"day": day, "text": "Tu lui as expliqué que tu étais {débordé|débordée}."})
 			return {"ok": true, "text": "Malo hoche la tête. « Débordé n'est pas une excuse, mais je comprends. »"}
 		"mock":
 			malo["conflict"] = mini(100, int(malo["conflict"]) + 35)
@@ -858,7 +899,67 @@ func new_day(day: int) -> Array:
 	earned_today = 0
 	visited_today = []
 	build_daily(day)
+	missions_new_day(day)
 	return ev
+
+
+# ---------- missions de découverte ----------
+
+func mission_offer(id: String, day: int) -> bool:
+	if missions.has(id) or not M.DEFS.has(id):
+		return false
+	missions[id] = {"state": "active", "step": 0, "day": day, "done_day": 0}
+	add_notif("mission_" + id, M.DEFS[id]["from"], M.title_of(id), M.DEFS[id]["offer"])
+	return true
+
+
+func missions_new_day(day: int) -> String:
+	# Propose la mission suivante quand la précédente est terminée depuis au moins un jour. Une seule par jour.
+	for i in range(1, M.ORDER.size()):
+		var id: String = M.ORDER[i]
+		if missions.has(id):
+			continue
+		var prev: Dictionary = missions.get(M.ORDER[i - 1], {})
+		if not prev.is_empty() and prev["state"] == "done" and day > int(prev["done_day"]):
+			mission_offer(id, day)
+			return id
+		return ""
+	return ""
+
+
+func mission_active() -> String:
+	for id in M.ORDER:
+		if missions.has(id) and missions[id]["state"] == "active":
+			return id
+	return ""
+
+
+func mission_step(id: String) -> Dictionary:
+	if not missions.has(id) or missions[id]["state"] != "active":
+		return {}
+	var steps := M.steps_of(id)
+	var i := int(missions[id]["step"])
+	return steps[i] if i < steps.size() else {}
+
+
+func mission_at(spot: String) -> String:
+	# mission dont l'étape en cours se valide à ce point d'interaction
+	var id := mission_active()
+	if id != "" and str(mission_step(id).get("spot", "")) == spot:
+		return id
+	return ""
+
+
+func mission_advance(id: String, day: int) -> bool:
+	# Passe à l'étape suivante ; retourne true si la mission vient d'être terminée. Jamais deux fois la même étape.
+	if not missions.has(id) or missions[id]["state"] != "active":
+		return false
+	missions[id]["step"] = int(missions[id]["step"]) + 1
+	if int(missions[id]["step"]) >= M.steps_of(id).size():
+		missions[id]["state"] = "done"
+		missions[id]["done_day"] = day
+		return true
+	return false
 
 
 func _expire_promises(day: int, ev: Array) -> void:
@@ -1170,8 +1271,8 @@ func _police_day(day: int, ev: Array) -> void:
 		police["summon_day"] = day + 1
 		police["summon_status"] = "pending"
 		add_notif("convocation_%d" % day, "Commissariat", "Convocation",
-			"Vous êtes convoqué(e) au commissariat de quartier (Gares) le jour %d à partir de %d h, pour être entendu(e) dans le cadre d'une enquête." % [day + 1, B.SUMMON_HOUR])
-		ev.append("Tu es convoqué au commissariat demain à partir de %d h." % B.SUMMON_HOUR)
+			"Vous êtes {convoqué|convoquée} au commissariat de quartier (Gares) le jour %d à partir de %d h, pour être entendu(e) dans le cadre d'une enquête." % [day + 1, B.SUMMON_HOUR])
+		ev.append("Tu es {convoqué|convoquée} au commissariat demain à partir de %d h." % B.SUMMON_HOUR)
 		police["log"].append({"day": day, "text": "Convocation pour le jour %d." % (day + 1)})
 	if int(police["level"]) == 3 and police["summon_status"] == "pending" and day > int(police["summon_day"]):
 		police["summon_status"] = "missed"
@@ -1375,7 +1476,7 @@ func build_daily(day: int) -> void:
 	if pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= end_of_day):
 		t.append({"id": "harvest", "text": "Récolter le bac du studio"})
 	if pot["state"] == "empty" or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= end_of_day):
-		t.append({"id": "plant", "text": "Replanter le bac du studio (20 €)"})
+		t.append({"id": "plant", "text": "Replanter le bac du studio" if has_any_seed() else "Acheter des graines à la Graineterie des Quais (République), puis replanter le bac du studio"})
 	elif pot["state"] == "growing" and int(pot["care"]) < V.MAX_CARE and int(pot["care_day"]) != day:
 		t.append({"id": "water", "text": "Arroser la plante du studio"})
 	var total := 0
@@ -1405,7 +1506,7 @@ func build_daily(day: int) -> void:
 		var zid: String = B.ERRAND_ZONES[day % B.ERRAND_ZONES.size()]
 		t.append({"id": "errand:" + zid, "text": "Faire un tour à %s" % ["Charles-de-Gaulle" if zid == "cdg" else ("République" if zid == "republique" else ("Sainte-Anne" if zid == "sainte_anne" else "Gares"))]})
 	if act >= 2 and ingredients.is_empty() and day % 3 == 0:
-		t.append({"id": "seeds", "text": "Commander des graines d'une autre variété (Téléphone → Stock)"})
+		t.append({"id": "seeds", "text": "Acheter des graines d'une autre variété à la Graineterie des Quais (République)"})
 	daily = {"day": day, "tasks": t}
 
 
@@ -1459,7 +1560,7 @@ func task_done(task: Dictionary, day: int) -> bool:
 
 func _can_supply(day: int) -> bool:
 	# Peut-on encore livrer aujourd'hui ? (du stock, ou un bac prêt à récolter)
-	return total_qty() > 0 or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0))
+	return total_qty() > 0 or stash_qty() > 0 or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0))
 
 
 func daily_progress(day: int) -> Array:
@@ -1489,12 +1590,13 @@ func to_dict() -> Dictionary:
 		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
-		"lots": lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
+		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
 		"customers": customers.duplicate(true), "malo": malo.duplicate(true), "promises": promises.duplicate(true),
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
 		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
+		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true),
 	}
 
 
@@ -1575,6 +1677,11 @@ func from_dict(d: Dictionary) -> void:
 		if typeof(l) == TYPE_DICTIONARY and int(l.get("qty", 0)) > 0:
 			lots.append({"id": int(l.get("id", 0)), "ings": Array(l.get("ings", [])), "quality": int(l.get("quality", V.BASE_QUALITY)),
 				"qty": int(l["qty"]), "day": int(l.get("day", 1))})
+	stash_lots = []
+	for l in Array(d.get("stash_lots", [])):
+		if typeof(l) == TYPE_DICTIONARY and int(l.get("qty", 0)) > 0:
+			stash_lots.append({"id": int(l.get("id", 0)), "ings": Array(l.get("ings", [])), "quality": int(l.get("quality", V.BASE_QUALITY)),
+				"qty": int(l["qty"]), "day": int(l.get("day", 1))})
 	next_lot = int(d.get("next_lot", lots.size() + 1))
 	selected_lot = int(d.get("selected_lot", 0))
 	ingredients = {}
@@ -1605,6 +1712,21 @@ func from_dict(d: Dictionary) -> void:
 		daily = {"day": int(dd.get("day", 0)), "tasks": Array(dd.get("tasks", []))}
 	earned_today = int(d.get("earned_today", 0))
 	visited_today = Array(d.get("visited_today", []))
+	# carte : ancienne sauvegarde sans découvertes = Gares + les quartiers déjà parcourus aujourd'hui (le quartier courant est ajouté au chargement)
+	map_discovered = ["gares"]
+	for z in Array(d.get("map_discovered", visited_today)):
+		if Transit.ZONES.has(str(z)) and not map_discovered.has(str(z)):
+			map_discovered.append(str(z))
+	map_target = str(d.get("map_target", ""))
+	missions = {}
+	var ms: Variant = d.get("missions", {})
+	if typeof(ms) == TYPE_DICTIONARY:
+		for k in ms:
+			if M.DEFS.has(k) and typeof(ms[k]) == TYPE_DICTIONARY:
+				var st := str(ms[k].get("state", "active"))
+				missions[k] = {"state": st if st in ["active", "done"] else "active",
+					"step": clampi(int(ms[k].get("step", 0)), 0, M.steps_of(k).size()),
+					"day": int(ms[k].get("day", 1)), "done_day": int(ms[k].get("done_day", 0))}
 	daily_flags = {}
 	var fl: Variant = d.get("daily_flags", {})
 	if typeof(fl) == TYPE_DICTIONARY:

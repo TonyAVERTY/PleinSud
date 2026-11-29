@@ -18,7 +18,9 @@ const ACTIONS := [
 	{"id": "sprint", "label": "Sprinter (ou double appui sur Avancer)", "default": KEY_CTRL},
 	{"id": "crouch", "label": "S'accroupir (maintenir)", "default": KEY_C},
 	{"id": "view", "label": "Changer de vue", "default": KEY_F5},
-	{"id": "toggle_phone", "label": "Téléphone", "default": KEY_TAB},
+	{"id": "toggle_phone", "label": "Téléphone", "default": KEY_T},
+	{"id": "toggle_map", "label": "Carte (afficher / masquer)", "default": KEY_TAB},
+	{"id": "map_full", "label": "Carte agrandie", "default": KEY_M},
 ]
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const FPS_OPTIONS := [0, 30, 60, 120, 144]
@@ -48,8 +50,10 @@ var invert_y := false
 var hud_scale := 1.0
 var crosshair := true
 var show_fps := true
+var camera_bob := true                   # léger balancement de la caméra en marchant (première personne)
 var reduce_motion := false               # « Mouvement réduit » : pas de glissement ni de fondu à l'ouverture des panneaux
 var fov := 75.0
+var map_on := true                       # minicarte affichée en jeu (Tab) : conservée d'une partie et d'une scène à l'autre
 
 var music_player: AudioStreamPlayer
 var _pad_stream: AudioStream
@@ -124,7 +128,9 @@ func save_now() -> int:
 	c.set_value("ui", "crosshair", crosshair)
 	c.set_value("ui", "show_fps", show_fps)
 	c.set_value("ui", "reduce_motion", reduce_motion)
+	c.set_value("ui", "camera_bob", camera_bob)
 	c.set_value("ui", "fov", fov)
+	c.set_value("ui", "map_on", map_on)
 	return c.save(cfg_path)
 
 
@@ -135,6 +141,9 @@ func _load() -> void:
 	for a in ACTIONS:
 		var k := int(c.get_value("controls", a["id"], a["default"]))
 		bindings[a["id"]] = k if k > 0 else a["default"]
+	# ancien fichier (avant la carte) : Tab ouvrait le téléphone ; Tab devient la carte et T le téléphone
+	if not c.has_section_key("controls", "toggle_map") and int(bindings["toggle_phone"]) == KEY_TAB:
+		bindings["toggle_phone"] = KEY_T
 	# deux actions ne doivent jamais partager la même touche
 	var seen := {}
 	for a in ACTIONS:
@@ -161,7 +170,9 @@ func _load() -> void:
 	crosshair = bool(c.get_value("ui", "crosshair", true))
 	show_fps = bool(c.get_value("ui", "show_fps", true))
 	reduce_motion = bool(c.get_value("ui", "reduce_motion", false))
+	camera_bob = bool(c.get_value("ui", "camera_bob", true))
 	fov = clampf(float(c.get_value("ui", "fov", 75.0)), 60.0, 110.0)
+	map_on = bool(c.get_value("ui", "map_on", true))
 
 
 # ---------- commandes ----------
@@ -492,6 +503,11 @@ func set_reduce_motion(v: bool) -> void:
 	save_soon()
 
 
+func set_camera_bob(v: bool) -> void:
+	camera_bob = v
+	save_soon()
+
+
 func set_show_fps(v: bool) -> void:
 	show_fps = v
 	ui_changed.emit()
@@ -500,6 +516,7 @@ func set_show_fps(v: bool) -> void:
 
 func reset_ui() -> void:
 	reduce_motion = false
+	camera_bob = true
 	show_fps = true
 	fov = 75.0
 	fov_changed.emit()

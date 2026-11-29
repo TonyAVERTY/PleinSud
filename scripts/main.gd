@@ -14,6 +14,13 @@ const Transit := preload("res://scripts/transit.gd")
 const Variants := preload("res://scripts/variants.gd")
 const YanisCalls := preload("res://scripts/yanis_calls.gd")
 const Chargement := preload("res://scripts/chargement.gd")
+const MapPlan := preload("res://scripts/map_plan.gd")
+const Missions := preload("res://scripts/missions.gd")
+const CharacterCreator := preload("res://scripts/character_creator.gd")
+var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
+var hero_name := "Alex"        # prénom choisi à la création
+var creating_hero := false     # ancienne sauvegarde : écran de création proposé une fois
+var creator: Control
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
@@ -188,7 +195,7 @@ var offers := {
 		"portrait": "res://assets/portraits/inconnu.jpg",
 		"letter": "?",
 		"color": Color(0.6, 0.65, 0.75),
-		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. De la weed, viens seul.",
+		"ask": "On m'a parlé de toi. Arrêt de bus, devant la gare. De la weed, viens {seul|seule}.",
 		"reply": "Bien reçu. Je te recontacte quand j'aurai besoin de plus de beuh. Ne cherche pas à me rappeler.",
 		"talk": "L'inconnu te dévisage sans un mot.",
 		"hit": "L'inconnu recule d'un pas et te fixe, sans rien dire.",
@@ -198,6 +205,8 @@ var offers := {
 }
 
 var inventory := Inventory.new()
+var stash := Inventory.new(27)        # armoire du studio : 3 lignes de 9 cases, rien de ce qui y est rangé n'est porté
+var stash_open := false
 var stock: int:
 	get:
 		return inventory.count("brume")
@@ -212,6 +221,7 @@ var accepted: String:
 		return camp.accepted_key()
 var phone_open := false
 var metro_open := false
+var map_open := false          # carte agrandie ouverte
 var epilogue := false
 var card_open := false
 var _card_cb: Callable = Callable()
@@ -299,6 +309,8 @@ func _ready() -> void:
 	ui.purchase_requested.connect(buy)
 	ui.card_choice.connect(_on_card)
 	ui.offer_cancelled.connect(cancel_offer)
+	ui.stash_moved.connect(stash_move)
+	ui.stash_closed.connect(close_stash)
 	_build_fx()
 	ui.replay_requested.connect(restart_slot)
 	ui.menu_requested.connect(go_to_menu)
@@ -310,11 +322,17 @@ func _ready() -> void:
 	Pad.device_changed.connect(func(_k): _emit_interaction(true))
 	Pad.pad_plugged.connect(_on_pad_plugged)
 
+	_register_metro_pois()
+	_phys0 = Engine.get_physics_frames()
 	var data: Dictionary = SaveManager.current_data if SaveManager.active_slot > 0 else {}
 	var fresh := false
 	if not data.is_empty():
 		fresh = bool(data.get("fresh", false))
 		_apply_save(data)
+	var hd: Dictionary = data.get("hero", SaveManager.DEFAULT_HERO) if not data.is_empty() else SaveManager.DEFAULT_HERO
+	set_hero(str(hd.get("kind", "h")), str(hd.get("name", "Alex")))
+	if not data.is_empty() and not data.has("hero"):
+		_open_creator_for_old_save.call_deferred()
 	world.set_picked(picked)
 	world.set_time(minutes)
 	_sync_world()
@@ -323,11 +341,14 @@ func _ready() -> void:
 	clock_changed.emit(day, minutes)
 	if fresh:
 		player.rotation.y = PI
-		ui.toast("Un train passe derrière les murs. Ton téléphone vibre. [%s] : téléphone · [%s] : changer de vue." % [GameSettings.key_text("toggle_phone"), GameSettings.key_text("view")], 9.0)
+		ui.toast("Un train passe derrière les murs. Ton téléphone vibre. [%s] : téléphone · [%s] : carte · [%s] : changer de vue." % [GameSettings.key_text("toggle_phone"), GameSettings.key_text("toggle_map"), GameSettings.key_text("view")], 9.0)
 		GameSettings.play_sfx("phone")
 	if camp.unread() > 0:
 		ui.notify_message()
 	_update_zone()
+	_discover(zone, false)
+	mission_sync()
+	_missions_check.call_deferred()
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
 	for a in OS.get_cmdline_user_args():
@@ -351,13 +372,26 @@ func _state() -> Dictionary:
 		"lots": camp.lots, "ingredients": camp.ingredients, "classic_seeds": camp.classic_seeds, "seed_shop_zone": Balance.SEED_SHOP_ZONE, "selected_lot": camp.selected_lot,
 		"customers": camp.known_state(), "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
 		"pending": camp.pending_choices(),
-		"daily": _daily_view(), "daily_done": camp.daily_all_done(day),
+		"daily": _daily_view(), "daily_done": camp.daily_all_done(day), "missions": _missions_view(),
 		"car": camp.owns_car, "crypto": camp.has_crypto, "police": int(camp.police["level"]),
 		"car_price": Balance.CAR_PRICE, "phone_price": Balance.PHONE_PRICE,
 		"can_buy_car": camp.can_buy("car"), "can_buy_phone": camp.can_buy("phone"),
 		"police_log": camp.police["log"], "summon_day": int(camp.police["summon_day"]),
 		"summon_status": str(camp.police["summon_status"]), "decisions": camp.decisions,
 	}
+
+
+func _missions_view() -> Array:
+	var out: Array = []
+	for id in Missions.ORDER:
+		if not camp.missions.has(id):
+			continue
+		var m: Dictionary = camp.missions[id]
+		var steps := Missions.steps_of(id)
+		var st := camp.mission_step(id)
+		out.append({"id": id, "title": Missions.title_of(id), "done": m["state"] == "done", "step": int(m["step"]), "steps": steps.size(),
+			"text": str(st.get("text", "")), "poi": str(st.get("poi", "")), "followed": camp.map_target == str(st.get("poi", "-"))})
+	return out
 
 
 func _daily_view() -> Array:
@@ -406,12 +440,7 @@ func _objective() -> String:
 		var o: Dictionary = offers[acc]
 		var need := int(camp.demands[acc]["qty"])
 		if stock < need:
-			if camp.pot_ready(now):
-				return "Il te manque de la weed pour %s (%d unités) : récolte d'abord la plante du studio ([%s])." % [o["name"], need, use]
-			if camp.pot["state"] == "growing":
-				var left := int(ceil(float(camp.pot["ready_at"]) - now))
-				return "Il te manque de la weed pour %s : la plante sera prête dans %d h %02d. Attends sur le lit du studio (se reposer), ou annule la demande dans le téléphone." % [o["name"], left / 60, left % 60]
-			return "Il te manque de la weed pour %s : replante le bac, ou annule la demande dans le téléphone ([%s])." % [o["name"], tab]
+			return _supply_objective("Il te manque de la weed pour %s (%d unités) : " % [o["name"], need], " Ou annule la demande dans le téléphone ([%s])." % tab)
 		return "Rejoins %s, %s, et vends-lui %d unités." % [o["name"], o["place"], need]
 	if camp.act >= 2 and not bool(camp.friends["ines"]["met"]):
 		return "Acte 2 : va dire bonjour à Inès, sur les quais de République (métro)."
@@ -422,8 +451,12 @@ func _objective() -> String:
 	var rent := "Loyer : %s prélevés fin du jour %d, tu as de quoi." % [Campaign.fmt(camp.rent_total()), camp.rent_due_day]
 	if camp.goal_remaining() > 0:
 		rent = "Loyer : encore %s à réunir avant la fin du jour %d." % [Campaign.fmt(camp.goal_remaining()), camp.rent_due_day]
-	if stock <= 0 and camp.pot["state"] == "empty":
-		return "Replante le bac du studio. " + rent
+	if stock <= 0 and (camp.pot["state"] == "empty" or stash.count("brume") > 0):
+		return _supply_objective("Plus de weed sur toi : ", " " + rent)
+	# mission de découverte en cours : même consigne que la carte et le téléphone
+	var mst := camp.mission_step(camp.mission_active())
+	if not mst.is_empty():
+		return "Mission : %s" % mst["text"]
 	for k in camp.demands:
 		if camp.demands[k]["state"] == "new" and stock > 0:
 			return "Ouvre ton téléphone ([%s]) et accepte une demande. %s" % [tab, rent]
@@ -432,11 +465,89 @@ func _objective() -> String:
 	var nxt: Dictionary = camp.daily_next(day)
 	if nxt.is_empty():
 		return "Plus rien à faire aujourd'hui : va te coucher ([%s] sur le lit du studio). %s" % [use, rent]
-	return "%s  (objectifs du jour : %d/%d). %s" % [nxt["text"], dp[0], dp[1], rent]
+	var task := str(nxt["text"])
+	if str(nxt["id"]) == "harvest" and not camp.pot_ready(now):
+		# prête plus tard dans la journée : on dit quand, pas « récolte » tout de suite
+		var at := int(fposmod(float(camp.pot["ready_at"]), 1440.0))
+		task = "La plante du studio sera prête à %02d:%02d : récolte-la à ce moment-là (tu peux attendre sur le lit)" % [at / 60, at % 60]
+	elif str(nxt["id"]) == "harvest" and inventory.room("brume") < int(camp.pot.get("yield", 0)):
+		task += " (sac presque plein : range de la weed dans l'armoire du studio)"
+	return "%s  (objectifs du jour : %d/%d). %s" % [task, dp[0], dp[1], rent]
+
+
+# ---------- toujours une solution : la prochaine action faisable pour avoir de la weed ----------
+
+var _seed_target_auto := false      # repère posé par le jeu (graineterie, puis studio pour replanter)
+
+
+func seeds_affordable() -> bool:
+	# Une graine classique et le métro aller-retour jusqu'à la graineterie, sans passer sous le découvert autorisé.
+	var shop := str(Balance.SEED_SHOP_ZONE)
+	var legs := Transit.route(shop, "gares").size()
+	if zone != shop:
+		legs += Transit.route(zone, shop).size()
+	var cost := Variants.SEED_CLASSIC + legs * Transit.FARE_METRO
+	return camp.money_c - cost * 100 >= Balance.OVERDRAFT_LIMIT_CENTS
+
+
+func _no_supply() -> bool:
+	# Ni weed (sac, armoire), ni plante en cours, ni graine.
+	return stock <= 0 and stash.count("brume") <= 0 and camp.pot["state"] == "empty" and not camp.has_any_seed()
+
+
+func supply_dead_end() -> bool:
+	return _no_supply() and not seeds_affordable()
+
+
+func _supply_objective(prefix: String, suffix := "") -> String:
+	# La première action faisable, dans l'ordre : armoire, récolte, attente, replanter, acheter des graines ; sinon l'impasse.
+	var use := GameSettings.key_text("interact")
+	var now := Campaign.abs_time(day, minutes)
+	var kept := stash.count("brume")
+	if kept > 0:
+		return prefix + "il t'en reste %d dans l'armoire du studio ([%s] devant l'armoire)." % [kept, use] + suffix
+	if camp.pot_ready(now):
+		return prefix + "récolte d'abord la plante du studio ([%s])." % use + suffix
+	if camp.pot["state"] == "growing":
+		var left := int(ceil(float(camp.pot["ready_at"]) - now))
+		return prefix + "la plante sera prête dans %d h %02d. Attends sur le lit du studio (se reposer)." % [left / 60, left % 60] + suffix
+	if camp.has_any_seed():
+		return prefix + "replante le bac du studio ([%s])." % use + suffix
+	if seeds_affordable():
+		return prefix + "plus de graines. Achètes-en à la Graineterie des Quais (%s, métro ligne a), puis replante le bac du studio." % seed_shop_zone_name() + suffix
+	if stock > 0:
+		# une vente trop grosse pour ce qui reste : on ne peut plus en refaire, mais on peut encore vendre ce qu'on a
+		return prefix + "impossible d'en refaire (plus de graines, et ton découvert ne permet plus d'en acheter). Annule la demande dans le téléphone et vends tes %d unités à quelqu'un d'autre." % stock
+	return "Impasse : plus de weed, plus de graines, et ton découvert ne permet plus d'acheter une graine ni de payer le métro. La partie ne peut plus avancer."
+
+
+func _update_seed_target() -> void:
+	# Plus de graines : le repère se pose sur la graineterie, puis sur le studio une fois la graine achetée.
+	# Il ne remplace jamais une mission ni un repère choisi par le joueur.
+	var want := ""
+	var acc := camp.accepted_key()
+	var short := stock <= 0 or (acc != "" and stock < int(camp.demands[acc]["qty"]))
+	if camp.mission_active() == "" and short and stash.count("brume") <= 0 and camp.pot["state"] == "empty":
+		if not camp.has_any_seed() and seeds_affordable():
+			want = "graineterie"
+		elif camp.has_any_seed() and _seed_target_auto:
+			want = "studio"
+	if want != "":
+		if camp.map_target == "" or (_seed_target_auto and camp.map_target in ["graineterie", "studio"]):
+			if camp.map_target != want:
+				camp.map_target = want
+				_route_t = -1.0
+			_seed_target_auto = true
+	elif _seed_target_auto:
+		if camp.map_target in ["graineterie", "studio"]:
+			camp.map_target = ""
+			_route_t = -1.0
+		_seed_target_auto = false
 
 
 func _refresh() -> void:
 	camp.reconcile(inventory.count("brume"), day)
+	_update_seed_target()
 	if not epilogue and camp.departure_ready(day):
 		camp.offer_departure(day)
 		ui.notify_message()
@@ -463,6 +574,10 @@ func _apply_save(d: Dictionary) -> void:
 		inventory.from_array(d["inventory"], int(d.get("selected", 0)))
 	else:
 		inventory.clear()
+	if d.has("stash") and typeof(d["stash"]) == TYPE_ARRAY:
+		stash.from_array(d["stash"])
+	else:
+		stash.clear()                # ancienne sauvegarde : armoire vide
 	if d.has("picked") and typeof(d["picked"]) == TYPE_ARRAY:
 		picked = []
 		for id in d["picked"]:
@@ -546,9 +661,12 @@ func save_game() -> String:
 	if SaveManager.active_slot < 1:
 		return "Aucun emplacement de sauvegarde actif pour cette partie."
 	var d: Dictionary = SaveManager.current_data.duplicate(true)
+	if not creating_hero:
+		d["hero"] = {"kind": hero_kind, "name": hero_name}    # apparence et prénom de cette partie
 	d["state"] = _save_state()
 	d["camp"] = camp.to_dict()
 	d["inventory"] = inventory.to_array()
+	d["stash"] = stash.to_array()
 	d["selected"] = inventory.selected
 	d["picked"] = picked.duplicate()
 	d["health"] = health
@@ -607,20 +725,51 @@ func _set_mouse(captured: bool) -> void:
 			Input.warp_mouse(_ui_mouse_pos)
 
 
+func _menus_open() -> bool:
+	# un écran ou une séquence qui garde la main : le joueur ne bouge pas derrière
+	return creating_hero or fitting_open or finished or phone_open or pause_open or busy or metro_open or dialog_open or card_open or map_open or stash_open
+
+
+func _release_controls() -> void:
+	# Rend la main au joueur (déplacements, regard, curseur capturé) seulement quand plus rien n'est affiché
+	# par-dessus le jeu : fermer la pause ou le téléphone au-dessus d'un autre menu laisse ce menu aux commandes.
+	var free := not _menus_open()
+	player.controls_enabled = free
+	if free:
+		_set_mouse(true)
+
+
 func _can_act() -> bool:
-	return not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open
+	return not _menus_open()          # même liste que le retour de la main : rien d'ouvert, rien en cours
 
 
 func _input(event: InputEvent) -> void:
-	if finished:
+	if finished or creating_hero:
 		return
 	if event.is_action_pressed("toggle_phone"):
 		if not event.is_echo():
 			toggle_phone()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("toggle_map") or event.is_action_pressed("map_full"):
+		# Tab (croix haut) : minicarte affichée / masquée ; M (croix bas) : carte agrandie. Ailleurs (téléphone, menus) :
+		# l'événement continue (la croix y sert à naviguer).
+		if event.is_echo():
+			return
+		if map_open:
+			close_map_full()
+			get_viewport().set_input_as_handled()
+		elif _can_act():
+			if event.is_action_pressed("toggle_map"):
+				toggle_map()
+			else:
+				open_map_full(camp.map_target)
+			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("interact"):
 		if not event.is_echo():
-			interact()
+			if stash_open:
+				close_stash()             # E referme l'armoire
+			else:
+				interact()
 	elif event.is_action_pressed("view"):
 		if not event.is_echo() and _can_act():
 			change_view()
@@ -631,6 +780,10 @@ func _input(event: InputEvent) -> void:
 				fitting_cancel()
 			elif dialog_open and bool(_dialog.get("cancel", true)):
 				_close_dialog()
+			elif stash_open:
+				close_stash()
+			elif map_open:
+				close_map_full()
 			elif metro_open:
 				close_metro()
 			elif phone_open:
@@ -656,6 +809,10 @@ func _input(event: InputEvent) -> void:
 			elif dialog_open:
 				if bool(_dialog.get("cancel", true)):
 					_close_dialog()
+			elif stash_open:
+				close_stash()
+			elif map_open:
+				close_map_full()
 			elif metro_open:
 				close_metro()
 			elif phone_open:
@@ -673,8 +830,66 @@ func _input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_captured and _can_act():
 				attack()
-			elif not phone_open and not pause_open and not mouse_captured and not busy and not dialog_open and not metro_open and not card_open:
+			elif not phone_open and not pause_open and not mouse_captured and not busy and not dialog_open and not metro_open and not card_open and not stash_open:
 				_set_mouse(true)
+
+
+# ---------- armoire du studio ----------
+
+func open_stash() -> bool:
+	if not _can_act():
+		return false
+	stash_open = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	ui.show_stash(stash.to_array(), inventory.to_array())
+	GameSettings.play_sfx("click")
+	return true
+
+
+func close_stash() -> void:
+	if not stash_open:
+		return
+	stash_open = false
+	ui.hide_stash()
+	_release_controls()
+
+
+func stash_move(from_bag: bool, i: int, whole: bool) -> int:
+	# Déplace la pile de la case i (ou une seule unité) du sac vers l'armoire, ou l'inverse. Retourne la quantité déplacée.
+	# La weed emporte ses lots (variété, qualité) : rien ne se perd ni ne se duplique.
+	if not stash_open:
+		return 0
+	var src = inventory if from_bag else stash
+	var dst = stash if from_bag else inventory
+	if i < 0 or i >= src.slots.size() or src.is_empty(i):
+		return 0
+	var id := str(src.slots[i]["id"])
+	var n := mini(int(src.slots[i]["qty"]) if whole else 1, int(dst.room(id)))
+	if n <= 0:
+		ui.stash_notice("L'armoire est pleine." if from_bag else "Ton sac est plein.")
+		GameSettings.play_sfx("nope")
+		return 0
+	var hands_empty := inventory.selected_id() == ""
+	if id == "brume":
+		camp.reconcile(inventory.count("brume"), day)
+		if from_bag:
+			camp.stash_put(camp.take(n, -1))
+		else:
+			camp.give_back(camp.stash_take(n), day)
+	src.take_at(i, n)
+	dst.add(id, n)
+	if not from_bag and hands_empty and inventory.selected_id() == "brume":
+		for k in range(Inventory.SIZE):      # la weed reprise va dans le sac, pas dans la main
+			if inventory.is_empty(k):
+				inventory.select(k)
+				break
+	_emit_inventory()
+	_refresh()
+	ui.refresh_stash(stash.to_array(), inventory.to_array())
+	ui.stash_notice("")
+	GameSettings.play_sfx("click")
+	return n
 
 
 func open_pause() -> void:
@@ -695,19 +910,20 @@ func close_pause() -> void:
 	pause_open = false
 	pause_menu.close()
 	get_tree().paused = false
-	player.controls_enabled = not phone_open
-	_set_mouse(not phone_open and not metro_open and not dialog_open and not card_open)
+	_release_controls()
 	ui.set_overlay(phone_open, false)
 
 
 func toggle_phone() -> void:
 	if finished or pause_open or busy:
 		return
+	if not phone_open and (dialog_open or card_open or metro_open or map_open or fitting_open or creating_hero or stash_open):
+		return                     # le téléphone ne s'ouvre pas par-dessus une conversation, un récit, le métro ou la carte
 	if phone_open:
 		phone_open = false
 		ui.show_phone(false)
-		player.controls_enabled = true
-		_set_mouse(true)
+		_release_controls()
+		_missions_check.call_deferred()
 	else:
 		phone_open = true
 		ui.show_phone(true)
@@ -896,7 +1112,7 @@ func _yc_end() -> void:
 	_yc = {}
 	_refresh()
 	if camp.can_confide() and not bool(camp.departure["told"]):
-		open_dialog("Yanis · appel", "Yanis a senti ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas seul avec ça. »",
+		open_dialog("Yanis · appel", "Yanis a senti ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas {seul|seule} avec ça. »",
 			[{"label": "Lui montrer le dernier message de Malo.", "do": "confide_yes"}, {"label": "Ne rien dire.", "do": "confide_no"}], false)
 
 
@@ -907,6 +1123,7 @@ func _update_zone() -> void:
 		world.set_zone(z)
 		_update_cue()
 		zone_changed.emit(z, Transit.station_name(z))
+		_discover(z, true)
 	elif z != "" and world.zone != z:
 		world.set_zone(z)
 	if z != "" and not camp.visited_today.has(z):
@@ -921,7 +1138,7 @@ func open_metro(station: String) -> bool:
 	metro_open = true
 	player.controls_enabled = false
 	_set_mouse(false)
-	ui.show_metro(station, metro_options)
+	ui.show_metro(station, metro_options, "", _recommended_ride(metro_options))
 	GameSettings.play_sfx("click")
 	return true
 
@@ -932,8 +1149,7 @@ func close_metro() -> void:
 	metro_open = false
 	ui.hide_metro()
 	if not busy:
-		player.controls_enabled = true
-		_set_mouse(true)
+		_release_controls()
 
 
 func _add_minutes(m: float) -> void:
@@ -982,8 +1198,7 @@ func ride(opt: Dictionary) -> bool:
 	_refresh()
 	await ui.fade_to(0.0, 0.45)
 	busy = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	rode.emit(dest)
 	return true
 
@@ -1013,6 +1228,7 @@ func _advance_day() -> void:
 	var before := camp.money
 	var ev := camp.new_day(day)
 	_sync_referrals()
+	mission_sync()
 	if not ev.is_empty():
 		ui.toast(" ".join(ev), 7.0)
 		GameSettings.play_sfx("nope")
@@ -1253,6 +1469,22 @@ func _zone_clamp(n: Node3D, np: Vector3) -> Vector3:
 	return np
 
 
+const DOOR_KEEP_CLEAR := 0.85     # distance au seuil d'une boutique en deçà de laquelle un personnage hostile s'écarte
+var _shop_doors: Array = []
+
+
+func _shop_door_near(p: Vector3) -> Vector3:
+	if _shop_doors.is_empty():
+		for poi in world.map_pois:
+			if poi["kind"] == "shop":
+				_shop_doors.append(poi["door"])
+	for d in _shop_doors:
+		var dv: Vector3 = d
+		if Vector2(p.x - dv.x, p.z - dv.z).length() < DOOR_KEEP_CLEAR:
+			return dv
+	return Vector3.INF
+
+
 func _wall_blocks(a: Vector3, b: Vector3) -> bool:
 	# Porte du studio fermée : personne ne passe, personne ne frappe ni ne tire à travers le mur.
 	if bool(camp.door["open"]):
@@ -1322,6 +1554,16 @@ func _update_npcs(delta: float) -> void:
 			if blocked and np.z < -0.8 and n.position.z > -1.0:
 				np.z = -0.8
 			n.position = _zone_clamp(n, np)
+		else:
+			# arrivé à portée : il ne reste pas planté dans l'embrasure d'une boutique (porte de 1,30 m),
+			# sinon le joueur ne peut plus ni sortir ni entrer
+			var dp := _shop_door_near(n.global_position)
+			if dp != Vector3.INF:
+				var away := n.global_position - dp
+				away.y = 0.0
+				if away.length() < 0.01:
+					away = Vector3.RIGHT
+				n.position = _zone_clamp(n, n.position + away.normalized() * NPC_SPEED * delta)
 		if arrest:
 			# Il faut qu'il reste collé à toi ARREST_HOLD secondes : en courant, tu t'en sors.
 			if dist <= ARREST_CONTACT and not blocked and sees:
@@ -1382,9 +1624,9 @@ func cop_sees_player(cop: Node3D) -> bool:
 		var fwd := Vector3(-sin(cop.rotation.y), 0.0, -cos(cop.rotation.y))   # le modèle regarde -Z ; rotation.y = atan2(-x, -z)
 		if fwd.dot(flat.normalized()) < Balance.COP_VIEW_COS:
 			return false
-	var h: float = player.body_height
-	for f in [0.92, 0.55]:
-		if _clear_view(eye, player.global_position + Vector3(0, h * f, 0), player):
+	# tête et torse réels du personnage (pose animée, accroupi compris) : ce que l'agent peut apercevoir
+	for pt in [player.head_point(), player.chest_point()]:
+		if _clear_view(eye, pt, player):
 			return true
 	return false
 
@@ -1714,8 +1956,7 @@ func _arrest_sequence() -> void:
 	_refresh()
 	await ui.fade_to(0.0, 0.7)
 	busy = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	money_changed.emit(camp.money, -ARREST_FINE)
 	ui.toast("Garde à vue : trois heures perdues, %s d'amende, ta weed est saisie%s. Tu es relâché devant chez toi." % [Campaign.fmt(ARREST_FINE), " et ton plant détruit" if plant_lost else ""], 9.0)
 
@@ -1783,8 +2024,7 @@ func _die() -> void:
 	await ui.fade_to(0.0, 0.7)
 	busy = false
 	dying = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	respawned.emit()
 
 
@@ -1795,6 +2035,16 @@ func sleep() -> String:
 		return "toosoon"
 	_sleep_sequence()
 	return "sleep"
+
+
+func ask_sleep() -> String:
+	# Le lit demande confirmation : ouvrir ce menu ou répondre « Pas maintenant » n'écrit rien.
+	if not _is_night() and not camp.daily_all_done(day):
+		_rest_menu()
+		return "toosoon"
+	open_dialog("Dormir", "Te coucher et dormir jusqu'à demain 07:00 ? La partie sera sauvegardée au réveil.",
+		[{"label": "Dormir.", "do": "sleep_go"}, {"label": "Pas maintenant.", "do": "close"}])
+	return "sleep_ask"
 
 
 func _rest_menu() -> void:
@@ -1821,23 +2071,58 @@ func _rest(mins: float) -> void:
 	await get_tree().create_timer(0.2).timeout
 	await ui.fade_to(0.0, 0.4)
 	busy = false
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	ui.toast("Le temps a passé. Il est %02d:%02d." % [int(minutes) / 60, int(minutes) % 60], 4.0)
 
 
+const WAKE_POS := RESPAWN_POS        # à côté du lit, face à la pièce
+var last_wake_save := ""             # "ok", "fail", "skip" (pas d'emplacement, épilogue, fin de partie)
+
+
 func _sleep_sequence() -> void:
+	# Ordre : fin du sommeil → conséquences de la nuit (une seule fois) → joueur au réveil → écriture → confirmation.
 	busy = true
 	player.controls_enabled = false
 	await ui.fade_to(1.0, 0.8)
-	_wake_up("Tu as bien dormi. 07:00. Vie restaurée.")
+	_wake_up("Tu as bien dormi. 07:00. Vie restaurée.")      # passe le jour une seule fois (loyer, messages, demandes, plante)
+	_place_at_wake()
 	_refresh()
 	clock_changed.emit(day, minutes)
+	_check_debt_end()          # une fin déclenchée par la nuit s'enregistre elle-même : c'est cet état final qui est écrit
+	await get_tree().physics_frame
 	await get_tree().create_timer(0.4).timeout
 	await ui.fade_to(0.0, 0.8)
 	busy = false
-	player.controls_enabled = true
+	if finished:
+		last_wake_save = "skip"
+		slept.emit()
+		return
+	_release_controls()
+	_wake_save()
 	slept.emit()
+
+
+func _place_at_wake() -> void:
+	player.global_position = find_free_position(WAKE_POS)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = PI / 2.0
+	player.set_pitch(0.0)
+
+
+func _wake_save() -> void:
+	if SaveManager.active_slot < 1 or epilogue:
+		last_wake_save = "skip"
+		return
+	var err := save_game()
+	if err == "":
+		last_wake_save = "ok"
+		ui.show_saved()
+		return
+	last_wake_save = "fail"
+	GameSettings.play_sfx("nope")
+	open_dialog("Sauvegarde", "La sauvegarde du réveil a échoué : %s
+Ta sauvegarde précédente est intacte." % err,
+		[{"label": "Réessayer.", "do": "wake_save"}, {"label": "Continuer sans sauvegarder.", "do": "close"}])
 
 
 func pickup(id: String) -> String:
@@ -1869,6 +2154,7 @@ func interact() -> String:
 	var th := _look_thing()
 	if th.is_empty():
 		return ""
+	player.gesture("ual_interact")             # vue extérieure : le personnage tend la main
 	match th["type"]:
 		"pickup":
 			return pickup(th["id"])
@@ -1947,8 +2233,7 @@ func _start_epilogue() -> void:
 
 
 func _epi_release() -> void:
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 
 
 # ---------- découvert maximal : fin de partie « abandon » ----------
@@ -2018,6 +2303,8 @@ func _on_card(i: int) -> void:
 	ui.hide_card()
 	if cb.is_valid():
 		cb.call(i)
+	if not card_open:
+		_release_controls()          # rien d'autre n'a pris la main : le joueur la retrouve
 
 
 func _play_cards(list: Array, final: Callable, idx := 0) -> void:
@@ -2038,7 +2325,7 @@ func _epi_arrival() -> void:
 	var txt: String = {
 		"high": "Yanis court vers toi sur le quai et te soulève du sol. « T'es là ! T'es vraiment là ! »",
 		"mid": "Yanis t'attend au bout du quai, grand sourire. « Enfin ! Je commençais à parler tout seul. »",
-		"low": "Yanis t'attend, un peu raide, puis son visage s'ouvre. « Tu es venu. Je n'étais plus sûr que tu viendrais. »"}[tone]
+		"low": "Yanis t'attend, un peu raide, puis son visage s'ouvre. « Tu es {venu|venue}. Je n'étais plus sûr que tu viendrais. »"}[tone]
 	open_dialog("Montpellier · gare Saint-Roch", txt + " Le ciel est immense, l'air sent le sel et le goudron chaud.",
 		[{"label": "Le serrer dans tes bras.", "do": "epi:arrive:warm"}, {"label": "« Tu as grossi, le Sud te réussit. »", "do": "epi:arrive:joke"}], false)
 
@@ -2324,7 +2611,7 @@ func talk_extra(id: String) -> String:
 			# de la weed sur toi : le policier te soupçonne, et 1 chance sur 4 de passer à la fouille
 			_attend(id, 4.0)
 			camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
-			ui.toast("Policier : « %s. Vous avez l'air nerveux. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
+			ui.toast("Policier : « %s. Vous avez l'air {nerveux|nerveuse}. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
 			GameSettings.play_sfx("nope")
 			if _roll(SEARCH_CHANCE):
 				_search(id)
@@ -2336,7 +2623,7 @@ func talk_extra(id: String) -> String:
 		]
 		match int(camp.police["level"]):
 			1:
-				lines = ["Policier : « Vous êtes le jeune de l'autre jour, près du parvis. On se reverra sûrement. »",
+				lines = ["Policier : « Vous êtes {le jeune|la jeune} de l'autre jour, près du parvis. On se reverra sûrement. »",
 					"Policière : « On a votre visage en tête. Soyez sage. »"]
 			2:
 				lines = ["Policier : « On a discuté avec du monde dans le quartier. Beaucoup de gens parlent de vous. »",
@@ -2371,8 +2658,8 @@ func _ines_talk() -> void:
 	if camp.promise_open("ines_rdv") and day == int(_promise_due("ines_rdv")) and minutes < 18.0 * 60.0:
 		camp.keep_promise("ines_rdv")
 		f["trust"] = int(f["trust"]) + 2
-		camp.decide("ines_promise_kept", day, "Tu es venu voir Inès comme promis.")
-		intro = "Inès : « Tu es venu ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent. »"
+		camp.decide("ines_promise_kept", day, "Tu es {venu|venue} voir Inès comme promis.")
+		intro = "Inès : « Tu es {venu|venue} ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent. »"
 		_refresh()
 	var choices: Array = []
 	if day >= int(f["locked_until"]) and int(f.get("last_help", 0)) != day and camp.accepted_key() != "" and str(camp.demands[camp.accepted_key()]["special"]) == "":
@@ -2395,7 +2682,7 @@ func _nino_talk() -> void:
 	var intro := "Nino : « Alors, on fait quoi ? »"
 	if camp.promise_open("nino_rdv") and day == int(_promise_due("nino_rdv")):
 		camp.keep_promise("nino_rdv")
-		camp.decide("nino_promise_kept", day, "Tu es venu retrouver Nino comme prévu.")
+		camp.decide("nino_promise_kept", day, "Tu es {venu|venue} retrouver Nino comme prévu.")
 		intro = "Nino : « T'es là ! J'avais dit que tu viendrais, ils ne me croyaient pas ! »"
 		_refresh()
 	var choices: Array = []
@@ -2419,7 +2706,7 @@ func _promise_due(id: String) -> int:
 func open_dialog(speaker: String, text: String, choices: Array, cancel := true) -> void:
 	if dialog_open:
 		return
-	_dialog = {"choices": choices, "cancel": cancel}
+	_dialog = {"speaker": speaker, "choices": choices, "cancel": cancel}
 	dialog_open = true
 	_face_speaker(speaker)
 	player.controls_enabled = false
@@ -2576,9 +2863,7 @@ func choose_dialog(i: int) -> void:
 func _resume_after_dialog() -> void:
 	if fitting_open:
 		return                                  # la cabine garde la main : curseur libre, joueur figé
-	if not busy and not phone_open and not pause_open and not metro_open and not card_open and not finished:
-		player.controls_enabled = true
-		_set_mouse(true)
+	_release_controls()
 
 
 func _close_dialog(keep_cursor := false) -> void:
@@ -2618,6 +2903,10 @@ func _do(action: String) -> void:
 	match a:
 		"close":
 			pass
+		"sleep_go":
+			_sleep_sequence()
+		"wake_save":
+			_wake_save()
 		"yc":
 			if arg == "pick":
 				_yc_pick(int(arg2))
@@ -2921,6 +3210,8 @@ func fitting_select(id: String) -> void:
 	_fit_worn[_fit_slot] = id
 	player.apply_outfit(_fit_worn)
 	GameSettings.play_sfx("click")
+	if id != str(_fit_entry.get(_fit_slot, "")) and camp.mission_at("cabine") != "":
+		_mission_done_step("vetements", "Essayé : %s. Montre-toi maintenant à la vendeuse." % Wardrobe.ITEMS[id]["name"])
 	_fit_refresh()
 
 
@@ -2987,8 +3278,7 @@ func _fitting_exit() -> void:
 	player.set_fitting(false, Vector3.ZERO)
 	player.global_position = world.rennes.FIT_POS + Vector3(0, 0, 1.9)
 	player.rotation.y = PI
-	player.controls_enabled = true
-	_set_mouse(true)
+	_release_controls()
 	_emit_interaction(true)
 
 
@@ -3038,19 +3328,383 @@ func _buy_seed_now(id: String) -> void:
 # ---------- carte ----------
 
 func open_map(highlight := "") -> void:
-	if metro_open or busy:
+	# « Voir sur la carte » : ouvre la carte agrandie sur le lieu utile du quartier demandé (ex. la graineterie).
+	var sel := ""
+	for p in world.map_pois:
+		if p["zone"] == highlight and p["kind"] == "shop":
+			sel = p["id"]
+			break
+	if highlight == str(Balance.SEED_SHOP_ZONE):
+		sel = "graineterie"
+	open_map_full(sel)
+
+
+var _plans := {}
+var _phys0 := 0
+var _route_pts := PackedVector3Array()
+var _route_t := 0.0
+
+
+func _register_metro_pois() -> void:
+	for key in world.spots:
+		var k := str(key)
+		if k.begins_with("metro_"):
+			var z := k.substr(6)
+			var pt: Vector3 = world.spots[k]["point"]
+			world.add_poi(k, z, "Métro %s" % Transit.station_name(z), "Station de métro · ligne%s %s" % ["s" if Transit.lines_at(z).size() > 1 else "", " et ".join(Transit.lines_at(z))], "metro", Vector3(pt.x, 0.0, pt.z))
+
+
+func map_plan(z: String) -> MapPlan:
+	# Plan praticable du quartier, mesuré une fois sur les collisions (après l'installation de la physique).
+	if z == "" or not Transit.ZONES.has(z):
+		return null
+	if not _plans.has(z):
+		if Engine.get_physics_frames() < _phys0 + 2:
+			return null
+		var pl := MapPlan.new()
+		var ex: Array = [player.get_rid()]
+		if world.door_body != null:
+			ex.append(world.door_body.get_rid())        # la porte du studio, ouverte ou fermée, reste un passage
+		# Les personnes qui restent à leur place (Loïc, les clients) comptent comme obstacles : le tracé les contourne.
+		# La patrouille et les passants bougent : ils ne figent pas le plan.
+		for k in world.rennes.extras:
+			if str(k).begins_with("police") or str(k).begins_with("foule_"):
+				for c in (world.rennes.extras[k] as Node).get_children():
+					if c is StaticBody3D:
+						ex.append((c as StaticBody3D).get_rid())
+		pl.build(player.get_world_3d().direct_space_state, z, ex, 3)
+		_plans[z] = pl
+	return _plans[z]
+
+
+func map_pois_here() -> Array:
+	return world.map_pois.filter(func(p): return p["zone"] == zone)
+
+
+func map_target_poi() -> Dictionary:
+	return world.poi(camp.map_target) if camp.map_target != "" else {}
+
+
+func map_route_legs() -> Array:
+	var t := map_target_poi()
+	if t.is_empty() or t["zone"] == zone:
+		return []
+	return Transit.route(zone, str(t["zone"]))
+
+
+func map_target_leg_poi() -> String:
+	# repère vers un autre quartier : on guide d'abord jusqu'à la bouche de métro d'ici
+	var t := map_target_poi()
+	if not t.is_empty() and t["zone"] != zone and not world.poi("metro_" + zone).is_empty():
+		return "metro_" + zone
+	return ""
+
+
+func _route_dest() -> Vector3:
+	var t := map_target_poi()
+	if t.is_empty():
+		return Vector3.INF
+	if t["zone"] == zone:
+		var sp := _mission_spot_point(str(t["id"]))
+		if sp != Vector3.INF and _inside_poi(str(t["id"])):
+			return sp
+		return t["door"]
+	var m: Dictionary = world.poi("metro_" + zone)
+	return m["door"] if not m.is_empty() else Vector3.INF
+
+
+func map_route_points() -> PackedVector3Array:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _route_t > 0.25:
+		_route_t = now
+		_route_pts = PackedVector3Array()
+		var dest := _route_dest()
+		var pl := map_plan(zone)
+		if dest != Vector3.INF and pl != null:
+			_route_pts = pl.path(player.global_position, dest)
+	return _route_pts
+
+
+func map_distance() -> float:
+	var pts := map_route_points()
+	if pts.size() >= 2:
+		return MapPlan.path_length(pts)
+	var dest := _route_dest()
+	if dest == Vector3.INF:
+		return -1.0
+	return Vector2(dest.x - player.global_position.x, dest.z - player.global_position.z).length()
+
+
+func map_guidance() -> String:
+	var t := map_target_poi()
+	if t.is_empty():
+		return ""
+	var d := map_distance()
+	var mid := camp.mission_active()
+	var mstep := camp.mission_step(mid)
+	if not mstep.is_empty() and mstep["poi"] == t["id"]:
+		if t["zone"] == zone and _inside_poi(str(t["id"])):
+			return "Mission : %s" % mstep["text"]
+		var g := _guidance_core(t, d)
+		return "Mission : %s\n%s" % [mstep["text"], g]
+	return _guidance_core(t, d)
+
+
+func _guidance_core(t: Dictionary, d: float) -> String:
+	if t["zone"] == zone:
+		if d >= 0.0 and d < 2.5:
+			return "Tu es devant : %s." % t["name"]
+		return "%s · %d m" % [t["name"], int(round(maxf(d, 0.0)))]
+	var legs := map_route_legs()
+	var zn := Transit.station_name(str(t["zone"]))
+	if legs.is_empty():
+		return "%s est à %s : pas de liaison en métro d'ici." % [t["name"], zn]
+	return "%s (%s) : métro %s à %d m. %s" % [t["name"], zn, Transit.station_name(zone), int(round(maxf(d, 0.0))), Transit.route_text(legs)]
+
+
+func _recommended_ride(options: Array) -> int:
+	var legs := map_route_legs()
+	if legs.is_empty():
+		return -1
+	for i in range(options.size()):
+		var o: Dictionary = options[i]
+		if o["mode"] == "metro" and o["line"] == legs[0]["line"] and o["dest"] == legs[0]["to"]:
+			return i
+	return -1
+
+
+func _discover(z: String, announce: bool) -> void:
+	if z == "" or not Transit.ZONES.has(z) or camp.map_discovered.has(z):
+		return
+	camp.map_discovered.append(z)
+	if announce:
+		var names: Array = []
+		for p in world.map_pois:
+			if p["zone"] == z and p["kind"] == "shop":
+				names.append(p["name"])
+		ui.toast("Nouveau quartier sur ta carte : %s.%s" % [Transit.station_name(z), (" Commerces : %s." % ", ".join(names)) if not names.is_empty() else ""], 6.0)
+
+
+# ---------- missions de découverte ----------
+
+func _inside_poi(id: String) -> bool:
+	var p: Dictionary = world.poi(id)
+	if p.is_empty() or (p["inside"] as Rect2).size == Vector2.ZERO:
+		return false
+	var gp := player.global_position
+	return (p["inside"] as Rect2).has_point(Vector2(gp.x, gp.z)) and Transit.zone_at(gp) == p["zone"]
+
+
+func _mission_spot_point(poi_id: String) -> Vector3:
+	var st := camp.mission_step(camp.mission_active())
+	if st.is_empty() or st["poi"] != poi_id or not world.spots.has(str(st["spot"])):
+		return Vector3.INF
+	var pt: Vector3 = world.spots[str(st["spot"])]["point"]
+	return Vector3(pt.x, 0.0, pt.z)
+
+
+func mission_sync() -> void:
+	# Le téléphone et la carte suivent la même étape : le repère de la carte est le lieu de l'étape en cours.
+	var id := camp.mission_active()
+	var st := camp.mission_step(id)
+	if not st.is_empty():
+		camp.map_target = str(st["poi"])
+	_route_t = -1.0
+
+
+func _missions_check() -> void:
+	# Première mission : proposée quand l'introduction est terminée (messages lus) ; les suivantes au réveil.
+	if not camp.missions.has(Missions.ORDER[0]) and camp.unread() == 0 and not fresh_intro_pending():
+		camp.mission_offer(Missions.ORDER[0], day)
+		mission_sync()
+		ui.notify_message()
+		_refresh()
+
+
+func fresh_intro_pending() -> bool:
+	return epilogue or finished
+
+
+func _mission_done_step(id: String, text: String) -> void:
+	var finished_now := camp.mission_advance(id, day)
+	if finished_now:
+		if camp.map_target == str(Missions.steps_of(id)[-1]["poi"]):
+			camp.map_target = ""
+		ui.toast("%s\nMission terminée : %s." % [text, Missions.title_of(id)], 7.0)
+		GameSettings.play_sfx("message")
+	else:
+		ui.toast(text, 6.0)
+		GameSettings.play_sfx("click")
+	mission_sync()
+	_refresh()
+
+
+func _mission_spot(id: String) -> String:
+	# Retourne "" pour laisser le point d'interaction faire son travail habituel.
+	match id:
+		"laverie_centrale":
+			if not _inside_poi("laverie"):
+				return "outside"
+			confirm_purchase("Laverie Ker Écume", "Une machine : lavage à 40 °C, 30 min", 3, func():
+				var before := camp.money
+				camp.money -= 3
+				_money_event(before)
+				if camp.mission_at("laverie_centrale") == "laverie":
+					_mission_done_step("laverie", "La machine n° 2 démarre. Maryse te fait signe.")
+				else:
+					ui.toast("La machine n° 2 démarre. Ton linge sera propre dans 30 minutes.", 5.0)
+				_check_debt_end())
+			return "laverie_centrale"
+		"laverie_gerante":
+			if not _inside_poi("laverie"):
+				return "outside"
+			if camp.mission_at("laverie_gerante") == "laverie":
+				var before2 := camp.money
+				camp.money += 3
+				_money_event(before2)
+				open_dialog("Maryse · laverie Ker Écume", "« Voilà, {prenom}, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
+					[{"label": "Merci, Maryse.", "do": "close"}])
+				_mission_done_step("laverie", "Maryse te rembourse ta première machine (+3 €).")
+				return "maryse"
+			open_dialog("Maryse · laverie Ker Écume", ["« Les machines du fond sont les plus rapides. »", "« Pense à vider les filtres du séchoir, tout le monde oublie. »", "« Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir. »"][day % 3],
+				[{"label": "À plus tard.", "do": "close"}])
+			return "maryse"
+		"graineterie":
+			if camp.mission_at("graineterie") == "graineterie" and _inside_poi("graineterie"):
+				camp.ingredients["mouette"] = int(camp.ingredients.get("mouette", 0)) + 1
+				open_dialog("Graineterie des Quais", "Le vendeur te tend un sachet : « Un échantillon de Blue Dream, offert. Au studio, ouvre ton bac de culture quand il est vide : tu choisis la variété dans la liste. »",
+					[{"label": "Merci.", "do": "close"}])
+				_mission_done_step("graineterie", "Échantillon reçu : 1 graine de Blue Dream. Rentre au studio, au bac de culture.")
+				return "sample"
+		"pot":
+			if camp.mission_at("pot") == "graineterie":
+				var tip := "Quand le bac est vide, Blue Dream apparaît dans la liste des graines : c'est là que tu choisis ta variété." if camp.pot["state"] != "empty" else "Le bac est vide : choisis Blue Dream dans la liste pour planter ta variété."
+				_mission_done_step("graineterie", tip)
+		"vetements":
+			if camp.mission_at("vetements") == "vetements" and _inside_poi("vetements"):
+				var gift := "tshirt_blanc"
+				var gift_txt := "Elle t'offre un T-shirt blanc, à porter quand tu veux (cabine)."
+				if camp.owns_clothing(gift):
+					var before3 := camp.money
+					camp.money += 5
+					_money_event(before3)
+					gift_txt = "Tu as déjà le T-shirt blanc : elle te rend 5 € sur ton prochain passage, tout de suite."
+				else:
+					camp.wardrobe_owned.append(gift)
+				open_dialog("Vendeuse · Fil & Aiguille", "« Ça vous va très bien, vraiment. » %s" % gift_txt, [{"label": "Merci !", "do": "close"}])
+				_mission_done_step("vetements", "Tu t'es montré à la vendeuse.")
+				return "shown"
+	return ""
+
+
+# ---------- personnage ----------
+
+func set_hero(kind: String, first_name: String) -> void:
+	hero_kind = kind if kind in ["h", "f"] else "h"
+	var n := CharacterCreator.clean_name(first_name)
+	hero_name = n if n != "" else "Alex"
+	player.set_character(hero_kind)
+	player.apply_outfit(camp.wardrobe_worn)
+
+
+func _open_creator_for_old_save() -> void:
+	# Sauvegarde d'avant la création du personnage : on choisit apparence et prénom une fois, la progression est gardée.
+	if creating_hero or finished:
+		return
+	creating_hero = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	if creator == null:
+		creator = CharacterCreator.new()
+		ui.add_child(creator)
+		creator.confirmed.connect(_on_hero_created)
+	creator.open(hero_kind, "", false)
+
+
+func _on_hero_created(kind: String, first_name: String) -> void:
+	set_hero(kind, first_name)
+	SaveManager.current_data["hero"] = {"kind": hero_kind, "name": hero_name}
+	creating_hero = false
+	_release_controls()
+	if SaveManager.active_slot > 0:
+		save_game()
+	ui.toast("Bienvenue, %s. Ta partie reprend là où tu l'avais laissée." % hero_name, 5.0)
+	_refresh()
+
+
+func toggle_map() -> void:
+	GameSettings.map_on = not GameSettings.map_on
+	GameSettings.save_soon()
+	ui._apply_visibility()
+
+
+func map_follow(id: String) -> void:
+	var p: Dictionary = world.poi(id)
+	if p.is_empty():
+		return
+	camp.map_target = id
+	_route_t = -1.0
+	GameSettings.play_sfx("click")
+	ui.toast("Repère : %s." % p["name"], 3.0)
+	if map_open:
+		_show_map_full(id)
+
+
+func map_unfollow() -> void:
+	camp.map_target = ""
+	_route_t = -1.0
+	if map_open:
+		_show_map_full("")
+
+
+func open_map_full(selected := "") -> void:
+	if map_open or busy or finished or pause_open or fitting_open or card_open:
 		return
 	if dialog_open:
-		_close_dialog()
+		_close_dialog(true)
+	if metro_open:
+		metro_open = false
+		ui.hide_metro()
 	if phone_open:
 		phone_open = false
 		ui.show_phone(false)
-	metro_open = true
+	map_open = true
 	player.controls_enabled = false
 	_set_mouse(false)
-	var marks := {str(Balance.SEED_SHOP_ZONE): [{"text": "Graines", "color": Color(0.55, 0.85, 0.45)}],
-		"sainte_anne": [{"text": "Vêtements", "color": Color(0.9, 0.6, 0.75)}]}
-	ui.show_map(zone, marks, highlight)
+	_show_map_full(selected)
+
+
+func _show_map_full(selected: String) -> void:
+	var pois: Array = []
+	for z in Transit.ZONES:
+		if not camp.map_discovered.has(z) and z != zone:
+			continue
+		for p in world.map_pois:
+			if p["zone"] == z:
+				var q: Dictionary = p.duplicate()
+				q["zone_name"] = Transit.station_name(z)
+				pois.append(q)
+	var t := map_target_poi()
+	if not t.is_empty() and not pois.any(func(q): return q["id"] == t["id"]):
+		var q2: Dictionary = t.duplicate()
+		q2["zone_name"] = Transit.station_name(str(t["zone"])) + " (à découvrir)"
+		pois.append(q2)                      # le lieu suivi reste consultable même si son quartier est encore grisé
+	var marks := {}
+	if not t.is_empty():
+		marks[str(t["zone"])] = [{"text": str(t["name"]), "color": Color("#F5B840")}]
+	ui.show_map_full({"zone_name": Transit.station_name(zone), "here": zone, "discovered": camp.map_discovered.duplicate(),
+		"pois": pois, "target": camp.map_target, "selected": selected if selected != "" else camp.map_target,
+		"route": map_route_legs(), "highlight": str(t.get("zone", "")) if not t.is_empty() and t["zone"] != zone else "",
+		"marks": marks, "guidance": map_guidance()})
+
+
+func close_map_full() -> void:
+	if not map_open:
+		return
+	map_open = false
+	ui.hide_map_full()
+	if not busy:
+		_release_controls()
 
 
 func _plant_second(first: String) -> void:
@@ -3178,21 +3832,32 @@ func _update_fx() -> void:
 func _sync_stock() -> void:
 	# L'inventaire reflète les lots : on ajoute ou on retire la différence.
 	var diff := camp.total_qty() - inventory.count("brume")
+	var hands_empty := inventory.selected_id() == ""
 	if diff > 0:
 		var left := inventory.add("brume", diff)
 		if left > 0:
 			camp.take(left, -1)
 	elif diff < 0:
 		inventory.remove("brume", -diff)
+	# La weed va dans le sac, jamais d'elle-même dans la main : une patrouille la repère en main,
+	# et la vente n'a pas besoin qu'on la tienne. Si elle est tombée dans la case tenue, la main passe à une case vide.
+	if hands_empty and inventory.selected_id() == "brume":
+		for i in range(Inventory.SIZE):
+			if inventory.is_empty(i):
+				inventory.select(i)
+				break
 	if inventory.selected_id() == "":
 		for i in range(Inventory.SIZE):
-			if not inventory.is_empty(i):
+			if not inventory.is_empty(i) and inventory.slots[i]["id"] != "brume":
 				inventory.select(i)
 				break
 	_emit_inventory()
 
 
 func _use_spot(id: String) -> String:
+	var mh := _mission_spot(id)
+	if mh != "":
+		return mh
 	if id.begins_with("metro_"):
 		return "metro" if open_metro(id.trim_prefix("metro_")) else ""
 	if id == "train":
@@ -3215,8 +3880,10 @@ func _use_spot(id: String) -> String:
 		ui.toast("Arrêt %s — lignes %s. %s Aucune liaison en bus n'est encore jouable ici." % [Transit.station_name(bz), ", ".join(info.get("lines", [])), info.get("note", "")], 8.0)
 		return "bus"
 	match id:
+		"armoire":
+			return "armoire" if open_stash() else ""
 		"bed":
-			return sleep()
+			return ask_sleep()
 		"shutters", "shutters_f1", "shutters_f2":
 			if camp.shutters_open:
 				camp.shutters_open = false
@@ -3263,7 +3930,7 @@ func _use_spot(id: String) -> String:
 					camp.pot = {"state": "ready", "yield": qty - fit, "ready_at": 0.0, "ingredients": h["ings"], "care": int(h["care"]), "care_day": 0}
 					ui.toast("Sac plein : %d unité(s) restent dans le bac." % (qty - fit), 4.0)
 				else:
-					ui.toast("Tu récoltes %d unités : %s (qualité %d)." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 5.0)
+					ui.toast("Tu récoltes %d unités : %s (qualité %d). Elles sont rangées dans ton sac : ne les sors pas devant la police." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 6.0)
 				GameSettings.play_sfx("click")
 				_sync_world()
 				_refresh()
@@ -3451,10 +4118,16 @@ func _interaction_now() -> Array:
 					return ["interact", "Ouvrir les rideaux" if camp.curtains_closed else "Fermer les rideaux"]
 				"laptop":
 					return ["interact", "Consulter tes comptes"]
+				"armoire":
+					return ["interact", "Ouvrir l'armoire"]
 				"graineterie":
-					return ["interact", "Boutique de graines"]
+					return ["interact", "Demander l'échantillon" if camp.mission_at("graineterie") != "" else "Boutique de graines"]
+				"laverie_centrale":
+					return ["interact", "Payer une machine (3 €)"] if _inside_poi("laverie") else ["", ""]
+				"laverie_gerante":
+					return ["interact", "Parler à Maryse"] if _inside_poi("laverie") else ["", ""]
 				"vetements":
-					return ["interact", "Parler à la vendeuse"]
+					return ["interact", "Te montrer à la vendeuse" if camp.mission_at("vetements") != "" else "Parler à la vendeuse"]
 				"cabine":
 					return ["interact", "Essayer des vêtements"]
 				"pot":
