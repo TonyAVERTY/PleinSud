@@ -3648,15 +3648,23 @@ func _update_fx() -> void:
 func _sync_stock() -> void:
 	# L'inventaire reflète les lots : on ajoute ou on retire la différence.
 	var diff := camp.total_qty() - inventory.count("brume")
+	var hands_empty := inventory.selected_id() == ""
 	if diff > 0:
 		var left := inventory.add("brume", diff)
 		if left > 0:
 			camp.take(left, -1)
 	elif diff < 0:
 		inventory.remove("brume", -diff)
+	# La weed va dans le sac, jamais d'elle-même dans la main : une patrouille la repère en main,
+	# et la vente n'a pas besoin qu'on la tienne. Si elle est tombée dans la case tenue, la main passe à une case vide.
+	if hands_empty and inventory.selected_id() == "brume":
+		for i in range(Inventory.SIZE):
+			if inventory.is_empty(i):
+				inventory.select(i)
+				break
 	if inventory.selected_id() == "":
 		for i in range(Inventory.SIZE):
-			if not inventory.is_empty(i):
+			if not inventory.is_empty(i) and inventory.slots[i]["id"] != "brume":
 				inventory.select(i)
 				break
 	_emit_inventory()
@@ -3736,7 +3744,7 @@ func _use_spot(id: String) -> String:
 					camp.pot = {"state": "ready", "yield": qty - fit, "ready_at": 0.0, "ingredients": h["ings"], "care": int(h["care"]), "care_day": 0}
 					ui.toast("Sac plein : %d unité(s) restent dans le bac." % (qty - fit), 4.0)
 				else:
-					ui.toast("Tu récoltes %d unités : %s (qualité %d)." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 5.0)
+					ui.toast("Tu récoltes %d unités : %s (qualité %d). Elles sont rangées dans ton sac : ne les sors pas devant la police." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 6.0)
 				GameSettings.play_sfx("click")
 				_sync_world()
 				_refresh()
