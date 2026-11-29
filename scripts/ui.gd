@@ -576,6 +576,15 @@ func _make_slot(i: int) -> Control:
 	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon.size = Vector2(sz, sz)
 	p.add_child(icon)
+	var img := TextureRect.new()             # image de l'objet (rendue depuis son modèle 3D) ; la lettre reste en secours
+	img.name = "Img"
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	img.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	img.position = Vector2(_s(8), _s(7))
+	img.size = Vector2(sz - _s(13), sz - _s(13))      # en retrait : le numéro de la case reste lisible
+	p.add_child(img)
 	var qty := Style.outline(Style.mono("", _s(Style.FS_CAPTION), Style.TEXT), 3)
 	qty.name = "Qty"
 	qty.position = Vector2(sz - _s(26), sz - _s(24))
@@ -583,6 +592,18 @@ func _make_slot(i: int) -> Control:
 	qty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	p.add_child(qty)
 	return p
+
+
+const ICON_DIR := "res://assets/ui/icones"
+var _icons := {}
+
+
+func item_icon(id: String) -> Texture2D:
+	# Icône de l'objet (générée par --autotest=icones depuis le modèle 3D), ou null si elle manque.
+	if not _icons.has(id):
+		var path := "%s/%s.png" % [ICON_DIR, id]
+		_icons[id] = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	return _icons[id]
 
 
 func _update_hotbar() -> void:
@@ -598,13 +619,16 @@ func _update_hotbar() -> void:
 		cell.set_border_width_all(3 if sel else 1)
 		p.add_theme_stylebox_override("panel", cell)
 		var icon: Label = p.get_node("Icon")
+		var img: TextureRect = p.get_node("Img")
 		var qty: Label = p.get_node("Qty")
 		if e.is_empty():
 			icon.text = ""
+			img.texture = null
 			qty.text = ""
 		else:
 			var d: Dictionary = defs[e["id"]]
-			icon.text = d["letter"]
+			img.texture = item_icon(str(e["id"]))
+			icon.text = "" if img.texture != null else d["letter"]
 			icon.add_theme_color_override("font_color", d["color"])
 			qty.text = "×%d" % e["qty"] if int(e["qty"]) > 1 else ""
 	var cur: Dictionary = _slots[_selected] if _selected < _slots.size() else {}
