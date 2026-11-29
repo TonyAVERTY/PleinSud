@@ -440,15 +440,7 @@ func _objective() -> String:
 		var o: Dictionary = offers[acc]
 		var need := int(camp.demands[acc]["qty"])
 		if stock < need:
-			var kept := stash.count("brume")
-			if kept > 0:
-				return "Il te manque de la weed pour %s (%d unités) : il t'en reste %d dans l'armoire du studio ([%s] devant l'armoire)." % [o["name"], need, kept, use]
-			if camp.pot_ready(now):
-				return "Il te manque de la weed pour %s (%d unités) : récolte d'abord la plante du studio ([%s])." % [o["name"], need, use]
-			if camp.pot["state"] == "growing":
-				var left := int(ceil(float(camp.pot["ready_at"]) - now))
-				return "Il te manque de la weed pour %s : la plante sera prête dans %d h %02d. Attends sur le lit du studio (se reposer), ou annule la demande dans le téléphone." % [o["name"], left / 60, left % 60]
-			return "Il te manque de la weed pour %s : replante le bac, ou annule la demande dans le téléphone ([%s])." % [o["name"], tab]
+			return _supply_objective("Il te manque de la weed pour %s (%d unités) : " % [o["name"], need], " Ou annule la demande dans le téléphone ([%s])." % tab)
 		return "Rejoins %s, %s, et vends-lui %d unités." % [o["name"], o["place"], need]
 	if camp.act >= 2 and not bool(camp.friends["ines"]["met"]):
 		return "Acte 2 : va dire bonjour à Inès, sur les quais de République (métro)."
@@ -459,8 +451,8 @@ func _objective() -> String:
 	var rent := "Loyer : %s prélevés fin du jour %d, tu as de quoi." % [Campaign.fmt(camp.rent_total()), camp.rent_due_day]
 	if camp.goal_remaining() > 0:
 		rent = "Loyer : encore %s à réunir avant la fin du jour %d." % [Campaign.fmt(camp.goal_remaining()), camp.rent_due_day]
-	if stock <= 0 and camp.pot["state"] == "empty":
-		return "Replante le bac du studio. " + rent
+	if stock <= 0 and (camp.pot["state"] == "empty" or stash.count("brume") > 0):
+		return _supply_objective("Plus de weed sur toi : ", " " + rent)
 	# mission de découverte en cours : même consigne que la carte et le téléphone
 	var mst := camp.mission_step(camp.mission_active())
 	if not mst.is_empty():
@@ -473,11 +465,89 @@ func _objective() -> String:
 	var nxt: Dictionary = camp.daily_next(day)
 	if nxt.is_empty():
 		return "Plus rien à faire aujourd'hui : va te coucher ([%s] sur le lit du studio). %s" % [use, rent]
-	return "%s  (objectifs du jour : %d/%d). %s" % [nxt["text"], dp[0], dp[1], rent]
+	var task := str(nxt["text"])
+	if str(nxt["id"]) == "harvest" and not camp.pot_ready(now):
+		# prête plus tard dans la journée : on dit quand, pas « récolte » tout de suite
+		var at := int(fposmod(float(camp.pot["ready_at"]), 1440.0))
+		task = "La plante du studio sera prête à %02d:%02d : récolte-la à ce moment-là (tu peux attendre sur le lit)" % [at / 60, at % 60]
+	elif str(nxt["id"]) == "harvest" and inventory.room("brume") < int(camp.pot.get("yield", 0)):
+		task += " (sac presque plein : range de la weed dans l'armoire du studio)"
+	return "%s  (objectifs du jour : %d/%d). %s" % [task, dp[0], dp[1], rent]
+
+
+# ---------- toujours une solution : la prochaine action faisable pour avoir de la weed ----------
+
+var _seed_target_auto := false      # repère posé par le jeu (graineterie, puis studio pour replanter)
+
+
+func seeds_affordable() -> bool:
+	# Une graine classique et le métro aller-retour jusqu'à la graineterie, sans passer sous le découvert autorisé.
+	var shop := str(Balance.SEED_SHOP_ZONE)
+	var legs := Transit.route(shop, "gares").size()
+	if zone != shop:
+		legs += Transit.route(zone, shop).size()
+	var cost := Variants.SEED_CLASSIC + legs * Transit.FARE_METRO
+	return camp.money_c - cost * 100 >= Balance.OVERDRAFT_LIMIT_CENTS
+
+
+func _no_supply() -> bool:
+	# Ni weed (sac, armoire), ni plante en cours, ni graine.
+	return stock <= 0 and stash.count("brume") <= 0 and camp.pot["state"] == "empty" and not camp.has_any_seed()
+
+
+func supply_dead_end() -> bool:
+	return _no_supply() and not seeds_affordable()
+
+
+func _supply_objective(prefix: String, suffix := "") -> String:
+	# La première action faisable, dans l'ordre : armoire, récolte, attente, replanter, acheter des graines ; sinon l'impasse.
+	var use := GameSettings.key_text("interact")
+	var now := Campaign.abs_time(day, minutes)
+	var kept := stash.count("brume")
+	if kept > 0:
+		return prefix + "il t'en reste %d dans l'armoire du studio ([%s] devant l'armoire)." % [kept, use] + suffix
+	if camp.pot_ready(now):
+		return prefix + "récolte d'abord la plante du studio ([%s])." % use + suffix
+	if camp.pot["state"] == "growing":
+		var left := int(ceil(float(camp.pot["ready_at"]) - now))
+		return prefix + "la plante sera prête dans %d h %02d. Attends sur le lit du studio (se reposer)." % [left / 60, left % 60] + suffix
+	if camp.has_any_seed():
+		return prefix + "replante le bac du studio ([%s])." % use + suffix
+	if seeds_affordable():
+		return prefix + "plus de graines. Achètes-en à la Graineterie des Quais (%s, métro ligne a), puis replante le bac du studio." % seed_shop_zone_name() + suffix
+	if stock > 0:
+		# une vente trop grosse pour ce qui reste : on ne peut plus en refaire, mais on peut encore vendre ce qu'on a
+		return prefix + "impossible d'en refaire (plus de graines, et ton découvert ne permet plus d'en acheter). Annule la demande dans le téléphone et vends tes %d unités à quelqu'un d'autre." % stock
+	return "Impasse : plus de weed, plus de graines, et ton découvert ne permet plus d'acheter une graine ni de payer le métro. La partie ne peut plus avancer."
+
+
+func _update_seed_target() -> void:
+	# Plus de graines : le repère se pose sur la graineterie, puis sur le studio une fois la graine achetée.
+	# Il ne remplace jamais une mission ni un repère choisi par le joueur.
+	var want := ""
+	var acc := camp.accepted_key()
+	var short := stock <= 0 or (acc != "" and stock < int(camp.demands[acc]["qty"]))
+	if camp.mission_active() == "" and short and stash.count("brume") <= 0 and camp.pot["state"] == "empty":
+		if not camp.has_any_seed() and seeds_affordable():
+			want = "graineterie"
+		elif camp.has_any_seed() and _seed_target_auto:
+			want = "studio"
+	if want != "":
+		if camp.map_target == "" or (_seed_target_auto and camp.map_target in ["graineterie", "studio"]):
+			if camp.map_target != want:
+				camp.map_target = want
+				_route_t = -1.0
+			_seed_target_auto = true
+	elif _seed_target_auto:
+		if camp.map_target in ["graineterie", "studio"]:
+			camp.map_target = ""
+			_route_t = -1.0
+		_seed_target_auto = false
 
 
 func _refresh() -> void:
 	camp.reconcile(inventory.count("brume"), day)
+	_update_seed_target()
 	if not epilogue and camp.departure_ready(day):
 		camp.offer_departure(day)
 		ui.notify_message()

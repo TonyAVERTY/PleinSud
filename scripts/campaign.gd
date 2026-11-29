@@ -1476,7 +1476,7 @@ func build_daily(day: int) -> void:
 	if pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= end_of_day):
 		t.append({"id": "harvest", "text": "Récolter le bac du studio"})
 	if pot["state"] == "empty" or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= end_of_day):
-		t.append({"id": "plant", "text": "Replanter le bac du studio (20 €)"})
+		t.append({"id": "plant", "text": "Replanter le bac du studio" if has_any_seed() else "Acheter des graines à la Graineterie des Quais (République), puis replanter le bac du studio"})
 	elif pot["state"] == "growing" and int(pot["care"]) < V.MAX_CARE and int(pot["care_day"]) != day:
 		t.append({"id": "water", "text": "Arroser la plante du studio"})
 	var total := 0
@@ -1506,7 +1506,7 @@ func build_daily(day: int) -> void:
 		var zid: String = B.ERRAND_ZONES[day % B.ERRAND_ZONES.size()]
 		t.append({"id": "errand:" + zid, "text": "Faire un tour à %s" % ["Charles-de-Gaulle" if zid == "cdg" else ("République" if zid == "republique" else ("Sainte-Anne" if zid == "sainte_anne" else "Gares"))]})
 	if act >= 2 and ingredients.is_empty() and day % 3 == 0:
-		t.append({"id": "seeds", "text": "Commander des graines d'une autre variété (Téléphone → Stock)"})
+		t.append({"id": "seeds", "text": "Acheter des graines d'une autre variété à la Graineterie des Quais (République)"})
 	daily = {"day": day, "tasks": t}
 
 
