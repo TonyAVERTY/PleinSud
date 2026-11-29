@@ -175,6 +175,10 @@ func run(game: Node, mode: String) -> void:
 			await _shots_armoire(game)
 		"impasses":
 			await _test_impasses(game)
+		"vie_rue":
+			await _test_vie_rue(game)
+		"film_vie_rue":
+			await _film_vie_rue(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -2869,10 +2873,11 @@ func _test_transit(game: Node) -> void:
 	# patrouille et annonces
 	game.player.global_position = Vector3(0, 0.05, 3.0)
 	game._update_zone()
-	var p0: float = w.rennes.extras["police_1"].position.x
+	var p0: Vector3 = w.rennes.extras["police_1"].position
 	for i in range(120):
+		game.life.update(0.1)             # la ronde est menée par le pilote de la vie de rue
 		w.rennes.update(0.1, 450.0)
-	_check(absf(w.rennes.extras["police_1"].position.x - p0) > 0.5, "la patrouille se déplace sur le trottoir")
+	_check(w.rennes.extras["police_1"].position.distance_to(p0) > 0.5, "la patrouille se déplace sur le trottoir")
 	_check("DÉPARTS" in w.rennes.board.text and "Paris" in w.rennes.board.text, "panneau des départs à jour")
 	_check("cinq minutes" in w.rennes.announcement(8.0 * 60.0 + 55.0), "annonce de gare 5 minutes avant un départ")
 	var pn: Node3D = w.rennes.extras["police_1"]
@@ -4302,6 +4307,7 @@ func _test_violence(game: Node) -> void:
 	_check(game.interact() == "shutters" and c.shutters_open and not w.shutters.visible, "volets rouverts")
 	var cp1: Node3D = w.actor("police_1")
 	cp1.global_position = Vector3(1.9, 0.0, 1.3)
+	w.actor("police_2").global_position = Vector3(-12.0, 0.0, 1.3)     # seul police_1 passe devant la fenêtre
 	game.player.global_position = Vector3(0.0, 0.05, -4.0)
 	c.curtains_closed = true
 	game._spy_cd = 0.0
@@ -7799,3 +7805,229 @@ func _test_impasses(game: Node) -> void:
 	c.build_daily(game.day)
 	var texts := " | ".join(c.daily["tasks"].map(func(t): return str(t["text"])))
 	_check(not "20 €" in texts and not "Téléphone → Stock" in texts and "Graineterie des Quais" in texts, "objectifs du jour : prix et lieu justes (%s)" % texts)
+
+
+func _route(game: Node, a, tasks: Array) -> void:
+	a.routine = tasks
+	a.task_i = -1
+	a.phase = "start"
+	a.path = PackedVector3Array()
+	a.yield_to = null
+
+
+func _test_vie_rue(game: Node) -> void:
+	# Lot 1 de la vie de quartier : pilote unique, pas, virages, évitement, porte, conversation, combat, coût.
+	var life = game.life
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	await _frames(4)
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	_check(life.has("police_1") and life.has("police_2") and game.world.rennes.patrol.all(func(pt): return bool(pt.get("life", false))), "patrouilles confiées au pilote de la vie de rue")
+	# 1. une patrouille sur sa ronde : démarrage progressif, virages sans à-coup, arrêts, pivots
+	p.global_position = Vector3(-2.0, 0.05, -3.0)          # dans le studio : hors de leur chemin
+	var a2 = life.get_agent("police_2")
+	var n2: Node3D = a2.node
+	var last_yaw: float = n2.rotation.y
+	var last_v: float = a2.v
+	var max_rate := 0.0
+	var max_acc := 0.0
+	var max_dec := 0.0
+	var turned := 0.0
+	var stops := 0
+	var was_moving := false
+	var speed_err := 0.0
+	var mot2 = game.world.motion_of.get("police_2")
+	for i in range(1500):
+		await get_tree().process_frame
+		var dt := get_process_delta_time()
+		if dt <= 0.0:
+			continue
+		var y: float = n2.rotation.y
+		var dy := absf(angle_difference(last_yaw, y))
+		if dy / dt > 3.6:
+			print("  …  rotation brusque image %d : %.2f rad en %.4f s, propriétaire %s, phase %s, v %.2f, colère %s, coup %s" % [i, dy, dt, a2.owner, a2.phase, a2.v, game.npc_ai.has("police_2"), game.world.is_staggered("police_2")])
+		max_rate = maxf(max_rate, dy / dt)
+		turned += dy
+		last_yaw = y
+		max_acc = maxf(max_acc, (a2.v - last_v) / dt)
+		if last_v > 0.12:
+			max_dec = maxf(max_dec, (last_v - a2.v) / dt)     # les derniers centimètres au pas ne comptent pas
+		last_v = a2.v
+		if a2.v > 0.6:
+			was_moving = true
+		elif a2.v < 0.02 and was_moving:
+			stops += 1
+			was_moving = false
+		if mot2 != null and a2.v > 0.5 and i > 30:
+			speed_err = maxf(speed_err, absf(mot2.speed - a2.v))
+	print("  …  ronde : %.1f rad tournés, %d arrêts, rotation max %.2f rad/s, accélération max %.2f, freinage max %.2f m/s², écart vitesse animée %.2f m/s" % [turned, stops, max_rate, max_acc, max_dec, speed_err])
+	_check(max_rate <= 3.5, "pas de demi-tour instantané : rotation au plus %.2f rad/s" % max_rate)
+	_check(max_acc <= 1.5 and max_dec <= 2.6, "démarrage et freinage progressifs (%.2f / %.2f m/s²)" % [max_acc, max_dec])
+	_check(stops >= 2 and turned > 2.5, "la ronde marque des arrêts et fait demi-tour en pivotant (%d arrêts, %.1f rad)" % [stops, turned])
+	_check(speed_err < 0.25, "la cadence animée suit la vitesse réelle au sol (écart %.2f m/s)" % speed_err)
+	# 2. le joueur se plante sur le chemin d'un agent : arrêt à distance, aucune poussée, contournement
+	var a1 = life.get_agent("police_1")
+	var n1: Node3D = a1.node
+	n1.global_position = Vector3(-5.0, 0.0, 1.3)
+	a1.yaw = -PI / 2.0
+	n1.rotation.y = a1.yaw
+	a1.v = 0.0
+	_route(game, a1, [{"to": Vector3(4.0, 0, 1.3), "act": "look", "dur": 1.0}])
+	p.global_position = Vector3(0.0, 0.05, 1.3)
+	p.velocity = Vector3.ZERO
+	await _frames(3)
+	var start: Vector3 = p.global_position
+	var closest := 9.0
+	var passed := false
+	for i in range(900):
+		await get_tree().process_frame
+		closest = minf(closest, Vector2(n1.global_position.x - p.global_position.x, n1.global_position.z - p.global_position.z).length())
+		if n1.global_position.x > 2.0:
+			passed = true
+			break
+	var pushed: float = Vector2(p.global_position.x - start.x, p.global_position.z - start.z).length()
+	_check(closest >= 0.7 and pushed < 0.05, "l'agent s'arrête devant le joueur sans le pousser (au plus près %.2f m, joueur déplacé de %.3f m)" % [closest, pushed])
+	_check(passed and a1.log.has("contourne"), "puis il le contourne et reprend sa ronde (%s)" % str(a1.log.slice(-4)))
+	# 3. deux passants se croisent à la porte de la laverie (1,30 m)
+	p.global_position = Vector3(20.0, 0.05, 7.0)
+	var ins: Node3D = game.spawn_pedestrian("pieton_t1", "crowd_1", Vector3(13.6, 0.0, 10.6), PI, "presse", [{"to": Vector3(15.2, 0, 5.8), "act": "idle", "dur": 30.0}])
+	var out: Node3D = game.spawn_pedestrian("pieton_t2", "crowd_4", Vector3(15.6, 0.0, 6.0), 0.0, "presse", [{"to": Vector3(13.5, 0, 10.9), "act": "idle", "dur": 30.0}])
+	var ai = life.get_agent("pieton_t1")
+	var ao = life.get_agent("pieton_t2")
+	var min_d := 9.0
+	var jitter := 0
+	var lastvi := 0.0
+	var ok_in := false
+	var ok_out := false
+	for i in range(1800):
+		await get_tree().process_frame
+		min_d = minf(min_d, Vector2(ins.global_position.x - out.global_position.x, ins.global_position.z - out.global_position.z).length())
+		if i % 12 == 0 and OS.get_cmdline_user_args().has("--trace"):
+			print("  trace %d : sort (%.2f,%.2f) v%.2f %s %s | entre (%.2f,%.2f) v%.2f %s %s" % [i, ins.global_position.x, ins.global_position.z, ai.v, ai.phase, ai.yield_to != null, out.global_position.x, out.global_position.z, ao.v, ao.phase, ao.yield_to != null])
+		if (ai.v > 0.3) != (lastvi > 0.3):
+			jitter += 1
+		lastvi = ai.v
+		ok_out = ins.global_position.z < 7.0
+		ok_in = out.global_position.z > 9.6
+		if ok_in and ok_out:
+			break
+	print("  …  porte : journal sortant %s, entrant %s, %d changements marche/arrêt" % [str(ai.log), str(ao.log), jitter])
+	_check(ok_in and ok_out, "les deux passent la porte (l'un sort, l'autre entre)")
+	_check(min_d >= 0.45, "ils ne se traversent pas (au plus près %.2f m)" % min_d)
+	_check(jitter <= 8, "sans vibrer sur place (%d changements marche/arrêt)" % jitter)
+	_check((ai.log + ao.log).any(func(e): return e == "cède le passage" or e == "contourne") or min_d > 0.9, "l'un laisse passer l'autre")
+	# 4. on parle à un passant : il finit son pas, s'arrête, se tourne, puis repart
+	var cv: Node3D = game.spawn_pedestrian("pieton_t3", "crowd_2", Vector3(-6.0, 0.0, 4.6), -PI / 2.0, "flaneur", [{"to": Vector3(8.0, 0, 4.6), "act": "idle", "dur": 2.0}, {"to": Vector3(-6.0, 0, 4.6), "act": "idle", "dur": 2.0}])
+	var ac = life.get_agent("pieton_t3")
+	await _wait_until(func(): return ac.v > 0.8, 400)
+	p.global_position = cv.global_position + Vector3(2.0, 0.05, 1.5)
+	game._attend("pieton_t3", 3.0)
+	var stopped_at := -1
+	for i in range(120):
+		await get_tree().process_frame
+		if ac.v < 0.02 and stopped_at < 0:
+			stopped_at = i
+	var mc = game.world.motion_of.get("pieton_t3")
+	_check(stopped_at > 3 and stopped_at < 70, "il termine son pas et s'arrête (%d images)" % stopped_at)
+	_check(mc != null and mc.face_interest and mc.interest == p, "il se tourne vers le joueur")
+	var resumed := await _wait_until(func(): return ac.v > 0.5, 400)
+	_check(resumed and ac.owner == "life", "puis il reprend sa marche")
+	# 5. porte du studio fermée à clé : personne n'entre
+	game.camp.door["open"] = false
+	game.camp.door["locked"] = true
+	game.world.set_door(false)
+	var dv: Node3D = game.spawn_pedestrian("pieton_t4", "crowd_5", Vector3(0.5, 0.0, 0.6), 0.0, "presse", [{"to": Vector3(0.0, 0, -4.0), "act": "idle", "dur": 5.0}])
+	var deepest := 0.0
+	for i in range(360):
+		await get_tree().process_frame
+		deepest = minf(deepest, dv.global_position.z)
+	_check(deepest > -1.0, "porte verrouillée : il n'entre pas dans le studio (z min %.2f)" % deepest)
+	game.camp.door["locked"] = false
+	game.camp.door["open"] = true
+	game.world.set_door(true)
+	var entered := await _wait_until(func(): return dv.global_position.z < -2.5, 900)
+	_check(entered, "porte ouverte : il entre")
+	# 6. colère : le combat prend la main, le pilote n'écrit plus rien ; au calme, il repart sans glisser
+	var a1b = life.get_agent("police_1")
+	p.global_position = n1.global_position + Vector3(0.0, 0.05, 3.0)
+	game._anger("police_1", false, false, false)
+	await _frames(5)
+	_check(a1b.owner == "combat", "en colère : le pilote laisse la main au combat")
+	game._calm("police_1")
+	var max_jump := 0.0
+	var lastp: Vector3 = n1.global_position
+	for i in range(120):
+		await get_tree().process_frame
+		max_jump = maxf(max_jump, n1.global_position.distance_to(lastp))
+		lastp = n1.global_position
+	_check(a1b.owner == "life" and max_jump < 0.08, "calmé : il reprend sa ronde depuis là où il est (saut max %.3f m)" % max_jump)
+	# 7. coût : 30 passants supplémentaires, dont 10 dans un quartier caché
+	var pts := [Vector3(-8, 0, 4.2), Vector3(6, 0, 4.4), Vector3(9, 0, 6.0), Vector3(-4, 0, 6.4), Vector3(2, 0, 5.4)]
+	for i in range(20):
+		var a: Vector3 = pts[i % pts.size()]
+		var b: Vector3 = pts[(i + 2) % pts.size()]
+		game.spawn_pedestrian("pieton_c%d" % i, "crowd_%d" % (i % 8), a + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.4, 0.4)), 0.0, "flaneur", [{"to": b, "act": "idle", "dur": Vector2(1, 3)}, {"to": a, "act": "idle", "dur": Vector2(1, 3)}])
+	var cdg_o: Vector3 = Transit.ZONES["cdg"]["origin"]
+	var far0: Node3D = null
+	for i in range(10):
+		var n: Node3D = game.spawn_pedestrian("pieton_f%d" % i, "crowd_%d" % (i % 8), cdg_o + Vector3(-12.0 + i * 2.0, 0.0, 4.0), 0.0, "flaneur", [{"to": cdg_o + Vector3(-12.0 + i * 2.0, 0, -2.0), "act": "idle", "dur": 1.0}, {"to": cdg_o + Vector3(-12.0 + i * 2.0, 0, 6.0), "act": "idle", "dur": 1.0}])
+		if far0 == null:
+			far0 = n
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	p.global_position = Vector3(2.0, 0.05, 3.0)
+	await _frames(30)
+	var far_start: Vector3 = far0.global_position
+	life.paused = true
+	var plans0: int = life.plans
+	var total := 0
+	var worst := 0
+	var samples: Array = []
+	for i in range(240):
+		await get_tree().process_frame
+		var t0 := Time.get_ticks_usec()
+		life.paused = false
+		life.update(1.0 / 60.0)
+		life.paused = true
+		var us := Time.get_ticks_usec() - t0
+		total += us
+		worst = maxi(worst, us)
+		samples.append(us)
+	life.paused = false
+	var n_agents: int = life.agents.size()
+	samples.sort()
+	var med: float = samples[samples.size() / 2] / 1000.0
+	print("  …  itinéraires calculés pendant la mesure : %d" % (life.plans - plans0))
+	print("  …  coût du pilote : %d personnages, médiane %.3f ms, moyenne %.3f ms, pire %.3f ms par image (Intel Iris Xe, i7 portable)" % [n_agents, med, total / 240.0 / 1000.0, worst / 1000.0])
+	_check(med < 1.5, "pilote de la vie de rue : moins de 1,5 ms par image (médiane) avec %d personnages" % n_agents)
+	_check(far0.global_position.distance_to(far_start) > 0.3, "un passant d'un quartier caché continue sa routine (suivi simplifié)")
+
+
+func _film_vie_rue(game: Node) -> void:
+	# Vidéo du lot 1 (avec --write-movie) : caméra fixe sur le parvis de Gares, face à la laverie.
+	# On y voit la patrouille marcher, s'arrêter, pivoter, et deux passants se croiser à la porte de la laverie.
+	_size_from_args()
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.minutes = 10.0 * 60.0
+	game.world.set_time(game.minutes)
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	p.global_position = Vector3(10.6, 0.05, 3.6)
+	var to: Vector3 = Vector3(15.0, 1.2, 8.6) - (p.global_position + Vector3(0, 1.6, 0))
+	p.rotation.y = atan2(-to.x, -to.z) + 0.25
+	p.set_pitch(-0.05)
+	p.controls_enabled = false
+	var secs := 30.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--secs="):
+			secs = float(a.get_slice("=", 1))
+	var frames := int(secs * 30.0)                  # enregistré avec --fixed-fps 30
+	for i in range(frames):
+		if i == 45:
+			game.spawn_pedestrian("pieton_v1", "crowd_1", Vector3(13.6, 0.0, 10.8), PI, "presse", [{"to": Vector3(15.2, 0, 4.6), "act": "gesture:g_phone", "dur": 40.0}])
+			game.spawn_pedestrian("pieton_v2", "crowd_4", Vector3(16.4, 0.0, 4.4), 0.0, "presse", [{"to": Vector3(13.5, 0, 11.0), "act": "idle", "dur": 40.0}])
+		if i == 330:
+			game.spawn_pedestrian("pieton_v3", "crowd_6", Vector3(6.0, 0.0, 5.2), -PI / 2.0, "flaneur", [{"to": Vector3(12.6, 0, 6.6), "act": "look", "dur": 4.0, "face": PI / 4.0}, {"to": Vector3(6.0, 0, 5.6), "act": "idle", "dur": 30.0}])
+		await get_tree().process_frame
+	get_tree().quit(0)
