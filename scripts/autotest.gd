@@ -7040,6 +7040,7 @@ func _test_parcours1(game: Node) -> void:
 		if game.dialog_open:
 			game._close_dialog()
 	_plog(game, "après récolte")
+	_check(game._objective() == "Mission : " + str(c.mission_step("laverie")["text"]), "HUD : la ligne d'objectif donne la mission, comme la carte")
 	# 4. mission laverie, à pied en suivant la carte
 	p.global_position = game.find_free_position(Vector3(0.0, 0.05, -3.2))
 	await _frames(3)
@@ -7052,6 +7053,7 @@ func _test_parcours1(game: Node) -> void:
 	await _frames(2)
 	_check(c.money == m0 - 3 and int(c.missions["laverie"]["step"]) == 1, "machine payée, étape 2 (%s)" % r2)
 	_plog(game, "machine payée")
+	_check(game._objective().begins_with("Mission : Parle à Maryse"), "HUD : l'objectif passe à Maryse")
 	_check("Maryse" in game.map_guidance(), "la carte passe à l'étape « Parle à Maryse »")
 	game._route_t = -1.0
 	_check(await _follow_map(game, "Maryse"), "le repère mène à Maryse")
@@ -7065,12 +7067,14 @@ func _test_parcours1(game: Node) -> void:
 	if game.dialog_open:
 		game._close_dialog()
 	_plog(game, "laverie terminée")
+	_check(not game._objective().begins_with("Mission"), "HUD : mission terminée, l'objectif revient au quotidien")
 	# 5. première nuit
 	await _sleep_night(game, "nuit 1")
 	_check(c.mission_active() == "graineterie" and c.map_target == "graineterie", "au réveil : mission graineterie, repère posé")
 	_plog(game, "réveil jour 2")
 	await _read_unread(game, "matin 2")
 	_plog(game, "jour 2, messages lus")
+	_check("Graineterie" in game._objective(), "HUD : objectif graineterie")
 	# 6. graineterie : métro puis comptoir
 	await _take_metro(game, "aller")
 	_check(game.zone == "republique", "descente à République")
@@ -7081,6 +7085,7 @@ func _test_parcours1(game: Node) -> void:
 	_dialog_pick(game, "Merci.")
 	await _frames(2)
 	_plog(game, "échantillon reçu")
+	_check(game._objective().begins_with("Mission : Rentre au studio"), "HUD : objectif retour au bac")
 	# 7. retour au studio et bac
 	await _take_metro(game, "retour")
 	_check(game.zone == "gares", "retour à Gares")

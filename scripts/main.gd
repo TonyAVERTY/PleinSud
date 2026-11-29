@@ -454,6 +454,10 @@ func _objective() -> String:
 		rent = "Loyer : encore %s à réunir avant la fin du jour %d." % [Campaign.fmt(camp.goal_remaining()), camp.rent_due_day]
 	if stock <= 0 and camp.pot["state"] == "empty":
 		return "Replante le bac du studio. " + rent
+	# mission de découverte en cours : même consigne que la carte et le téléphone
+	var mst := camp.mission_step(camp.mission_active())
+	if not mst.is_empty():
+		return "Mission : %s" % mst["text"]
 	for k in camp.demands:
 		if camp.demands[k]["state"] == "new" and stock > 0:
 			return "Ouvre ton téléphone ([%s]) et accepte une demande. %s" % [tab, rent]
