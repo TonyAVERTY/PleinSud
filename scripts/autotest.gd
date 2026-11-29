@@ -163,6 +163,8 @@ func run(game: Node, mode: String) -> void:
 			await _shots_pluie(game)
 		"sonde_hud":
 			await _sonde_hud(game)
+		"mineurs":
+			await _test_mineurs(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -4859,9 +4861,11 @@ func _test_missions(game: Node) -> void:
 	var cen: Vector3 = game.world.spots["laverie_centrale"]["point"]
 	var path: PackedVector3Array = pl.path(game.player.global_position, Vector3(cen.x, 0, cen.z))
 	var through_door := false
-	for q in path:
-		if absf(q.x - 15.0) < 0.8 and absf(q.z - 9.1) < 0.6:
-			through_door = true
+	for k in range(1, path.size()):              # le tracé (segments, pas seulement les virages) franchit le seuil
+		for s in range(11):
+			var q: Vector3 = path[k - 1].lerp(path[k], s / 10.0)
+			if absf(q.x - 15.0) < 0.8 and absf(q.z - 9.1) < 0.6:
+				through_door = true
 	_check(path.size() >= 2 and through_door, "itinéraire praticable jusqu'à la centrale, par la porte de la laverie (%d points)" % path.size())
 	game.player.set_pitch(0.0)
 	await _walk_path(game, path)
@@ -7331,3 +7335,84 @@ func _sonde_hud(game: Node) -> void:
 	for f in all:
 		print("  …  ", f)
 	_check(all.is_empty(), "[%s] aucun texte hors écran, hors de son panneau ou coupé (%d défaut(s) sur %d états)" % [tag, all.size(), states.size()])
+
+
+func _path_hits(game: Node, pts: PackedVector3Array) -> int:
+	# Points du tracé (tous les 10 cm) où le corps du joueur (rayon 33 cm) toucherait le décor.
+	var space = game.player.get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.33
+	cap.height = 1.3
+	q.shape = cap
+	q.collision_mask = 1
+	q.exclude = [game.player.get_rid(), game.world.door_body.get_rid()]
+	var n := 0
+	for k in range(1, pts.size()):
+		var a: Vector3 = pts[k - 1]
+		var b: Vector3 = pts[k]
+		var steps := maxi(1, int(Vector2(b.x - a.x, b.z - a.z).length() / 0.1))
+		for s in range(steps + 1):
+			var p := a.lerp(b, float(s) / float(steps))
+			var p0: Vector3 = pts[0]
+			var p1: Vector3 = pts[pts.size() - 1]
+			if Vector2(p.x - p0.x, p.z - p0.z).length() < 0.8 or Vector2(p.x - p1.x, p.z - p1.z).length() < 0.8:
+				continue                      # départ et arrivée : contre le lit ou le comptoir visé
+			q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x, 0.95, p.z))
+			var hit: Array = space.intersect_shape(q, 1)
+			if not hit.is_empty():
+				if n == 0:
+					print("  …  contact en (%.2f, %.2f) avec %s" % [p.x, p.z, str(hit[0]["collider"].get_parent().name) + " " + str((hit[0]["collider"] as Node3D).global_position)])
+				n += 1
+	return n
+
+
+func _test_mineurs(game: Node) -> void:
+	# Les cinq points mineurs du rapport de jouabilité.
+	var w = game.world
+	var p = game.player
+	game._spy_cd = 1.0e9
+	await _frames(3)
+	# 1. réglages : toutes les touches de l'onglet Commandes alignées en deux colonnes
+	game.open_pause()
+	game.pause_menu.show_page("settings")
+	game.pause_menu.settings_panel.tabs.current_tab = 0
+	await _frames(4)
+	var xs := {}
+	for id in game.pause_menu.settings_panel.key_buttons:
+		xs[int(round((game.pause_menu.settings_panel.key_buttons[id] as Control).global_position.x))] = true
+	_check(xs.size() == 2, "réglages : les touches sont alignées en deux colonnes (%s)" % str(xs.keys()))
+	game.close_pause()
+	# 2. annonces : voile sombre derrière le texte
+	var sb = game.ui._toast_panel.get_theme_stylebox("panel")
+	_check(sb is StyleBoxFlat and (sb as StyleBoxFlat).bg_color.a > 0.3, "annonces : fond sombre derrière le texte")
+	# 3. abris de pluie
+	for case in [["sous l'abribus", Vector3(-14.0, 1.5, 0.9), true], ["devant l'abribus", Vector3(-14.0, 1.5, 3.2), false],
+			["sous l'auvent de la laverie", Vector3(10.0, 1.5, 8.4), true], ["au-dessus de l'auvent", Vector3(10.0, 3.2, 8.4), false]]:
+		p.global_position = Vector3(case[1].x, 0.05, case[1].z + 2.0)
+		w._rain_at = Vector3.INF
+		w.follow(p.global_position)
+		_check(w.rain_hidden_at(case[1]) == case[2], "pluie %s : %s" % [case[0], "masquée" if case[2] else "visible"])
+	# 4. agent en poursuite arrivé dans la porte de la laverie : il libère le seuil
+	p.global_position = Vector3(14.9, 0.05, 9.6)
+	var cop: Node3D = w.actor("police_1")
+	cop.global_position = Vector3(14.9, 0.0, 8.6)
+	game._anger("police_1", false, false, true)
+	await _frames(90)
+	var door := Vector3(15.0, 0.0, 8.85)
+	var cd := Vector2(cop.global_position.x - door.x, cop.global_position.z - door.z).length()
+	var free: bool = game._spot_ok(Vector3(15.0, 0.05, 8.85))
+	_check(cd >= 0.7 and free, "l'agent s'écarte du seuil (%.2f m) : la porte reste franchissable (%s)" % [cd, free])
+	game._calm_all()
+	game._arrest_cd = 60.0
+	# 5. tracés de la carte : le corps du joueur ne frôle plus les jambages
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	var pl = game.map_plan("gares")
+	var bed: Vector3 = w.bed_point
+	var total := 0
+	for leg in [[Vector3(bed.x, 0, bed.z), Vector3(15.0, 0, 8.85)], [Vector3(bed.x, 0, bed.z), w.poi("metro_gares")["door"]], [Vector3(14.75, 0, 11.25), Vector3(bed.x, 0, bed.z)]]:
+		var path: PackedVector3Array = pl.path(leg[0], leg[1])
+		var hits := _path_hits(game, path)
+		total += hits
+		print("  …  tracé %s → %s : %d point(s) de contact sur %d segments" % [leg[0], leg[1], hits, path.size() - 1])
+	_check(total == 0, "tracés de la carte : aucun passage collé à un mur ou un jambage (%d)" % total)
