@@ -1322,6 +1322,22 @@ func _zone_clamp(n: Node3D, np: Vector3) -> Vector3:
 	return np
 
 
+const DOOR_KEEP_CLEAR := 0.85     # distance au seuil d'une boutique en deçà de laquelle un personnage hostile s'écarte
+var _shop_doors: Array = []
+
+
+func _shop_door_near(p: Vector3) -> Vector3:
+	if _shop_doors.is_empty():
+		for poi in world.map_pois:
+			if poi["kind"] == "shop":
+				_shop_doors.append(poi["door"])
+	for d in _shop_doors:
+		var dv: Vector3 = d
+		if Vector2(p.x - dv.x, p.z - dv.z).length() < DOOR_KEEP_CLEAR:
+			return dv
+	return Vector3.INF
+
+
 func _wall_blocks(a: Vector3, b: Vector3) -> bool:
 	# Porte du studio fermée : personne ne passe, personne ne frappe ni ne tire à travers le mur.
 	if bool(camp.door["open"]):
@@ -1391,6 +1407,16 @@ func _update_npcs(delta: float) -> void:
 			if blocked and np.z < -0.8 and n.position.z > -1.0:
 				np.z = -0.8
 			n.position = _zone_clamp(n, np)
+		else:
+			# arrivé à portée : il ne reste pas planté dans l'embrasure d'une boutique (porte de 1,30 m),
+			# sinon le joueur ne peut plus ni sortir ni entrer
+			var dp := _shop_door_near(n.global_position)
+			if dp != Vector3.INF:
+				var away := n.global_position - dp
+				away.y = 0.0
+				if away.length() < 0.01:
+					away = Vector3.RIGHT
+				n.position = _zone_clamp(n, n.position + away.normalized() * NPC_SPEED * delta)
 		if arrest:
 			# Il faut qu'il reste collé à toi ARREST_HOLD secondes : en courant, tu t'en sors.
 			if dist <= ARREST_CONTACT and not blocked and sees:
@@ -3192,7 +3218,14 @@ func map_plan(z: String) -> MapPlan:
 		var ex: Array = [player.get_rid()]
 		if world.door_body != null:
 			ex.append(world.door_body.get_rid())        # la porte du studio, ouverte ou fermée, reste un passage
-		pl.build(player.get_world_3d().direct_space_state, z, ex)
+		# Les personnes qui restent à leur place (Loïc, les clients) comptent comme obstacles : le tracé les contourne.
+		# La patrouille et les passants bougent : ils ne figent pas le plan.
+		for k in world.rennes.extras:
+			if str(k).begins_with("police") or str(k).begins_with("foule_"):
+				for c in (world.rennes.extras[k] as Node).get_children():
+					if c is StaticBody3D:
+						ex.append((c as StaticBody3D).get_rid())
+		pl.build(player.get_world_3d().direct_space_state, z, ex, 3)
 		_plans[z] = pl
 	return _plans[z]
 

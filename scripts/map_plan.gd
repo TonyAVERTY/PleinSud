@@ -24,7 +24,7 @@ var astar := AStarGrid2D.new()
 var build_ms := 0
 
 
-func build(space: PhysicsDirectSpaceState3D, zone_id: String, exclude: Array) -> void:
+func build(space: PhysicsDirectSpaceState3D, zone_id: String, exclude: Array, body_mask := 1) -> void:
 	var t0 := Time.get_ticks_msec()
 	zone = zone_id
 	var z: Dictionary = Transit.ZONES[zone_id]
@@ -37,7 +37,7 @@ func build(space: PhysicsDirectSpaceState3D, zone_id: String, exclude: Array) ->
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.4, 1.3, 0.4)           # un corps debout, de 0,3 m (marches, bordures franchies) à 1,6 m
 	body.shape = shape
-	body.collision_mask = 1
+	body.collision_mask = body_mask             # décor, et les personnages qui restent à leur place (couche 2)
 	body.exclude = exclude
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	for j in range(h):
@@ -62,7 +62,18 @@ func build(space: PhysicsDirectSpaceState3D, zone_id: String, exclude: Array) ->
 		for i in range(w):
 			if cells[j * w + i] == BLOCKED:
 				astar.set_point_solid(Vector2i(i, j), true)
+			elif _touches_blocked(i, j):
+				astar.set_point_weight_scale(Vector2i(i, j), 3.0)   # le tracé garde ses distances avec les murs et les jambages
 	build_ms = Time.get_ticks_msec() - t0
+
+
+func _touches_blocked(i: int, j: int) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var q := Vector2i(i + dx, j + dy)
+			if (dx != 0 or dy != 0) and q.x >= 0 and q.y >= 0 and q.x < w and q.y < h and cells[q.y * w + q.x] == BLOCKED:
+				return true
+	return false
 
 
 func cell_to_world(c: Vector2i) -> Vector3:
