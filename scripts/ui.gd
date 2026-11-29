@@ -30,6 +30,8 @@ signal purchase_requested(id: String)
 signal card_choice(idx: int)
 signal replay_requested
 signal menu_requested
+signal stash_moved(from_bag: bool, index: int, whole: bool)   # armoire du studio : déplacer une pile (ou une unité)
+signal stash_closed
 
 var offers := {}
 var shown_message := ""
@@ -155,6 +157,7 @@ func setup(offers_data: Dictionary) -> void:
 	_build_bilan()
 	_build_metro()
 	_build_dialog()
+	_build_stash()
 	_build_card()
 	_build_fitting()
 	_flash = ColorRect.new()
@@ -703,7 +706,7 @@ func prompt_key_text() -> String:
 
 
 func _apply_visibility() -> void:
-	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible)
+	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible) 		and not (stash_panel != null and stash_panel.visible)      # armoire : le sac est dans le panneau, le HUD s'efface
 	_money_panel.visible = not _phone_open
 	_notice_panel.visible = _notice_time > 0.0 and not _phone_open
 	_toast_panel.visible = _toast_text != "" and not _phone_open
@@ -1219,6 +1222,155 @@ func _build_metro() -> void:
 	metro_box.add_theme_constant_override("separation", 8)
 	metro_box.custom_minimum_size = Vector2(460, 0)
 	mc.add_child(metro_box)
+
+
+# ---------- armoire du studio ----------
+
+const STASH_CELL := 56
+var stash_panel: PanelContainer
+var stash_grid: GridContainer
+var bag_grid: GridContainer
+var stash_count: Label
+var stash_note: Label
+
+
+func _build_stash() -> void:
+	# Armoire : 3 lignes de 9 cases, le sac (9 cases) en dessous.
+	stash_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
+	stash_panel.theme = Style.theme()
+	stash_panel.name = "Armoire"
+	add_child(stash_panel)
+	stash_panel.visible = false
+	stash_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	stash_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	stash_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var mc := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		mc.add_theme_constant_override("margin_" + side, Style.SP_24)
+	stash_panel.add_child(mc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	mc.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_child(Style.title("Armoire", Style.FS_TITLE, Style.TEXT))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	stash_count = Style.caption("", Style.TEXT_3)
+	stash_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(stash_count)
+	v.add_child(head)
+	stash_note = Style.bold("", Style.FS_CAPTION, Style.ACCENT)       # « L'armoire est pleine. »… (le HUD est masqué)
+	stash_note.visible = false
+	v.add_child(stash_note)
+	stash_grid = _stash_grid(false, 27)
+	v.add_child(stash_grid)
+	v.add_child(Style.bold("Sac", Style.FS_BODY, Style.TEXT))
+	bag_grid = _stash_grid(true, Inventory.SIZE)
+	v.add_child(bag_grid)
+	v.add_child(Style.wrap_label("Clic, A ou Entrée : déplacer la pile · Clic droit ou X : une seule unité · Échap, B ou E : fermer", Style.FS_CAPTION, Style.TEXT_3, 9 * STASH_CELL + 8 * 6))
+	var close := Button.new()
+	close.text = "Fermer l'armoire"
+	close.focus_mode = Control.FOCUS_ALL
+	close.pressed.connect(func(): stash_closed.emit())
+	v.add_child(close)
+
+
+func _stash_grid(bag: bool, n: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = 9
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	for i in range(n):
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(STASH_CELL, STASH_CELL)
+		b.focus_mode = Control.FOCUS_ALL
+		b.clip_contents = true
+		var img := TextureRect.new()
+		img.name = "Img"
+		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		img.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		img.offset_left = 6
+		img.offset_top = 6
+		img.offset_right = -6
+		img.offset_bottom = -6
+		b.add_child(img)
+		var q := Style.outline(Style.mono("", Style.FS_CAPTION, Style.TEXT), 3)
+		q.name = "Qty"
+		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		q.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		q.offset_left = -40
+		q.offset_top = -22
+		q.offset_right = -4
+		q.offset_bottom = -2
+		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(q)
+		var idx := i
+		b.pressed.connect(func(): stash_moved.emit(bag, idx, true))
+		b.gui_input.connect(func(ev: InputEvent):
+			var one: bool = (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT) \
+				or (ev is InputEventJoypadButton and ev.pressed and ev.button_index == JOY_BUTTON_X) \
+				or (ev is InputEventKey and ev.pressed and not ev.echo and ev.physical_keycode == KEY_X)
+			if one:
+				stash_moved.emit(bag, idx, false)
+				b.accept_event())
+		g.add_child(b)
+	return g
+
+
+func _fill_stash_grid(g: GridContainer, slots: Array) -> void:
+	var defs: Dictionary = Inventory.defs()
+	for i in range(g.get_child_count()):
+		var b := g.get_child(i) as Button
+		var e: Dictionary = slots[i] if i < slots.size() else {}
+		var img := b.get_node("Img") as TextureRect
+		var q := b.get_node("Qty") as Label
+		if e.is_empty():
+			img.texture = null
+			q.text = ""
+			b.text = ""
+			b.tooltip_text = ""
+		else:
+			var id := str(e["id"])
+			img.texture = item_icon(id)
+			b.text = "" if img.texture != null else str(defs[id]["letter"])
+			q.text = "×%d" % int(e["qty"]) if int(e["qty"]) > 1 else ""
+			b.tooltip_text = str(defs[id]["name"])
+
+
+func show_stash(stash_slots: Array, bag_slots: Array) -> void:
+	stash_notice("")
+	refresh_stash(stash_slots, bag_slots)
+	stash_panel.visible = true
+	_phone_open = true
+	_apply_visibility()
+	var fo := get_viewport().gui_get_focus_owner()
+	if fo == null or not stash_panel.is_ancestor_of(fo):
+		(bag_grid.get_child(0) as Control).grab_focus()       # à la manette : une case est sélectionnée d'office
+
+
+func refresh_stash(stash_slots: Array, bag_slots: Array) -> void:
+	_fill_stash_grid(stash_grid, stash_slots)
+	_fill_stash_grid(bag_grid, bag_slots)
+	var used := 0
+	for e in stash_slots:
+		if not (e as Dictionary).is_empty():
+			used += 1
+	stash_count.text = "%d / %d cases" % [used, stash_slots.size()]
+
+
+func stash_notice(text: String) -> void:
+	stash_note.text = text
+	stash_note.visible = text != ""
+
+
+func hide_stash() -> void:
+	stash_panel.visible = false
+	_phone_open = false
+	_apply_visibility()
 
 
 func _build_dialog() -> void:

@@ -93,6 +93,7 @@ var yanis_called_day := 0
 var late_count := 0
 var police_seen := 0
 var lots: Array = []                  # {id, ings, quality, qty, day}
+var stash_lots: Array = []            # lots de weed rangés dans l'armoire du studio (mêmes champs) : ni portés ni saisissables
 var next_lot := 1
 var selected_lot := 0
 var ingredients := {}
@@ -351,6 +352,41 @@ func take(qty: int, prefer_id: int) -> Array:
 		need -= n
 	lots = lots.filter(func(l): return int(l["qty"]) > 0)
 	return out
+
+
+func stash_put(parts: Array) -> void:
+	# Range des parts de lots dans l'armoire (fusion par variété et qualité).
+	for p in parts:
+		var merged := false
+		for l in stash_lots:
+			if l["ings"] == p["ings"] and int(l["quality"]) == int(p["quality"]):
+				l["qty"] = int(l["qty"]) + int(p["qty"])
+				merged = true
+				break
+		if not merged:
+			stash_lots.append({"id": int(p["id"]), "ings": Array(p["ings"]).duplicate(), "quality": int(p["quality"]), "qty": int(p["qty"]), "day": int(p["day"])})
+
+
+func stash_take(qty: int) -> Array:
+	# Reprend qty unités de l'armoire, les plus anciennes d'abord. Retourne les parts reprises.
+	var out: Array = []
+	var need := qty
+	for l in stash_lots:
+		if need <= 0:
+			break
+		var n := mini(need, int(l["qty"]))
+		out.append({"id": l["id"], "ings": l["ings"].duplicate(), "quality": l["quality"], "qty": n, "day": l["day"]})
+		l["qty"] = int(l["qty"]) - n
+		need -= n
+	stash_lots = stash_lots.filter(func(l): return int(l["qty"]) > 0)
+	return out
+
+
+func stash_qty() -> int:
+	var n := 0
+	for l in stash_lots:
+		n += int(l["qty"])
+	return n
 
 
 func give_back(parts: Array, day: int) -> void:
@@ -1524,7 +1560,7 @@ func task_done(task: Dictionary, day: int) -> bool:
 
 func _can_supply(day: int) -> bool:
 	# Peut-on encore livrer aujourd'hui ? (du stock, ou un bac prêt à récolter)
-	return total_qty() > 0 or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0))
+	return total_qty() > 0 or stash_qty() > 0 or pot["state"] == "ready" or (pot["state"] == "growing" and float(pot["ready_at"]) <= abs_time(day, 1439.0))
 
 
 func daily_progress(day: int) -> Array:
@@ -1554,7 +1590,7 @@ func to_dict() -> Dictionary:
 		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
-		"lots": lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
+		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
 		"customers": customers.duplicate(true), "malo": malo.duplicate(true), "promises": promises.duplicate(true),
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
@@ -1640,6 +1676,11 @@ func from_dict(d: Dictionary) -> void:
 	for l in Array(d.get("lots", [])):
 		if typeof(l) == TYPE_DICTIONARY and int(l.get("qty", 0)) > 0:
 			lots.append({"id": int(l.get("id", 0)), "ings": Array(l.get("ings", [])), "quality": int(l.get("quality", V.BASE_QUALITY)),
+				"qty": int(l["qty"]), "day": int(l.get("day", 1))})
+	stash_lots = []
+	for l in Array(d.get("stash_lots", [])):
+		if typeof(l) == TYPE_DICTIONARY and int(l.get("qty", 0)) > 0:
+			stash_lots.append({"id": int(l.get("id", 0)), "ings": Array(l.get("ings", [])), "quality": int(l.get("quality", V.BASE_QUALITY)),
 				"qty": int(l["qty"]), "day": int(l.get("day", 1))})
 	next_lot = int(d.get("next_lot", lots.size() + 1))
 	selected_lot = int(d.get("selected_lot", 0))

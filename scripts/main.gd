@@ -205,6 +205,8 @@ var offers := {
 }
 
 var inventory := Inventory.new()
+var stash := Inventory.new(27)        # armoire du studio : 3 lignes de 9 cases, rien de ce qui y est rangé n'est porté
+var stash_open := false
 var stock: int:
 	get:
 		return inventory.count("brume")
@@ -307,6 +309,8 @@ func _ready() -> void:
 	ui.purchase_requested.connect(buy)
 	ui.card_choice.connect(_on_card)
 	ui.offer_cancelled.connect(cancel_offer)
+	ui.stash_moved.connect(stash_move)
+	ui.stash_closed.connect(close_stash)
 	_build_fx()
 	ui.replay_requested.connect(restart_slot)
 	ui.menu_requested.connect(go_to_menu)
@@ -436,6 +440,9 @@ func _objective() -> String:
 		var o: Dictionary = offers[acc]
 		var need := int(camp.demands[acc]["qty"])
 		if stock < need:
+			var kept := stash.count("brume")
+			if kept > 0:
+				return "Il te manque de la weed pour %s (%d unités) : il t'en reste %d dans l'armoire du studio ([%s] devant l'armoire)." % [o["name"], need, kept, use]
 			if camp.pot_ready(now):
 				return "Il te manque de la weed pour %s (%d unités) : récolte d'abord la plante du studio ([%s])." % [o["name"], need, use]
 			if camp.pot["state"] == "growing":
@@ -497,6 +504,10 @@ func _apply_save(d: Dictionary) -> void:
 		inventory.from_array(d["inventory"], int(d.get("selected", 0)))
 	else:
 		inventory.clear()
+	if d.has("stash") and typeof(d["stash"]) == TYPE_ARRAY:
+		stash.from_array(d["stash"])
+	else:
+		stash.clear()                # ancienne sauvegarde : armoire vide
 	if d.has("picked") and typeof(d["picked"]) == TYPE_ARRAY:
 		picked = []
 		for id in d["picked"]:
@@ -585,6 +596,7 @@ func save_game() -> String:
 	d["state"] = _save_state()
 	d["camp"] = camp.to_dict()
 	d["inventory"] = inventory.to_array()
+	d["stash"] = stash.to_array()
 	d["selected"] = inventory.selected
 	d["picked"] = picked.duplicate()
 	d["health"] = health
@@ -645,7 +657,7 @@ func _set_mouse(captured: bool) -> void:
 
 func _menus_open() -> bool:
 	# un écran ou une séquence qui garde la main : le joueur ne bouge pas derrière
-	return creating_hero or fitting_open or finished or phone_open or pause_open or busy or metro_open or dialog_open or card_open or map_open
+	return creating_hero or fitting_open or finished or phone_open or pause_open or busy or metro_open or dialog_open or card_open or map_open or stash_open
 
 
 func _release_controls() -> void:
@@ -658,7 +670,7 @@ func _release_controls() -> void:
 
 
 func _can_act() -> bool:
-	return not creating_hero and not fitting_open and not finished and not phone_open and not pause_open and not busy and not metro_open and not dialog_open and not card_open and not map_open
+	return not _menus_open()          # même liste que le retour de la main : rien d'ouvert, rien en cours
 
 
 func _input(event: InputEvent) -> void:
@@ -684,7 +696,10 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("interact"):
 		if not event.is_echo():
-			interact()
+			if stash_open:
+				close_stash()             # E referme l'armoire
+			else:
+				interact()
 	elif event.is_action_pressed("view"):
 		if not event.is_echo() and _can_act():
 			change_view()
@@ -695,6 +710,8 @@ func _input(event: InputEvent) -> void:
 				fitting_cancel()
 			elif dialog_open and bool(_dialog.get("cancel", true)):
 				_close_dialog()
+			elif stash_open:
+				close_stash()
 			elif map_open:
 				close_map_full()
 			elif metro_open:
@@ -722,6 +739,8 @@ func _input(event: InputEvent) -> void:
 			elif dialog_open:
 				if bool(_dialog.get("cancel", true)):
 					_close_dialog()
+			elif stash_open:
+				close_stash()
 			elif map_open:
 				close_map_full()
 			elif metro_open:
@@ -741,8 +760,66 @@ func _input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_captured and _can_act():
 				attack()
-			elif not phone_open and not pause_open and not mouse_captured and not busy and not dialog_open and not metro_open and not card_open:
+			elif not phone_open and not pause_open and not mouse_captured and not busy and not dialog_open and not metro_open and not card_open and not stash_open:
 				_set_mouse(true)
+
+
+# ---------- armoire du studio ----------
+
+func open_stash() -> bool:
+	if not _can_act():
+		return false
+	stash_open = true
+	player.controls_enabled = false
+	_set_mouse(false)
+	ui.show_stash(stash.to_array(), inventory.to_array())
+	GameSettings.play_sfx("click")
+	return true
+
+
+func close_stash() -> void:
+	if not stash_open:
+		return
+	stash_open = false
+	ui.hide_stash()
+	_release_controls()
+
+
+func stash_move(from_bag: bool, i: int, whole: bool) -> int:
+	# Déplace la pile de la case i (ou une seule unité) du sac vers l'armoire, ou l'inverse. Retourne la quantité déplacée.
+	# La weed emporte ses lots (variété, qualité) : rien ne se perd ni ne se duplique.
+	if not stash_open:
+		return 0
+	var src = inventory if from_bag else stash
+	var dst = stash if from_bag else inventory
+	if i < 0 or i >= src.slots.size() or src.is_empty(i):
+		return 0
+	var id := str(src.slots[i]["id"])
+	var n := mini(int(src.slots[i]["qty"]) if whole else 1, int(dst.room(id)))
+	if n <= 0:
+		ui.stash_notice("L'armoire est pleine." if from_bag else "Ton sac est plein.")
+		GameSettings.play_sfx("nope")
+		return 0
+	var hands_empty := inventory.selected_id() == ""
+	if id == "brume":
+		camp.reconcile(inventory.count("brume"), day)
+		if from_bag:
+			camp.stash_put(camp.take(n, -1))
+		else:
+			camp.give_back(camp.stash_take(n), day)
+	src.take_at(i, n)
+	dst.add(id, n)
+	if not from_bag and hands_empty and inventory.selected_id() == "brume":
+		for k in range(Inventory.SIZE):      # la weed reprise va dans le sac, pas dans la main
+			if inventory.is_empty(k):
+				inventory.select(k)
+				break
+	_emit_inventory()
+	_refresh()
+	ui.refresh_stash(stash.to_array(), inventory.to_array())
+	ui.stash_notice("")
+	GameSettings.play_sfx("click")
+	return n
 
 
 func open_pause() -> void:
@@ -770,7 +847,7 @@ func close_pause() -> void:
 func toggle_phone() -> void:
 	if finished or pause_open or busy:
 		return
-	if not phone_open and (dialog_open or card_open or metro_open or map_open or fitting_open or creating_hero):
+	if not phone_open and (dialog_open or card_open or metro_open or map_open or fitting_open or creating_hero or stash_open):
 		return                     # le téléphone ne s'ouvre pas par-dessus une conversation, un récit, le métro ou la carte
 	if phone_open:
 		phone_open = false
@@ -3733,6 +3810,8 @@ func _use_spot(id: String) -> String:
 		ui.toast("Arrêt %s — lignes %s. %s Aucune liaison en bus n'est encore jouable ici." % [Transit.station_name(bz), ", ".join(info.get("lines", [])), info.get("note", "")], 8.0)
 		return "bus"
 	match id:
+		"armoire":
+			return "armoire" if open_stash() else ""
 		"bed":
 			return ask_sleep()
 		"shutters", "shutters_f1", "shutters_f2":
@@ -3969,6 +4048,8 @@ func _interaction_now() -> Array:
 					return ["interact", "Ouvrir les rideaux" if camp.curtains_closed else "Fermer les rideaux"]
 				"laptop":
 					return ["interact", "Consulter tes comptes"]
+				"armoire":
+					return ["interact", "Ouvrir l'armoire"]
 				"graineterie":
 					return ["interact", "Demander l'échantillon" if camp.mission_at("graineterie") != "" else "Boutique de graines"]
 				"laverie_centrale":

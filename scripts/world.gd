@@ -1605,8 +1605,9 @@ func _studio() -> void:
 	pickups["cles_table"] = {"node": keys, "item": "cles", "qty": 1, "name": "Clés du studio", "offset": Vector3(0, 0.0, 0)}
 	# lampe d'architecte (modèle) : sa lumière
 	omni(Vector3(1.25, 1.05, -6.35), Color(1.0, 0.8, 0.5), 0.5, 3.0)
-	# armoire (modèle) : collision
+	# armoire (modèle) : collision, et on y range ses affaires (face avant tournée vers la pièce)
 	solid_box(Vector3(2.6, 1.0, -3.2), Vector3(0.6, 2.0, 1.2))
+	spots["armoire"] = {"point": Vector3(2.3, 1.2, -3.2), "dot": 0.85}
 	# suspension en papier (modèle) : sa lumière
 	omni(Vector3(0, 2.5, -4.0), Color(1.0, 0.85, 0.6), 1.0, 7.0)
 
