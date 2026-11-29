@@ -474,3 +474,12 @@
 - Icônes rendues depuis les modèles 3D tenus en main (`sachet.glb`, `cles.glb`) : fond transparent, vue de trois quarts, éclairage doux avec contre-jour, liseré clair de 2 px pour que les clés (métal noir) se détachent des cases sombres. Fichiers : `assets/ui/icones/<objet>.png` (128 px). Pour un nouvel objet : `--autotest=icones` (en fenêtre) régénère toutes les icônes.
 - Image en retrait dans la case : le numéro et la quantité restent lisibles. Captures avant/après en 1280×720 et 1920×1080 (`--autotest=shots_barre`).
 - Test `inventory` : image du sachet affichée à la place de la lettre, case vide sans image, icône des clés disponible. Suite complète : 66 modes sur 66.
+
+## 2026-11-29 — Armoire du studio
+- Cadrage validé : `docs/CADRAGE_ARMOIRE.md` (ajustement de Tony : 3 lignes de 9 cases). Branche `feat/armoire-studio`.
+- « Ouvrir l'armoire » en la regardant. Panneau : l'armoire (27 cases) et le sac (9 cases) en dessous, avec les icônes. Clic, A ou Entrée déplacent la pile ; clic droit ou X une seule unité ; Échap, B ou E ferment. Le HUD s'efface derrière le panneau ; « armoire pleine » et « sac plein » s'affichent dans le panneau.
+- La weed emporte ses lots : variété et qualité conservées dans l'armoire (`stash_lots` dans la campagne). Ce qui est rangé n'est pas porté : une fouille ou une arrestation ne saisit que le sac. La weed reprise ne passe pas d'elle-même en main.
+- Objectif d'une vente acceptée sans assez de weed sur soi : il indique ce qui reste dans l'armoire. Les objectifs du jour comptent la weed rangée.
+- Sauvegarde : `stash` (cases) et `stash_lots`. Une ancienne sauvegarde démarre avec une armoire vide.
+- Corrigé au passage : `_can_act()` reprend la liste unique des menus ouverts (lot 1). Sans cela, choisir un objet avec 1 à 9 ou changer de vue restait possible derrière un panneau qui n'y figurait pas.
+- Tests : `armoire` (dépôt et reprise sans perte ni doublon, variétés, clés, armoire pleine, fermeture, fouille, objectif, sauvegarde, ancienne sauvegarde), `shots_armoire`, et l'état « armoire » dans `sonde_hud`. Suite complète : 67 modes sur 67.
