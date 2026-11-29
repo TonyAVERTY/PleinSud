@@ -157,6 +157,12 @@ func run(game: Node, mode: String) -> void:
 			await _shots_interieurs(game)
 		"menus":
 			await _sonde_menus(game)
+		"pluie":
+			await _test_pluie(game)
+		"shots_pluie":
+			await _shots_pluie(game)
+		"sonde_hud":
+			await _sonde_hud(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -7144,3 +7150,184 @@ func _test_parcours2(game: Node) -> void:
 		DirAccess.rename_absolute(PARCOURS_BACKUP, SaveManager.slot_path(PARCOURS_SLOT))
 	DirAccess.remove_absolute(PARCOURS_EXPECT)
 
+
+func _test_pluie(game: Node) -> void:
+	# Pluie : jamais sous un toit (studio, laverie, boutiques, pièces derrière les fenêtres), toujours dans la rue.
+	var w = game.world
+	var p = game.player
+	await _frames(3)
+	_check(w._rain_mat != null and w._rain_mat.shader != null, "pluie : shader d'abris en place")
+	for case in [["studio", Vector3(0.0, 1.5, -4.0), true], ["studio, sous le plafond", Vector3(-2.0, 3.0, -6.0), true],
+			["laverie", Vector3(11.0, 1.5, 13.0), true], ["rue devant le studio", Vector3(0.0, 1.5, 3.0), false],
+			["trottoir de la laverie", Vector3(12.0, 1.5, 7.5), false], ["au-dessus des toits", Vector3(0.0, 11.0, -4.0), false]]:
+		p.global_position = Vector3(case[1].x, 0.05, case[1].z) if case[1].y < 4.0 else Vector3(0.0, 0.05, 2.0)
+		w._rain_at = Vector3.INF
+		w.follow(p.global_position)
+		_check(w.rain_hidden_at(case[1]) == case[2], "pluie %s à %s : %s" % ["masquée" if case[2] else "visible", case[0], str(case[1])])
+	# pièce derrière une fenêtre d'immeuble (façade creusée) et boutiques d'autres quartiers
+	for id in ["graineterie", "vetements"]:
+		var poi: Dictionary = w.poi(id)
+		var c: Vector2 = (poi["inside"] as Rect2).get_center()
+		p.global_position = Vector3(c.x, 0.05, c.y)
+		w._rain_at = Vector3.INF
+		w.follow(p.global_position)
+		_check(w.rain_hidden_at(Vector3(c.x, 1.5, c.y)) and not w.rain_hidden_at(poi["door"] + Vector3(0, 1.5, 0) + (Vector3(0, 0, 1.2) if (poi["door"] as Vector3).z > c.y else Vector3(0, 0, -1.2))), "pluie : masquée dans %s, visible devant sa porte" % id)
+	var f := 0
+	for b in w.rain_shelters:
+		if (b[0] as Rect2).has_point(Vector2(0.0, 3.0)) or (b[0] as Rect2).has_point(Vector2(12.0, 7.5)):
+			f += 1
+	_check(f == 0, "aucun abri ne recouvre la rue (%d)" % f)
+	print("  …  %d abris déclarés, %d transmis autour du joueur" % [w.rain_shelters.size(), w._rain_count])
+
+
+func _shots_pluie(game: Node) -> void:
+	# Captures avant / après : la même vue sans les abris (comportement d'origine) puis avec.
+	_size_from_args()
+	game.minutes = 11.0 * 60.0
+	game.world.set_time(game.minutes)
+	GameSettings.quality = 2
+	GameSettings.apply_quality()
+	game.world.apply_quality()
+	game.camp.shutters_open = true
+	game.world.set_shutters(true)
+	var p = game.player
+	for v in [["studio", Vector3(0.0, 0.05, -5.5), 0.0, 0.15], ["laverie", Vector3(11.0, 0.05, 14.5), 0.0, 0.1]]:
+		p.global_position = v[1]
+		p.rotation.y = v[2]
+		p.set_pitch(v[3])
+		await _frames(40)
+		var n: int = game.world._rain_count
+		game.world._rain_mat.set_shader_parameter("count", 0)
+		await _frames(20)
+		await _shot("pluie_%s_avant" % v[0])
+		game.world._rain_mat.set_shader_parameter("count", n)
+		await _frames(20)
+		await _shot("pluie_%s_apres" % v[0])
+
+
+func _ui_faults(root: Node, state: String) -> Array:
+	# Textes visibles hors de l'écran, qui sortent de leur panneau, ou dont des lignes sont coupées.
+	var bad: Array = []
+	var vr: Rect2 = get_viewport().get_visible_rect().grow(1.0)
+	for n in root.find_children("*", "Control", true, false):
+		var c := n as Control
+		if not c.is_visible_in_tree() or c.size.x < 1.0 or c.size.y < 1.0:
+			continue
+		var txt := ""
+		if c is Label:
+			txt = (c as Label).text
+		elif c is Button:
+			txt = (c as Button).text
+		elif c is RichTextLabel:
+			txt = (c as RichTextLabel).get_parsed_text()
+		if txt.strip_edges() == "" or c.modulate.a < 0.05:
+			continue
+		if "{prenom}" in txt or RegEx.create_from_string("[{][^{}]*[|][^{}]*[}]").search(txt) != null:
+			bad.append("%s : accord non résolu dans « %s »" % [state, txt.replace("
+", " ").left(60)])
+		var r := c.get_global_rect()
+		var nm := "« %s »" % txt.replace("\n", " ").left(40)
+		# dans une liste qui défile (ou une zone qui découpe son contenu) : seule la partie visible compte
+		var clip := Rect2()
+		var q: Node = c.get_parent()
+		while q is Control:
+			if (q as Control).clip_contents or q is ScrollContainer:
+				clip = (q as Control).get_global_rect() if clip.size == Vector2.ZERO else clip.intersection((q as Control).get_global_rect())
+			q = q.get_parent()
+		if clip.size != Vector2.ZERO:
+			if not clip.intersects(r):
+				continue
+			if not vr.encloses(clip):
+				bad.append("%s : %s dans une zone qui sort de l'écran %s" % [state, nm, clip])
+			continue                      # liste qui défile : le reste se lit en faisant défiler
+		if not vr.encloses(r):
+			bad.append("%s : %s hors écran %s" % [state, nm, r])
+			continue
+		if c is Label:
+			var l := c as Label
+			if l.autowrap_mode != TextServer.AUTOWRAP_OFF and l.get_line_count() > l.get_visible_line_count():
+				bad.append("%s : %s coupé (%d lignes sur %d)" % [state, nm, l.get_visible_line_count(), l.get_line_count()])
+			elif l.autowrap_mode == TextServer.AUTOWRAP_OFF and not l.clip_text and l.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
+				var w := l.get_theme_font("font").get_multiline_string_size(l.text, l.horizontal_alignment, -1, l.get_theme_font_size("font_size")).x
+				if w > l.size.x + 2.0:
+					bad.append("%s : %s plus large que sa boîte (%d > %d px)" % [state, nm, int(w), int(l.size.x)])
+		# le panneau qui le contient
+		var a: Node = c.get_parent()
+		while a != null and a is Control and not (a is PanelContainer or a is Panel):
+			a = a.get_parent()
+		if a is Control and (a as Control).is_visible_in_tree() and not (a as Control).get_global_rect().grow(2.0).encloses(r):
+			bad.append("%s : %s déborde de son panneau" % [state, nm])
+	return bad
+
+
+func _sonde_hud(game: Node) -> void:
+	# HUD et menus dans des états chargés (consignes longues, dialogue long, téléphone, métro, pause, réglages).
+	_size_from_args()
+	await _frames(5)
+	var tag := "%dx%d" % [get_window().size.x, get_window().size.y]
+	var c = game.camp
+	game._spy_cd = 1.0e9
+	game.debt_end_enabled = false
+	var shoot := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			shoot = true
+	var all: Array = []
+	var states := {}
+	var step := func(name: String) -> void:
+		await _frames(20)
+		var f: Array = _ui_faults(game.ui, name) + _ui_faults(game.pause_menu, name)
+		all.append_array(f)
+		states[name] = f.size()
+		if shoot:
+			await _shot("hud_%s" % name)
+	# 1. accueil : message d'arrivée long, objectif « notifications »
+	game.ui.toast("Un train passe derrière les murs. Ton téléphone vibre. [%s] : téléphone · [%s] : carte · [%s] : changer de vue." % [GameSettings.key_text("toggle_phone"), GameSettings.key_text("toggle_map"), GameSettings.key_text("view")], 30.0)
+	await step.call("accueil")
+	# 2. mission longue dans la ligne d'objectif (étape la plus longue)
+	_read_all(game)
+	c.shutters_open = true
+	c.pot = {"state": "growing", "yield": 6, "ready_at": 1.0e9, "ingredients": [], "care": 0, "care_day": 0}
+	c.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}, "graineterie": {"state": "active", "step": 1, "day": 2, "done_day": 0}}
+	c.map_target = "studio"
+	game.inventory.add("brume", 6)
+	game._refresh()
+	game.ui.toast("Échantillon reçu : 1 graine de Blue Dream. Rentre au studio, au bac de culture.", 30.0)
+	await step.call("mission")
+	# 3. objectif le plus long (plante qui pousse, demande acceptée)
+	var k: String = c.demands.keys()[0] if not c.demands.is_empty() else ""
+	if k != "":
+		c.missions["graineterie"]["state"] = "done"
+		c.demands[k]["state"] = "accepted"
+		c.demands[k]["qty"] = 50
+		game._refresh()
+		await step.call("objectif_long")
+		c.demands[k]["state"] = "new"
+		game._refresh()
+	# 4. dialogue long avec trois réponses
+	game.open_dialog("Maryse · laverie Ker Écume", "« Voilà, Élodie, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
+		[{"label": "Merci, Maryse.", "do": "close"}, {"label": "Le séchoir, c'est par où ? Je ne trouve jamais le bon.", "do": "close"}, {"label": "(Lui demander des nouvelles de Loïc, qui dort sur les sièges)", "do": "close"}])
+	await step.call("dialogue")
+	game._close_dialog()
+	# 5. téléphone
+	game.toggle_phone()
+	for t in ["daily", "demandes", "messages", "clients", "stock", "bank"]:
+		game.ui.show_tab(t)
+		await step.call("tel_" + t)
+	game.toggle_phone()
+	# 6. métro, carte, pause, réglages
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	game.open_metro("gares")
+	await step.call("metro")
+	game.close_metro()
+	game.open_pause()
+	await step.call("pause")
+	game.pause_menu.show_page("settings")
+	var tabs = game.pause_menu.settings_panel.tabs
+	for i in range(tabs.get_tab_count()):
+		tabs.current_tab = i
+		await step.call("reglages_%d" % (i + 1))
+	game.close_pause()
+	for f in all:
+		print("  …  ", f)
+	_check(all.is_empty(), "[%s] aucun texte hors écran, hors de son panneau ou coupé (%d défaut(s) sur %d états)" % [tag, all.size(), states.size()])
