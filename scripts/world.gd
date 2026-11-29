@@ -1437,6 +1437,7 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 	lb.name = "Enseigne"
 	if type in ["cafe", "boulangerie", "epicerie"]:
 		var aw := box(self, Vector3(x, 2.5, face_z + normal * 0.55), Vector3(SHOP_W + 0.2, 0.04, 1.05), st["awning"], false)
+		add_rain_shelter(Rect2(x - SHOP_W * 0.5 - 0.1, minf(face_z, face_z + normal * 1.05), SHOP_W + 0.2, 1.05), 2.3)   # sous le store
 		aw.rotation.x = -0.32 * normal
 		box(self, Vector3(x, 2.33, face_z + normal * 1.04), Vector3(SHOP_W + 0.2, 0.18, 0.02), (st["awning"] as Color).darkened(0.15), false)
 	if type == "pharmacie":
@@ -1781,6 +1782,7 @@ func _laverie_rest(teal: Color, fr: Color) -> void:
 		text3d(self, "LAVERIE  7J/7", Vector3(10.2, 3.2, 8.72), 0.0055, Color(0.6, 0.95, 0.95), true, 6)
 	omni(Vector3(10.2, 3.5, 8.0), Color(1.0, 0.85, 0.5), 0.6, 5.0)
 	# auvent rayé
+	add_rain_shelter(Rect2(6.7, 7.9, 6.8, 1.1), 2.35)
 	for i in range(11):
 		var ax := 7.0 + i * 0.62
 		var c := Color(0.95, 0.95, 0.95) if i % 2 == 0 else teal.lightened(0.15)
@@ -1812,6 +1814,7 @@ func _laverie_rest(teal: Color, fr: Color) -> void:
 func _bus_stop() -> void:
 	var cx := -14.0
 	var z := 0.9
+	add_rain_shelter(Rect2(cx - 1.7, z - 0.8, 3.4, 1.6), 2.4)        # sous le toit de l'abribus
 	var dark := Color(0.15, 0.17, 0.2)
 	if model(self, "res://assets/props/abribus.glb", Vector3(cx, 0, z), PI, 70.0) != null:
 		solid_box(Vector3(cx, 1.2, z - 0.7), Vector3(3.3, 2.4, 0.06))      # dos vitré
