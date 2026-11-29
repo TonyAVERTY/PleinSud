@@ -31,15 +31,15 @@ Mesures en rendu réel : fenêtre 1280×720, Intel Iris Xe, renderer Compatibili
 - **HUD et menus** (`sonde_hud`, 17 états : accueil, mission, objectif le plus long, dialogue long à trois réponses, six onglets du téléphone, métro, pause, cinq onglets de réglages) en 1280×720, 1920×1080, 1280×1024 et 2560×1080. Aucun texte hors écran, hors de son panneau ou coupé ; les listes longues défilent.
 - **Première personne près des murs** : 0 image dans un mur. **Interactions à travers un mur** : refusées (ligne de vue vérifiée), devant la vitrine de la laverie comme de la graineterie.
 
-## 3. Problèmes établis par lecture du code ou sur capture, non corrigés
+## 3. Points mineurs relevés sur capture ou par lecture du code, corrigés ensuite
 
-| Symptôme | Prio | Où | Pourquoi pas corrigé |
-|---|---|---|---|
-| Réglages → Commandes : la touche de « Sprinter (ou double appui sur Avancer) » sort de sa colonne (libellé trop long) | P3 | `scripts/settings_panel.gd` | Cosmétique, à trancher : raccourcir le libellé ou élargir la colonne |
-| Les annonces et sous-titres (texte blanc sans fond) se lisent mal sur fond clair (intérieur de la laverie, ciel) | P3 | `scripts/ui.gd` (toast) | Choix graphique : ajouter un fond léger ou une ombre portée au texte |
-| L'abri de bus, les auvents et l'entrée de métro ne protègent pas de la pluie | P3 | `scripts/world.gd` | Seuls les bâtiments et pièces fermées sont déclarés ; à ajouter si ça se voit en jeu |
-| Une patrouille en poursuite peut boucher une porte étroite (porte de la laverie : 1,30 m ; un agent : 60 cm) | P3 | `scripts/main.gd` (`_update_npcs`) | Comportement de poursuite voulu ; ne se produit plus au début de partie depuis la correction n° 8 |
-| Le tracé de la carte frôle le jambage de la porte du studio dans les virages | P3 | `scripts/map_plan.gd` | Le joueur glisse le long sans être bloqué ; seul un suivi très serré du tracé accroche |
+| # | Symptôme | Prio | Reproduction | Cause | Fichiers modifiés | Résultat du test |
+|---|---|---|---|---|---|---|
+| 12 | Réglages → Commandes : la touche de « Sprinter (ou double appui sur Avancer) » sort de sa colonne | P3 | Pause → Paramètres → Commandes | Libellé plus large que sa colonne de 230 px : il poussait la touche | `scripts/settings_panel.gd` | Les libellés longs passent à la ligne ; toutes les touches alignées sur deux colonnes. Test `mineurs` |
+| 13 | Annonces et sous-titres (texte blanc détouré) peu lisibles sur fond clair | P3 | Intérieur de la laverie ou ciel en fond, à l'arrivée d'une annonce de gare | Texte posé sans fond, contour fin | `scripts/ui.gd` | Voile sombre léger (55 %) derrière le texte. Test `mineurs` (lisibilité à confirmer à l'œil) |
+| 14 | Il pleut sous l'abribus, sous l'auvent de la laverie et sous les stores des commerces | P3 | Se mettre sous l'abribus de Gares par temps de pluie | Seuls les bâtiments et pièces fermées étaient déclarés comme abris | `scripts/world.gd` | Abribus, auvent de la laverie et stores déclarés comme abris (sous leur hauteur). Test `mineurs`. L'entrée de métro reste à ciel ouvert (escalier, le joueur n'y descend pas) |
+| 15 | Un agent en poursuite peut rester planté dans la porte d'une boutique et bloquer le passage | P3 | Poursuite par la patrouille alors que le joueur est dans la laverie (porte de 1,30 m) | Arrivé à portée, l'agent s'arrêtait où il était, y compris dans l'embrasure | `scripts/main.gd` | Arrivé à portée, il s'écarte du seuil des boutiques (85 cm) ; la porte reste franchissable. La porte du studio garde sa logique (l'agent peut l'ouvrir). Test `mineurs` |
+| 16 | Le tracé de la carte passe trop près des murs et des jambages (le joueur qui le suit frotte) | P3 | Suivre le tracé du studio vers le métro ou depuis la laverie | Grille mesurée avec un corps de 40 cm (le joueur en fait 70) ; les personnes immobiles (Loïc, les clients) n'étaient pas sur le plan | `scripts/map_plan.gd`, `scripts/main.gd` | Les cases qui touchent un obstacle coûtent plus cher : le tracé passe au milieu des passages, et il contourne les personnes qui restent à leur place (pas la patrouille ni les passants, qui bougent). Sur trois trajets de Gares : 35 points de contact avant, 0 après. Test `mineurs` |
 
 ## 4. Hypothèses non vérifiées
 
@@ -54,12 +54,12 @@ Mesures en rendu réel : fenêtre 1280×720, Intel Iris Xe, renderer Compatibili
 2. Vue de dos et de face dans le studio, l'escalier de métro et les encadrements de porte : la caméra ne doit ni traverser ni sauter ; le masquage du corps ne doit pas surprendre.
 3. Manette physique : menus, téléphone, métro, création du personnage, rendu de la main.
 4. Pluie : l'impression d'ensemble par les fenêtres du studio et la vitrine de la laverie ; pas de goutte coupée net au ras d'une façade.
-5. Lisibilité des annonces et du HUD en jeu, de jour comme de nuit.
+5. Lisibilité des annonces (nouveau voile sombre) et du HUD en jeu, de jour comme de nuit.
 6. Le début de partie joué d'une traite, sans aide, par quelqu'un qui ne connaît pas le jeu.
 7. Ombres, objets lointains et images par seconde dans la laverie.
 
 ## 6. Tests ajoutés
 
-`menus`, `camera`, `parcours0` / `parcours1` / `parcours2`, `pluie`, `sonde_hud` (en fenêtre), plus les sondes et captures `sonde_camera`, `sonde_yeux`, `sonde_zfight`, `shots_ombres`, `shots_interieurs`, `shots_pluie`. Tests adaptés : `view` (caméra indépendante), `survival` (récolte dans le sac).
+`menus`, `camera`, `parcours0` / `parcours1` / `parcours2`, `pluie`, `mineurs`, `sonde_hud` (en fenêtre), plus les sondes et captures `sonde_camera`, `sonde_yeux`, `sonde_zfight`, `shots_ombres`, `shots_interieurs`, `shots_pluie`. Tests adaptés : `view` (caméra indépendante), `survival` (récolte dans le sac).
 
-Suite complète au 2026-11-29 : 65 modes sur 65 (57 au départ, tous restés verts).
+Suite complète au 2026-11-29 : 66 modes sur 66 (57 au départ, tous restés verts).
