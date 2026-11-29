@@ -526,6 +526,15 @@ func _build_hud() -> void:
 
 	# bandeau de texte (au-dessus de l'inventaire)
 	_toast_panel = _bare_panel()
+	# annonces et sous-titres : voile sombre léger derrière le texte, lisible sur un mur clair ou le ciel
+	var veil := StyleBoxFlat.new()
+	veil.bg_color = Color(0.04, 0.05, 0.07, 0.55)
+	veil.set_corner_radius_all(6)
+	veil.content_margin_left = _s(14)
+	veil.content_margin_right = _s(14)
+	veil.content_margin_top = _s(6)
+	veil.content_margin_bottom = _s(6)
+	_toast_panel.add_theme_stylebox_override("panel", veil)
 	_toast_label = Style.outline(Style.wrap_label("", _s(Style.FS_BODY), Style.TEXT, _s(560)))
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_panel.add_child(_toast_label)

@@ -112,6 +112,7 @@ func _row(parent: Control, text: String, control: Control, label_width := 300) -
 	r.add_theme_constant_override("separation", 16)
 	var l := Style.label(text, Style.FS_BODY, Style.TEXT_2)
 	l.custom_minimum_size = Vector2(label_width, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART      # un libellé long passe à la ligne au lieu de pousser sa touche hors de la colonne
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r.add_child(l)
 	r.add_child(control)
