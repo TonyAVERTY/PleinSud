@@ -493,3 +493,24 @@
 - Test `impasses` : 96 combinaisons d'état, aucune consigne impossible, impasse annoncée seulement quand il n'y a plus rien. L'enchaînement du repère est vérifié aussi.
 - Test `posture` fiabilisé : il comparait l'œil à la hauteur nominale du modèle (1,70 m) avec 9 cm de marge, alors que les yeux réels au repos sont à 1,60–1,62 m selon la respiration de l'animation. Il échouait au hasard une fois sur deux, y compris sans ces changements. Il compare maintenant à la hauteur mesurée au repos.
 - Suite complète : 68 modes sur 68.
+
+## 2026-11-30 — Vie de quartier, lot 1 : pilote unique des PNJ qui marchent
+- Cadrage validé : `docs/CADRAGE_VIE_DE_QUARTIER.md` (8 lots ; sons CC0 à valider au téléchargement ; déclencheurs proposés ; lots 1 et 2 d'abord). Branche `feat/vie-de-quartier`.
+- Avant : rien ne décidait seul du mouvement d'un PNJ. La ronde de la patrouille (ligne droite, demi-tour instantané) était dans `rennes.update` ; un arrêt sec devant le joueur, dans une boucle de `main` ; la colère, dans `_update_npcs` ; les coups et le retour au calme, dans des tweens de `world.gd`.
+- `scripts/street_life.gd` : un seul pilote par personnage géré. Lui seul choisit la destination et écrit la position ; il se retire quand la colère, un coup reçu ou une scène prend la main, puis repart depuis l'endroit où est le personnage, sans glisser. L'animation reste celle de `NpcMotion`, déduite du déplacement réel : la cadence suit la distance parcourue au sol (écart mesuré 0,16 m/s).
+- Déplacement :
+  - chemin sur la grille praticable du quartier (celle de la carte, construite sur les vraies collisions) ;
+  - démarrage progressif (1,3 m/s²), freinage avant l'arrêt, virages en courbe ;
+  - pivot sur place pour un demi-tour (au plus 2,6 rad/s, plus de demi-tour instantané).
+- Évitement :
+  - le joueur planté sur le chemin : arrêt à 0,8 m sans poussée, puis contournement ;
+  - croisement : chacun tient sa droite ;
+  - passage étroit (porte de la laverie) : celui qui est encore dans l'espace dégagé s'écarte et laisse passer l'autre (vu de 3,5 m), et celui qui a cédé garde la priorité ensuite ;
+  - bloqué : nouvel itinéraire en contournant l'obstacle.
+- Porte du studio fermée ou verrouillée : personne n'entre (le pilote la respecte puisque le corps n'est pas poussé par la physique).
+- Parler à un passant ou à un agent : il finit son pas, s'arrête, se tourne vers le joueur, puis reprend sa routine.
+- Niveau de détail : image par image et évitement à moins de 30 m, une image sur deux jusqu'à 70 m, deux fois par seconde au-delà ou dans un quartier caché (la routine continue).
+- Patrouilles : rondes à cinq points sur le trottoir nord et le parvis, arrêts pour regarder autour, demi-tours en pivot.
+- `spawn_pedestrian()` crée un passant piloté (modèle humain, corps qui bloque le joueur) : prêt pour le lot 2.
+- Mesures (test `vie_rue`, Intel Iris Xe) : 36 personnages pilotés, moins de 1 ms par image (médiane). Tests `transit` et `violence` adaptés aux rondes.
+- Suite complète : 69 modes sur 69. Pas encore vu à la main ; la vidéo du lot est enregistrable avec `--autotest=film_vie_rue` (mode « Movie Maker » de Godot).
