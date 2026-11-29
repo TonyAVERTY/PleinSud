@@ -23,6 +23,34 @@ var moon: DirectionalLight3D
 var env: Environment
 var omnis: Array = []
 var rain: GPUParticles3D
+# Abris de la pluie : emprise au sol (x, z) et hauteur des bâtiments et des pièces intérieures. Les gouttes
+# qui traversent un toit y sont masquées (les collisions de particules n'existent pas en rendu Compatibility).
+var rain_shelters: Array = []            # [Rect2, hauteur]
+const RAIN_MAX_SHELTERS := 64
+var _rain_mat: ShaderMaterial
+var _rain_at := Vector3.INF
+const RAIN_SHADER := """
+shader_type spatial;
+render_mode unshaded, fog_disabled, cull_disabled;
+uniform vec4 color : source_color = vec4(0.7, 0.8, 1.0, 0.4);
+uniform int count = 0;
+uniform vec4 rects[64];
+uniform float tops[64];
+void fragment() {
+	vec3 w = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	for (int i = 0; i < 64; i++) {
+		if (i >= count) {
+			break;
+		}
+		vec4 r = rects[i];
+		if (w.x > r.x && w.x < r.z && w.z > r.y && w.z < r.w && w.y < tops[i]) {
+			discard;
+		}
+	}
+	ALBEDO = color.rgb;
+	ALPHA = color.a;
+}
+"""
 var _shader: Shader
 var _hit_tweens := {}
 var _hit_base := {}
@@ -673,6 +701,8 @@ func add_poi(id: String, zone_id: String, pname: String, activity: String, kind:
 		if p["id"] == id:
 			return
 	map_pois.append({"id": id, "zone": zone_id, "name": pname, "activity": activity, "kind": kind, "door": door, "inside": inside})
+	if inside.size != Vector2.ZERO:
+		add_rain_shelter(inside, 4.2)          # pièce visitable : pas de pluie sous son plafond
 
 
 func poi(id: String) -> Dictionary:
@@ -698,6 +728,54 @@ func set_zone(id: String) -> void:
 func follow(pos: Vector3) -> void:
 	# La pluie suit le joueur d'un quartier à l'autre.
 	rain.global_position = Vector3(pos.x, 12.0, pos.z)
+	if _rain_at == Vector3.INF or Vector2(pos.x - _rain_at.x, pos.z - _rain_at.z).length() > 4.0:
+		_update_rain_shelters(pos)
+
+
+func add_rain_shelter(r: Rect2, top: float) -> void:
+	rain_shelters.append([r, top])
+	_rain_at = Vector3.INF
+
+
+func _update_rain_shelters(pos: Vector3) -> void:
+	# Seuls les abris sous la zone de pluie (qui suit le joueur) sont transmis au shader, les plus proches d'abord.
+	_rain_at = pos
+	if _rain_mat == null:
+		return
+	var area := Rect2(pos.x - 32.0, pos.z - 12.0, 64.0, 24.0)
+	var near: Array = []
+	for s in rain_shelters:
+		var r: Rect2 = s[0]
+		if r.intersects(area):
+			near.append([r.get_center().distance_squared_to(Vector2(pos.x, pos.z)), r, s[1]])
+	near.sort_custom(func(a, b): return a[0] < b[0])
+	var rects := PackedVector4Array()
+	var tops := PackedFloat32Array()
+	rects.resize(RAIN_MAX_SHELTERS)
+	tops.resize(RAIN_MAX_SHELTERS)
+	var n := mini(near.size(), RAIN_MAX_SHELTERS)
+	for i in range(n):
+		var r2: Rect2 = near[i][1]
+		rects[i] = Vector4(r2.position.x, r2.position.y, r2.end.x, r2.end.y)
+		tops[i] = float(near[i][2])
+	_rain_mat.set_shader_parameter("rects", rects)
+	_rain_mat.set_shader_parameter("tops", tops)
+	_rain_mat.set_shader_parameter("count", n)
+	_rain_count = n
+
+
+var _rain_count := 0
+
+
+func rain_hidden_at(p: Vector3) -> bool:
+	# Même règle que le shader de la pluie (tests).
+	var mx: Variant = _rain_mat.get_shader_parameter("rects")
+	var tp: Variant = _rain_mat.get_shader_parameter("tops")
+	for i in range(_rain_count):
+		var r: Vector4 = mx[i]
+		if p.x > r.x and p.x < r.z and p.z > r.y and p.z < r.w and p.y < float(tp[i]):
+			return true
+	return false
 
 
 func set_shutters(open: bool) -> void:
@@ -903,12 +981,11 @@ func _rain() -> void:
 	rain.process_material = pm
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.008, 0.5, 0.008)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(0.7, 0.8, 1.0, 0.4)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.disable_fog = true
-	bm.material = m
+	var sh := Shader.new()
+	sh.code = RAIN_SHADER
+	_rain_mat = ShaderMaterial.new()
+	_rain_mat.shader = sh
+	bm.material = _rain_mat
 	rain.draw_pass_1 = bm
 	rain.position = Vector3(0, 12, 4.0)
 	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1126,6 +1203,7 @@ func _studio_window(sx: float) -> void:
 
 
 func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color: Color, face_z: float, normal: float, door_slot := 2) -> void:
+	add_rain_shelter(Rect2(cx - w * 0.5, cz - d * 0.5, w, d), h)      # pièces derrière les vitres : pas de pluie dedans
 	var wall := surf(kind, color, 0.9, 0.95, 0.4)
 	var bd := d - SHELL_T
 	var st: Dictionary = STYLES.get(facade_style, STYLES["gares"])
