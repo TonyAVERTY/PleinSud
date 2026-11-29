@@ -483,3 +483,13 @@
 - Sauvegarde : `stash` (cases) et `stash_lots`. Une ancienne sauvegarde démarre avec une armoire vide.
 - Corrigé au passage : `_can_act()` reprend la liste unique des menus ouverts (lot 1). Sans cela, choisir un objet avec 1 à 9 ou changer de vue restait possible derrière un panneau qui n'y figurait pas.
 - Tests : `armoire` (dépôt et reprise sans perte ni doublon, variétés, clés, armoire pleine, fermeture, fouille, objectif, sauvegarde, ancienne sauvegarde), `shots_armoire`, et l'état « armoire » dans `sonde_hud`. Suite complète : 67 modes sur 67.
+
+## 2026-11-29 — Objectifs : toujours une solution
+- Cadrage validé : `docs/CADRAGE_OBJECTIFS_SANS_IMPASSE.md` (impasse réelle : fin annoncée, décision de Tony). Branche `fix/objectifs-sans-impasse`.
+- L'objectif propose toujours la première action faisable : armoire, récolte, attente de la plante, replanter, acheter des graines à la Graineterie des Quais (République). L'achat n'est proposé que si la graine et le métro aller-retour restent payables sans passer sous −200 €. Sinon, l'impasse est annoncée.
+- Graines à acheter : le repère de la carte se pose sur la graineterie, puis sur le studio, puis se retire une fois la graine plantée (jamais à la place d'une mission ou d'un repère choisi).
+- Vente acceptée trop grosse sans moyen d'en refaire : il est conseillé d'annuler et de vendre ce qui reste à quelqu'un d'autre.
+- Objectifs du jour : « Replanter (20 €) » et « Commander des graines (Téléphone → Stock) » corrigés (prix et lieu faux). Une récolte prête plus tard dans la journée donne son heure au lieu de « Récolter » tout de suite. Sac presque plein : rappel de l'armoire.
+- Test `impasses` : 96 combinaisons d'état, aucune consigne impossible, impasse annoncée seulement quand il n'y a plus rien. L'enchaînement du repère est vérifié aussi.
+- Test `posture` fiabilisé : il comparait l'œil à la hauteur nominale du modèle (1,70 m) avec 9 cm de marge, alors que les yeux réels au repos sont à 1,60–1,62 m selon la respiration de l'animation. Il échouait au hasard une fois sur deux, y compris sans ces changements. Il compare maintenant à la hauteur mesurée au repos.
+- Suite complète : 68 modes sur 68.
