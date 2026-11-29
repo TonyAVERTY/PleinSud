@@ -136,6 +136,26 @@ func path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	return out
 
 
+func path_avoiding(from: Vector3, to: Vector3, avoid: Array, radius := 0.6) -> PackedVector3Array:
+	# Même itinéraire, en contournant des points occupés (un piéton arrêté, le joueur planté dans un passage).
+	var blocked: Array = []
+	for a in avoid:
+		var pa: Vector3 = a
+		var c0 := world_to_cell(pa)
+		var r := int(ceil(radius / CELL))
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var c := c0 + Vector2i(dx, dy)
+				if walkable(c) and not astar.is_point_solid(c) and cell_to_world(c).distance_to(Vector3(pa.x, cell_to_world(c).y, pa.z)) <= radius + CELL * 0.5:
+					if c != world_to_cell(from) and c != world_to_cell(to):
+						astar.set_point_solid(c, true)
+						blocked.append(c)
+	var out := path(from, to)
+	for c in blocked:
+		astar.set_point_solid(c, false)
+	return out
+
+
 static func path_length(pts: PackedVector3Array) -> float:
 	var d := 0.0
 	for k in range(1, pts.size()):

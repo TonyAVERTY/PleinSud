@@ -510,6 +510,8 @@ func update(delta: float, minutes: float) -> void:
 			pair[0].visible = on
 			pair[1].visible = not on
 	for p in patrol:
+		if bool(p.get("life", false)):
+			continue            # rondes confiées au pilote de la vie de rue (street_life.gd)
 		if hostile.has(p["key"]) or bool(p.get("hold", false)):
 			continue            # en colère, ou le joueur est sur son chemin : l'agent s'arrête au lieu de le pousser
 		var n: Node3D = p["node"]

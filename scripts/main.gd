@@ -270,6 +270,7 @@ var _last_clock_min := -1
 
 var world: Node3D
 var player: CharacterBody3D
+var life: StreetLife                # pilote unique des passants et des patrouilles (scripts/street_life.gd)
 var ui: CanvasLayer
 var pause_menu: CanvasLayer
 
@@ -295,6 +296,11 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	add_child(player)
 	player.position = world.spawn
+	life = StreetLife.new()
+	life.name = "VieDeRue"
+	add_child(life)
+	life.setup(self)
+	_adopt_patrols()
 	ui = UIScript.new()
 	add_child(ui)
 	ui.setup(offers)
@@ -1471,6 +1477,53 @@ func _zone_clamp(n: Node3D, np: Vector3) -> Vector3:
 
 const DOOR_KEEP_CLEAR := 0.85     # distance au seuil d'une boutique en deçà de laquelle un personnage hostile s'écarte
 var _shop_doors: Array = []
+
+
+# ---------- patrouilles : rondes sur le pilote de la vie de rue ----------
+
+const PATROL_ROUTES := {
+	# trottoir nord de Gares jusqu'au parvis de la gare : arrêts pour regarder autour, demi-tours en pivot
+	"police_1": [[Vector3(-8.0, 0, 1.3), PI / 2.0], [Vector3(2.5, 0, 1.2), -1.0], [Vector3(9.0, 0, 1.5), -PI / 2.0], [Vector3(13.6, 0, 2.6), -PI / 2.0], [Vector3(4.0, 0, 1.4), -1.0]],
+	"police_2": [[Vector3(-6.8, 0, 1.0), PI / 2.0], [Vector3(3.7, 0, 0.9), -1.0], [Vector3(10.2, 0, 1.1), -PI / 2.0], [Vector3(14.2, 0, 3.4), -PI / 2.0], [Vector3(5.2, 0, 1.0), -1.0]],
+}
+
+
+func spawn_pedestrian(key: String, kind: String, pos: Vector3, yaw: float, profile: String, routine: Array, opts := {}) -> Node3D:
+	# Passant piloté par la vie de rue : modèle humain animé, corps qui bloque le joueur (couche 2), routine.
+	var zid := Transit.zone_at(pos)
+	var parent: Node = world.rennes.roots.get(zid, world)
+	var n: Node3D = world.rennes._person(parent, pos, Color(0.5, 0.5, 0.55), yaw, kind, key)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shp := CylinderShape3D.new()
+	shp.radius = 0.28
+	shp.height = 1.75
+	cs.shape = shp
+	cs.position.y = 0.875
+	body.add_child(cs)
+	body.collision_layer = 2
+	body.collision_mask = 0
+	n.add_child(body)
+	world.rennes.extras[key] = n
+	life.adopt(key, n, profile, routine, opts)
+	return n
+
+
+func _adopt_patrols() -> void:
+	for pt in world.rennes.patrol:
+		var k: String = pt["key"]
+		if not PATROL_ROUTES.has(k):
+			continue
+		var r: Array = []
+		for st in PATROL_ROUTES[k]:
+			var task := {"to": st[0], "act": "look", "dur": Vector2(2.0, 4.5), "label": "ronde"}
+			if float(st[1]) != -1.0:
+				task["face"] = float(st[1])
+			else:
+				task["dur"] = Vector2(0.0, 0.6)
+			r.append(task)
+		pt["life"] = true
+		life.adopt(k, pt["node"], "patrouille", r, {"zone": "gares", "start": 1 if k == "police_1" else 2})
 
 
 func _shop_door_near(p: Vector3) -> Vector3:
@@ -2741,6 +2794,8 @@ const GREETERS := ["yanis", "ines", "nino", "nora", "theo", "laverie"]
 
 func _attend(key: String, seconds: float, gesture := "") -> void:
 	# Le PNJ fait face au joueur un moment et, si demandé, joue un geste (ex. policier qui tend la main).
+	if life != null and life.has(key):
+		life.hold(key, seconds)       # il finit son pas et s'arrête avant de se tourner vers toi
 	var mot: NpcMotion = world.motion_of.get(key)
 	if mot == null:
 		return
@@ -3368,7 +3423,7 @@ func map_plan(z: String) -> MapPlan:
 		# Les personnes qui restent à leur place (Loïc, les clients) comptent comme obstacles : le tracé les contourne.
 		# La patrouille et les passants bougent : ils ne figent pas le plan.
 		for k in world.rennes.extras:
-			if str(k).begins_with("police") or str(k).begins_with("foule_"):
+			if str(k).begins_with("police") or str(k).begins_with("foule_") or str(k).begins_with("pieton_"):
 				for c in (world.rennes.extras[k] as Node).get_children():
 					if c is StaticBody3D:
 						ex.append((c as StaticBody3D).get_rid())
@@ -4234,11 +4289,7 @@ func _process(delta: float) -> void:
 		_events_timer = 0.5
 		_check_events()
 	world.follow(player.global_position)
-	for pt in world.rennes.patrol:
-		# la patrouille s'arrête devant le joueur planté sur son chemin (corps statique déplacé = joueur poussé)
-		var pn: Node3D = pt["node"]
-		var tp: Vector3 = player.global_position - pn.global_position
-		pt["hold"] = Vector2(tp.x, tp.z).length() < 1.7 and signf(tp.x) == signf(float(pt["dir"]))
+	life.update(delta)               # passants et patrouilles : destination, pas, virages, évitement (dont le joueur)
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
 	_update_pursuit(delta)

@@ -679,8 +679,8 @@ func calm_npc(key: String) -> void:
 	if is_staggered(key):
 		(_hit_tweens[key] as Tween).kill()
 	n.rotation.z = 0.0
-	if key.begins_with("police") or key.begins_with("foule_"):
-		return
+	if key.begins_with("police") or key.begins_with("foule_") or key.begins_with("pieton_"):
+		return                  # passants et patrouilles : le pilote de la vie de rue reprend depuis là où ils sont
 	var tw := create_tween()
 	tw.tween_property(n, "position", _home_of(key), 1.2)
 	_hit_tweens[key] = tw
