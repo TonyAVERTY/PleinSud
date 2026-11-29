@@ -1162,7 +1162,6 @@ func refresh(st: Dictionary) -> void:
 	if _obj_label != null:
 		_refresh_hud_values()
 	_build_phone_content(st)
-	_fmt_tree(phone_body)
 
 
 func set_zone(zone_name: String) -> void:
@@ -1762,6 +1761,8 @@ func _build_phone_content(st: Dictionary) -> void:
 	foot.add_theme_constant_override("separation", Style.SP_12)
 	foot.add_child(Style.hint(GameSettings.key_text("toggle_phone"), "fermer", Style.TEXT_3))
 	phone_body.add_child(foot)
+	_fmt_tree(phone_body)        # prénom et accords, aussi quand on change d'onglet
+
 
 
 func _gauge(label: String, value: float, color: Color) -> Control:
