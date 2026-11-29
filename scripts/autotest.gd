@@ -173,6 +173,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_armoire(game)
 		"shots_armoire":
 			await _shots_armoire(game)
+		"impasses":
+			await _test_impasses(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -448,7 +450,10 @@ func _test_posture(game: Node) -> void:
 	_check(InputMap.has_action("crouch") and GameSettings.key_text("crouch") == "C", "action « S'accroupir » = C par défaut (remappable)")
 	p.global_position = Vector3(2.0, 0.05, 5.0)
 	await _frames(3)
-	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - p.hero.eye_stand) < 0.09, "debout : capsule 1,75 m, œil %.2f m (yeux du personnage au repos %.2f m, posture naturelle)" % [p.eye_height(), p.hero.eye_stand])
+	# l'œil suit les yeux réels du squelette au repos (1,60 à 1,62 m selon la respiration de l'animation d'attente),
+	# pas la valeur nominale du modèle (1,70 m) : l'ancien écart de 9 cm toléré tombait pile sur cette respiration
+	var rest: float = p._eye_stand_idle if p._eye_stand_idle > 0.0 else p.hero.eye_stand
+	_check(not p.crouching and absf(p.body_height - 1.75) < 0.01 and absf(p.eye_height() - rest) < 0.02 and p.eye_height() > 1.5 and p.eye_height() < 1.75, "debout : capsule 1,75 m, œil %.2f m (yeux mesurés au repos %.2f m, posture naturelle)" % [p.eye_height(), rest])
 	Input.action_press("crouch")
 	await _frames(25)
 	_check(p.crouching and absf(p.body_height - p.crouch_height) < 0.02 and p.eye_height() < p.hero.eye_stand * 0.7, "accroupi : capsule %.2f m, œil %.2f m" % [p.body_height, p.eye_height()])
@@ -7682,3 +7687,115 @@ func _shots_armoire(game: Node) -> void:
 	game.open_stash()
 	await _frames(20)
 	await _shot("armoire")
+
+
+func _test_impasses(game: Node) -> void:
+	# Toujours une solution : quel que soit l'état (graines, bac, sac, armoire, argent, vente acceptée),
+	# l'objectif donne une action faisable, ou annonce l'impasse quand il n'y en a vraiment plus.
+	var c = game.camp
+	var inv = game.inventory
+	var st = game.stash
+	game._spy_cd = 1.0e9
+	await _frames(3)
+	_read_all(game)
+	c.shutters_open = true
+	c.missions = {"laverie": {"state": "done", "step": 2, "day": 1, "done_day": 1}, "graineterie": {"state": "done", "step": 2, "day": 2, "done_day": 2},
+		"vetements": {"state": "done", "step": 2, "day": 3, "done_day": 3}}
+	c.map_target = ""
+	game.player.global_position = Vector3(0.0, 0.05, -4.0)
+	game._update_zone()
+	var k: String = c.demands.keys()[0]
+	var now := Campaign.abs_time(game.day, game.minutes)
+	var bad: Array = []
+	var n := 0
+	var seen_dead := 0
+	var seen_buy := 0
+	for seeds in [0, 1]:
+		for pot in ["empty", "growing", "ready"]:
+			for carried in [0, 5]:
+				for kept in [0, 5]:
+					for money in [-50, -195]:
+						for accepted in [false, true]:
+							c.classic_seeds = seeds
+							c.ingredients = {}
+							c.pot = {"state": pot, "yield": 6, "ready_at": (now + 600.0) if pot == "growing" else (now - 10.0 if pot == "ready" else 0.0), "ingredients": [], "care": 0, "care_day": 0}
+							if pot == "ready":
+								c.pot["state"] = "growing"          # prête : la date est passée
+							c.lots = []
+							c.stash_lots = []
+							inv.clear()
+							st.clear()
+							if carried > 0:
+								c.add_lot([], 3, carried, 1)
+							game._sync_stock()
+							if kept > 0:
+								st.add("brume", kept)
+								c.stash_put([{"id": 99, "ings": [], "quality": 3, "qty": kept, "day": 1}])
+							c.money = money
+							c.map_target = ""
+							game._seed_target_auto = false
+							for d in c.demands:
+								c.demands[d]["state"] = "new"
+							if accepted:
+								c.demands[k]["state"] = "accepted"
+								c.demands[k]["qty"] = 8
+							game._refresh()
+							var o: String = game._objective()
+							n += 1
+							var tag := "graines %d, bac %s, sac %d, armoire %d, %d €, vente %s : « %s »" % [seeds, pot, carried, kept, money, accepted, o]
+							var ready: bool = c.pot_ready(now)
+							var dead: bool = carried == 0 and kept == 0 and pot == "empty" and seeds == 0 and not game.seeds_affordable()
+							if o.strip_edges() == "":
+								bad.append("objectif vide · " + tag)
+							if "eplante" in o and seeds == 0 and not "Achètes-en" in o:
+								bad.append("replanter sans graine · " + tag)
+							if "écolte" in o and not ready and not "sera prête" in o:
+								bad.append("récolter une plante qui n'est pas prête · " + tag)
+							if "armoire du studio" in o and kept == 0:
+								bad.append("armoire vide citée · " + tag)
+							if "Achètes-en" in o and (seeds > 0 or not game.seeds_affordable()):
+								bad.append("achat de graines inutile ou impossible · " + tag)
+							if dead != ("Impasse" in o):
+								bad.append("impasse %s · %s" % ["non annoncée" if dead else "annoncée à tort", tag])
+							if "Achètes-en" in o:
+								seen_buy += 1
+								if c.map_target != "graineterie":
+									bad.append("repère absent de la graineterie · " + tag)
+							if dead:
+								seen_dead += 1
+	for b in bad:
+		print("  …  ", b)
+	_check(bad.is_empty(), "%d états : toujours une action faisable, impasse annoncée seulement quand il n'y a plus rien (%d défaut(s))" % [n, bad.size()])
+	_check(seen_buy > 0 and seen_dead > 0, "cas vus : acheter des graines (%d), impasse (%d)" % [seen_buy, seen_dead])
+	# l'enchaînement : graineterie → graine achetée → repère sur le studio → plantée → repère retiré
+	c.lots = []
+	c.stash_lots = []
+	inv.clear()
+	st.clear()
+	game._sync_stock()
+	c.classic_seeds = 0
+	c.ingredients = {}
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	c.money = -50
+	c.map_target = ""
+	game._seed_target_auto = false
+	for d in c.demands:
+		c.demands[d]["state"] = "new"
+	game._refresh()
+	_check(c.map_target == "graineterie" and "Graineterie des Quais" in game.map_guidance(), "repère posé sur la graineterie : « %s »" % game.map_guidance().replace("\n", " / "))
+	c.classic_seeds = 1
+	game._refresh()
+	_check(c.map_target == "studio" and "replante" in game._objective(), "graine achetée : repère sur le studio, « %s »" % game._objective())
+	c.classic_seeds = 0
+	c.pot = {"state": "growing", "yield": 6, "ready_at": now + 2880.0, "ingredients": [], "care": 0, "care_day": 0}
+	game._refresh()
+	_check(c.map_target == "" and not game._seed_target_auto, "plantée : repère retiré")
+	# un repère choisi par le joueur n'est pas remplacé
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	c.map_target = "vetements"
+	game._refresh()
+	_check(c.map_target == "vetements", "un repère choisi par le joueur reste en place")
+	# textes des objectifs du jour
+	c.build_daily(game.day)
+	var texts := " | ".join(c.daily["tasks"].map(func(t): return str(t["text"])))
+	_check(not "20 €" in texts and not "Téléphone → Stock" in texts and "Graineterie des Quais" in texts, "objectifs du jour : prix et lieu justes (%s)" % texts)
