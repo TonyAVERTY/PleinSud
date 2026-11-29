@@ -165,6 +165,10 @@ func run(game: Node, mode: String) -> void:
 			await _sonde_hud(game)
 		"mineurs":
 			await _test_mineurs(game)
+		"icones":
+			await _gen_icones(game)
+		"shots_barre":
+			await _shots_barre(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -2489,6 +2493,12 @@ func _test_inventory(game: Node) -> void:
 	await _frames(2)
 	_check(inv.count("brume") == 2 and inv.slots[0]["id"] == "brume", "après ramassage : Brume dans la case 1")
 	_check(game.ui.hotbar_slots.size() == 9, "HUD : 9 cases affichées")
+	var slot0: Control = game.ui.hotbar_slots[0]
+	var img0 := slot0.get_node("Img") as TextureRect
+	var img1 := (game.ui.hotbar_slots[1] as Control).get_node("Img") as TextureRect
+	_check(img0.texture != null and img0.texture == game.ui.item_icon("brume") and (slot0.get_node("Icon") as Label).text == "", "barre : image du sachet à la place de la lettre")
+	_check(img1.texture == null or not inv.is_empty(1), "barre : case vide sans image")
+	_check(game.ui.item_icon("cles") != null, "barre : icône des clés disponible")
 	_check(game.player.held_id == "brume", "case occupée sélectionnée : Brume dans la main gauche")
 	_check(game.player._hand_fp.get_child_count() == 1 and game.player._hand_tp.get_child_count() == 1, "modèle 3D tenu (1re et 3e personne)")
 	await _tap(KEY_2)
@@ -7416,3 +7426,112 @@ func _test_mineurs(game: Node) -> void:
 		total += hits
 		print("  …  tracé %s → %s : %d point(s) de contact sur %d segments" % [leg[0], leg[1], hits, path.size() - 1])
 	_check(total == 0, "tracés de la carte : aucun passage collé à un mur ou un jambage (%d)" % total)
+
+
+const ICON_DIR := "res://assets/ui/icones"
+
+
+func _mesh_aabb(n: Node) -> AABB:
+	var box := AABB()
+	var first := true
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
+func _gen_icones(_game: Node) -> void:
+	# Icônes de l'inventaire rendues depuis les modèles 3D tenus en main : fond transparent, vue de trois quarts.
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ICON_DIR))
+	for id in Inventory.defs():
+		var vp := SubViewport.new()
+		vp.size = Vector2i(512, 512)
+		vp.transparent_bg = true
+		vp.own_world_3d = true
+		vp.msaa_3d = Viewport.MSAA_4X
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(vp)
+		var env := Environment.new()
+		env.background_mode = Environment.BG_CLEAR_COLOR
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(1, 1, 1)
+		env.ambient_light_energy = 1.1
+		var we := WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+		var key := DirectionalLight3D.new()
+		key.light_energy = 1.7
+		key.rotation = Vector3(deg_to_rad(-45), deg_to_rad(35), 0)
+		vp.add_child(key)
+		var fill := DirectionalLight3D.new()
+		fill.light_energy = 0.45
+		fill.rotation = Vector3(deg_to_rad(-20), deg_to_rad(-140), 0)
+		vp.add_child(fill)
+		var rim := DirectionalLight3D.new()                 # contre-jour : détache les objets sombres du fond de la barre
+		rim.light_energy = 1.4
+		rim.rotation = Vector3(deg_to_rad(-15), deg_to_rad(180), 0)
+		vp.add_child(rim)
+		var m: Node3D = Inventory.model(id)
+		vp.add_child(m)
+		await _frames(2)
+		var bb := _mesh_aabb(m)
+		var center := bb.get_center()
+		var ext := maxf(bb.size.x, maxf(bb.size.y, bb.size.z))
+		var cam := Camera3D.new()
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.size = ext * 1.35
+		cam.near = 0.01
+		cam.far = 10.0
+		vp.add_child(cam)
+		var dir := Vector3(0.55, 0.75, 1.0).normalized()
+		cam.look_at_from_position(center + dir * (ext * 3.0 + 0.2), center, Vector3.UP)
+		cam.current = true
+		await _frames(8)
+		await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		img.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+		img = _icon_outline(img)
+		var path := "%s/%s.png" % [ICON_DIR, id]
+		img.save_png(ProjectSettings.globalize_path(path))
+		print("  …  icône %s : %s (objet %.3f m)" % [id, path, ext])
+		vp.queue_free()
+	_check(Inventory.defs().keys().all(func(k): return FileAccess.file_exists("%s/%s.png" % [ICON_DIR, k])), "une icône par objet de l'inventaire")
+
+
+func _icon_outline(img: Image) -> Image:
+	# Liseré clair de 2 px autour de l'objet : un objet sombre (les clés) reste lisible sur les cases sombres de la barre.
+	var out := img.duplicate() as Image
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			if img.get_pixel(x, y).a > 0.5:
+				continue
+			var near := 0.0
+			for dy in range(-2, 3):
+				for dx in range(-2, 3):
+					var qx := x + dx
+					var qy := y + dy
+					if qx >= 0 and qy >= 0 and qx < w and qy < h and img.get_pixel(qx, qy).a > 0.5:
+						near = maxf(near, 1.0 - (Vector2(dx, dy).length() - 1.0) / 2.0)
+			if near > 0.0:
+				var c := img.get_pixel(x, y)
+				var a := clampf(near, 0.0, 1.0) * 0.55
+				out.set_pixel(x, y, Color(0.92, 0.94, 0.97, maxf(c.a, a)))
+	return out
+
+
+func _shots_barre(game: Node) -> void:
+	# Barre d'inventaire : clés seules, weed en pile, case sélectionnée.
+	_size_from_args()
+	game.inventory.clear()
+	game.inventory.add("cles", 1)
+	game.inventory.add("brume", 6)
+	game.inventory.select(1)
+	game._emit_inventory()
+	await _frames(20)
+	await _shot("barre")

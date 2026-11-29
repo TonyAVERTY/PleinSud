@@ -468,3 +468,9 @@
 - Poursuite : un agent arrivé à portée ne reste plus planté dans l'embrasure d'une boutique, il s'écarte du seuil (85 cm). La porte du studio garde sa logique.
 - Tracé de la carte : les cases qui touchent un obstacle coûtent plus cher (le tracé passe au milieu des passages). Les personnes qui restent à leur place (Loïc, les clients) comptent comme obstacles ; la patrouille et les passants non. Sur trois trajets de Gares : 35 points de contact avec un mur ou un jambage avant, 0 après. Le test `missions` vérifie maintenant le passage par la porte sur tout le tracé, pas seulement aux virages.
 - Test `mineurs` pour les cinq points. Suite complète : 66 modes sur 66.
+
+## 2026-11-29 — Icônes de la barre d'inventaire
+- Branche `feat/icones-inventaire`. Les cases montrent une image de l'objet au lieu de sa lettre (la lettre reste en secours si une icône manque).
+- Icônes rendues depuis les modèles 3D tenus en main (`sachet.glb`, `cles.glb`) : fond transparent, vue de trois quarts, éclairage doux avec contre-jour, liseré clair de 2 px pour que les clés (métal noir) se détachent des cases sombres. Fichiers : `assets/ui/icones/<objet>.png` (128 px). Pour un nouvel objet : `--autotest=icones` (en fenêtre) régénère toutes les icônes.
+- Image en retrait dans la case : le numéro et la quantité restent lisibles. Captures avant/après en 1280×720 et 1920×1080 (`--autotest=shots_barre`).
+- Test `inventory` : image du sachet affichée à la place de la lettre, case vide sans image, icône des clés disponible. Suite complète : 66 modes sur 66.
