@@ -49,7 +49,15 @@ class Agent:
 	var frame := 0
 	var replans := 0
 	var log: Array = []         # ce qu'il a fait (observation, tests)
+	var parked := false         # rangé hors de la vue : le pilote ne s'en occupe plus du tout
+	var max_acc := 0.0          # mesures (tests) : plus forte accélération, plus fort freinage, rotation la plus rapide
+	var max_dec := 0.0
+	var max_turn := 0.0
+	var av_cap := 1.0e9         # évitement calculé une image sur deux : on garde le résultat entre-temps
+	var av_off := 0.0
 	var gave_way := ""          # à qui il vient de céder le passage : l'autre garde la priorité un moment
+	var desc_left := 0.0        # escalier du métro : longueur qui reste à descendre
+	var talk_with := ""         # en conversation avec ce personnage (il se tourne vers lui)
 	var gave_way_at := -100.0
 
 	func task() -> Dictionary:
@@ -67,6 +75,9 @@ var agents := {}            # clé -> Agent
 var _order := 0
 var paused := false
 var plans := 0             # itinéraires calculés (mesure du coût)
+var plan_fail := 0
+var plan_us := 0
+var prof := {}              # mesure : microsecondes par quartier et niveau de détail
 var _near := {}             # zone -> [[position, agent ou null]] (calculé une fois par image)
 
 
@@ -118,6 +129,94 @@ func hold(key: String, seconds: float) -> void:
 	a.log.append("parle")
 
 
+func push_task(key: String, task: Dictionary) -> void:
+	# Tâche ponctuelle qui passe tout de suite avant la routine (s'arrêter pour saluer quelqu'un, attendre son tour…).
+	var a: Agent = agents.get(key)
+	if a == null:
+		return
+	task["once"] = true
+	a.routine.insert(a.task_i + 1, task)
+	a.yield_to = null
+	_end_action(a)
+	_next_task(a)
+
+
+func set_routine(key: String, routine: Array) -> void:
+	# Nouvelle routine, prise tout de suite (le metteur en scène du quartier relance une scène).
+	var a: Agent = agents.get(key)
+	if a == null:
+		return
+	_end_action(a)
+	a.parked = false
+	a.routine = routine
+	a.task_i = -1
+	a.phase = "start"
+	a.path = PackedVector3Array()
+	a.yield_to = null
+	a.v = 0.0
+
+
+func is_parked(key: String) -> bool:
+	var a: Agent = agents.get(key)
+	return a == null or (bool(a.task().get("park", false)) and a.phase == "act")
+
+
+func release(key: String) -> void:
+	# Le personnage quitte le pilote (retour à sa place fixe, scène d'histoire durable…).
+	var a: Agent = agents.get(key)
+	if a == null:
+		return
+	_end_action(a)
+	_show(a, true)
+	agents.erase(key)
+
+
+func set_zone(key: String, zone: String) -> void:
+	var a: Agent = agents.get(key)
+	if a != null:
+		a.zone = zone
+		a.path = PackedVector3Array()
+
+
+func set_seated_chat(key: String, on: bool) -> void:
+	# Assis : alterner écoute et parole (terrasse).
+	var mot: NpcMotion = game.world.motion_of.get(key)
+	var a: Agent = agents.get(key)
+	if mot != null and a != null and a.phase == "act" and str(a.task().get("act", "")) == "sit":
+		mot.force_state = "sittalk" if on else "sit"
+
+
+func is_seated(key: String) -> bool:
+	var a: Agent = agents.get(key)
+	return a != null and a.phase == "act" and str(a.task().get("act", "")) == "sit"
+
+
+func is_talking(key: String) -> bool:
+	var a: Agent = agents.get(key)
+	return a != null and a.talk_with != ""
+
+
+func social_target(key: String) -> Node3D:
+	# Celui vers qui il se tourne (son interlocuteur), ou null.
+	var a: Agent = agents.get(key)
+	if a == null or a.talk_with == "" or not agents.has(a.talk_with):
+		return null
+	return agents[a.talk_with].node
+
+
+func is_hidden(key: String) -> bool:
+	var a: Agent = agents.get(key)
+	return a != null and not a.node.visible
+
+
+func _show(a: Agent, on: bool) -> void:
+	# Caché (entré dans un immeuble, descendu dans le métro) : invisible, et son corps ne bloque plus personne.
+	a.node.visible = on
+	for c in a.node.get_children():
+		if c is StaticBody3D:
+			(c as StaticBody3D).collision_layer = 2 if on else 0
+
+
 func take(key: String) -> void:
 	# Une scène de récit prend la main : le pilote n'écrit plus rien jusqu'à give_back().
 	var a: Agent = agents.get(key)
@@ -144,14 +243,14 @@ func update(delta: float) -> void:
 	var pz := Transit.zone_at(pp)
 	_near[pz] = [[pp, null]]
 	for b in agents.values():
-		if b.node == null or not is_instance_valid(b.node) or not b.node.is_visible_in_tree():
+		if b.parked or b.node == null or not is_instance_valid(b.node) or not b.node.is_visible_in_tree():
 			continue
 		if not _near.has(b.zone):
 			_near[b.zone] = []
 		_near[b.zone].append([b.node.global_position, b])
 	for a in agents.values():
-		if a.node == null or not is_instance_valid(a.node):
-			continue
+		if a.parked or a.node == null or not is_instance_valid(a.node):
+			continue                     # rangé (rentré chez lui, parti en métro) : rien à calculer
 		var ext := _external(a)
 		if ext != "":
 			if a.owner != ext:
@@ -175,17 +274,29 @@ func update(delta: float) -> void:
 				continue
 			var st: float = a.lod_acc
 			a.lod_acc = 0.0
+			var t0 := Time.get_ticks_usec()
 			_tick(a, st, false)
+			prof[a.zone + "/loin"] = int(prof.get(a.zone + "/loin", 0)) + Time.get_ticks_usec() - t0
 		elif d > NEAR:
 			a.lod_acc += delta
 			if a.frame % 2 != 0:
 				continue
 			var st2: float = a.lod_acc
 			a.lod_acc = 0.0
+			var t1 := Time.get_ticks_usec()
 			_tick(a, st2, false)
+			prof[a.zone + "/moyen"] = int(prof.get(a.zone + "/moyen", 0)) + Time.get_ticks_usec() - t1
 		else:
 			a.lod_acc = 0.0
+			var t2 := Time.get_ticks_usec()
+			var v0: float = a.v
+			var y0: float = a.node.rotation.y
 			_tick(a, delta, true)
+			if a.owner == "life":
+				a.max_acc = maxf(a.max_acc, (a.v - v0) / delta)
+				a.max_dec = maxf(a.max_dec, (v0 - a.v) / delta if v0 > 0.12 else 0.0)
+				a.max_turn = maxf(a.max_turn, absf(angle_difference(y0, a.node.rotation.y)) / delta)
+			prof[a.zone + "/près"] = int(prof.get(a.zone + "/près", 0)) + Time.get_ticks_usec() - t2
 
 
 func _external(a: Agent) -> String:
@@ -208,9 +319,14 @@ func _tick(a: Agent, dt: float, near: bool) -> void:
 	match a.phase:
 		"start":
 			_next_task(a)
+		"rise":
+			_rise(a, dt)
 		"act":
-			a.v = move_toward(a.v, 0.0, a.decel * 2.0 * dt)
 			var t := a.task()
+			if str(t.get("act", "")) == "descend" and a.desc_left > 0.0:
+				_descend(a, dt)
+				return
+			a.v = move_toward(a.v, 0.0, a.decel * 2.0 * dt)
 			if t.has("face") and a.v < 0.05:
 				a.yaw = rotate_toward(a.yaw, float(t["face"]), a.pivot * dt)
 				a.node.rotation.y = a.yaw
@@ -230,14 +346,70 @@ func _next_task(a: Agent) -> void:
 		a.phase = "act"
 		a.act_t = 5.0
 		return
+	if bool(a.task().get("once", false)):
+		a.routine.remove_at(a.task_i)          # tâche ponctuelle terminée : la routine reprend son cours
+		a.task_i -= 1
+		if a.routine.is_empty():
+			a.phase = "act"
+			a.act_t = 5.0
+			return
 	a.task_i = (a.task_i + 1) % a.routine.size()
 	a.phase = "go"
 	a.path = PackedVector3Array()
 	a.blocked_t = 0.0
 	a.replans = 0
+	var t := a.task()
+	if bool(t.get("park", false)):
+		# rangé hors de la vue (rentré chez lui, parti en métro) jusqu'à ce qu'on lui donne une nouvelle routine
+		_show(a, false)
+		a.phase = "act"
+		a.act_t = 1.0e9
+		a.parked = true
+		return
+	if t.has("from"):
+		# il sort d'un immeuble, ou remonte de l'escalier du métro
+		a.node.global_position = t["from"]
+		a.yaw = float(t.get("yaw", a.yaw))
+		a.node.rotation.y = a.yaw
+		a.v = 0.0
+		_show(a, true)
+		a.log.append(str(t.get("from_label", "sort")))
+		if t.has("rise_to"):
+			a.phase = "rise"
 
 
-func _plan(a: Agent, avoid: Array = []) -> bool:
+func _rise(a: Agent, dt: float) -> void:
+	# Remonte les marches du métro jusqu'au trottoir, à pas réguliers, puis reprend sa route.
+	var top: Vector3 = a.task()["rise_to"]
+	var pos: Vector3 = a.node.global_position
+	var d := top - pos
+	var step := 0.85 * dt
+	a.yaw = atan2(-d.x, -d.z) if Vector2(d.x, d.z).length() > 0.05 else a.yaw
+	a.node.rotation.y = a.yaw
+	if d.length() <= step:
+		a.node.global_position = top
+		a.phase = "go"
+		a.v = 0.6
+		return
+	a.node.global_position = pos + d.normalized() * step
+
+
+func _descend(a: Agent, dt: float) -> void:
+	# Descend l'escalier du métro : il avance en perdant de la hauteur, puis disparaît dans la station.
+	var t := a.task()
+	var dir: Vector3 = t["dir"]
+	var length: float = float(t.get("len", 2.4))
+	var drop: float = float(t.get("drop", 1.7))
+	var step := minf(0.85 * dt, a.desc_left)
+	a.yaw = atan2(-dir.x, -dir.z)
+	a.node.rotation.y = a.yaw
+	a.node.global_position += dir * step + Vector3(0.0, -drop / length * step, 0.0)
+	a.desc_left -= step
+	if a.desc_left <= 0.0:
+		_show(a, false)
+		a.log.append("descend dans le métro")
+
+func _plan(a: Agent, avoid: Array = [], radius := 0.6) -> bool:
 	var t := a.task()
 	if t.is_empty():
 		return false
@@ -247,8 +419,11 @@ func _plan(a: Agent, avoid: Array = []) -> bool:
 	plans += 1
 	var from: Vector3 = a.node.global_position
 	var to: Vector3 = t["to"]
-	var p: PackedVector3Array = pl.path_avoiding(from, to, avoid) if not avoid.is_empty() else pl.path(from, to)
+	var t0 := Time.get_ticks_usec()
+	var p: PackedVector3Array = pl.path_avoiding(from, to, avoid, radius) if not avoid.is_empty() else pl.path(from, to)
+	plan_us += Time.get_ticks_usec() - t0
 	if p.size() < 2:
+		plan_fail += 1
 		return false
 	if not _door_ok(p):
 		return false
@@ -283,6 +458,14 @@ func _arrive(a: Agent) -> void:
 	a.log.append(str(t.get("label", t.get("act", "idle"))))
 	var mot: NpcMotion = game.world.motion_of.get(a.key)
 	var act := str(t.get("act", "idle"))
+	if act == "descend":
+		a.desc_left = float(t.get("len", 2.4))
+	elif act == "vanish":
+		_show(a, false)                          # entre dans l'immeuble, dans la gare…
+	elif act == "talk":
+		a.talk_with = str(t.get("with", ""))
+	elif act == "sit" and mot != null:
+		mot.force_state = "sittalk" if bool(t.get("chat", false)) else "sit"
 	if mot != null and act.begins_with("gesture:"):
 		mot.play_gesture(act.trim_prefix("gesture:"))
 	elif mot != null and act.begins_with("prop:"):
@@ -296,7 +479,11 @@ func _arrive(a: Agent) -> void:
 
 
 func _end_action(a: Agent) -> void:
+	a.talk_with = ""
+	a.desc_left = 0.0
 	var mot: NpcMotion = game.world.motion_of.get(a.key)
+	if mot != null and mot.force_state in ["sit", "sittalk"]:
+		mot.force_state = ""                     # il se lève
 	if mot != null and str(a.task().get("act", "")).begins_with("prop:"):
 		mot.hide_all_props()
 
@@ -317,7 +504,9 @@ func _go(a: Agent, dt: float, near: bool) -> void:
 				a.act_t = 1.0
 			return
 	var pos: Vector3 = a.node.global_position
-	while a.idx < a.path.size() - 1 and _flat(pos, a.path[a.idx]) < 0.45:
+	# point de passage atteint, ou dépassé en arrondissant le virage (plus près du suivant que lui-même ne l'est) :
+	# on ne revient jamais en arrière chercher un point qu'on a coupé
+	while a.idx < a.path.size() - 1 and (_flat(pos, a.path[a.idx]) < 0.45 or _flat(pos, a.path[a.idx + 1]) < _flat(a.path[a.idx], a.path[a.idx + 1])):
 		a.idx += 1
 	var remain := _flat(pos, a.path[a.idx])
 	for k in range(a.idx, a.path.size() - 1):
@@ -330,10 +519,26 @@ func _go(a: Agent, dt: float, near: bool) -> void:
 	var want_yaw := atan2(-(look.x - pos.x), -(look.z - pos.z))
 	var vmax: float = a.vmax * float(a.task().get("speed", 1.0))
 	var tv := minf(vmax, sqrt(2.0 * a.decel * maxf(remain - 0.02, 0.0)))    # freine pour s'arrêter pile
-	if near:
-		var r := _avoid(a, pos, tv, want_yaw, dt)
-		tv = r[0]
-		want_yaw = r[1]
+	var seating: bool = str(a.task().get("act", "")) == "sit" and remain < 2.0    # dernier pas vers sa chaise, entre les siens
+	if near and not seating:
+		if (a.frame + a.order) % 2 == 0:
+			var tv_in := tv
+			var yaw_in := want_yaw
+			var r := _avoid(a, pos, tv, want_yaw, dt * 2.0)
+			tv = r[0]
+			want_yaw = r[1]
+			a.av_cap = tv if tv < tv_in else 1.0e9
+			a.av_off = angle_difference(yaw_in, want_yaw)
+			if a.yield_to != null:
+				return
+		else:
+			tv = minf(tv, a.av_cap)
+			want_yaw += a.av_off
+		if remain < 0.9 and a.blocked_t > 1.0:
+			a.v = 0.0                    # sa place est prise par quelqu'un : il s'arrête juste à côté
+			a.blocked_t = 0.0
+			_arrive(a)
+			return
 	var err := absf(angle_difference(a.yaw, want_yaw))
 	if err > 1.3:
 		tv = 0.0                     # demi-tour : il pivote d'abord, sur place
@@ -372,12 +577,8 @@ static func _flat(p: Vector3, q: Vector3) -> float:
 # ---------- évitement ----------
 
 func _others(a: Agent) -> Array:
-	# [position, agent ou null pour le joueur], dans le quartier de a
-	var out: Array = []
-	for o in _near.get(a.zone, []):
-		if o[1] != a:
-			out.append(o)
-	return out
+	# [position, agent ou null pour le joueur], dans le quartier de a (a lui-même compris : les boucles le sautent)
+	return _near.get(a.zone, [])
 
 
 func _priority(a: Agent, b: Agent) -> bool:
@@ -390,7 +591,7 @@ func _free(a: Agent, p: Vector3) -> bool:
 	if pl == null or not pl.walkable(pl.world_to_cell(p)):
 		return false
 	for o in _others(a):
-		if _flat(o[0], p) < 0.6:
+		if o[1] != a and _flat(o[0], p) < 0.6:
 			return false
 	return true
 
@@ -400,9 +601,9 @@ func _avoid(a: Agent, pos: Vector3, tv: float, want_yaw: float, dt: float) -> Ar
 	var right := a.right()
 	# Quelqu'un arrive en face par un passage étroit (porte) : on s'en aperçoit de loin, et celui qui est
 	# encore dans l'espace dégagé s'écarte avant que l'autre n'arrive sur lui.
-	for o in (_others(a) if a.frame % 6 == 0 else []):
+	for o in (_others(a) if (a.frame + a.order) % 8 == 0 else []):
 		var ob: Agent = o[1]
-		if ob == null or ob.v < 0.3 or ob.fwd().dot(fwd) > -0.3 or ob.yield_to == a or a.yield_to != null or _priority(a, ob):
+		if ob == null or ob == a or ob.v < 0.3 or ob.fwd().dot(fwd) > -0.3 or ob.yield_to == a or a.yield_to != null or _priority(a, ob):
 			continue
 		var rel0: Vector3 = o[0] - pos
 		rel0.y = 0.0
@@ -416,10 +617,14 @@ func _avoid(a: Agent, pos: Vector3, tv: float, want_yaw: float, dt: float) -> Ar
 	var bagent: Agent = null
 	var bplayer := false
 	for o in _others(a):
-		var rel: Vector3 = o[0] - pos
-		rel.y = 0.0
-		if rel.length() > 1.9:
+		if o[1] == a:
 			continue
+		var op: Vector3 = o[0]
+		var dx := op.x - pos.x
+		var dz := op.z - pos.z
+		if dx * dx + dz * dz > 3.61:
+			continue
+		var rel := Vector3(dx, 0.0, dz)
 		var ahead := rel.dot(fwd)
 		var lat := absf(rel.dot(right))
 		if ahead > 0.05 and ahead < 1.3 and lat < BODY and ahead < best:
@@ -438,10 +643,10 @@ func _avoid(a: Agent, pos: Vector3, tv: float, want_yaw: float, dt: float) -> Ar
 		return [tv, want_yaw]
 	if bplayer:
 		# le joueur est planté devant : on s'arrête à distance, puis on contourne
-		tv = 0.0 if best < 1.0 else minf(tv, 0.4)
+		tv = 0.0 if best < 1.15 else minf(tv, 0.35)   # marge : l'évitement n'est recalculé qu'une image sur deux
 		a.blocked_t += dt
 		if a.blocked_t > 1.6:
-			_reroute(a, [bpos])
+			_reroute(a, [bpos], 1.05)            # large détour : il ne frôle pas le joueur en passant
 		return [tv, want_yaw]
 	var b: Agent = bagent
 	var head_on: bool = b.v > 0.1 and b.fwd().dot(fwd) < -0.3
@@ -503,10 +708,10 @@ func _open_at(a: Agent, p: Vector3, right: Vector3) -> bool:
 	return _walk_ok(a, p + right * 0.85) and _walk_ok(a, p - right * 0.85)
 
 
-func _reroute(a: Agent, avoid: Array) -> void:
+func _reroute(a: Agent, avoid: Array, radius := 0.6) -> void:
 	a.blocked_t = 0.0
 	a.replans += 1
-	if _plan(a, avoid):
+	if _plan(a, avoid, radius):
 		a.log.append("contourne")
 	elif a.replans > 4:
 		_next_task(a)
