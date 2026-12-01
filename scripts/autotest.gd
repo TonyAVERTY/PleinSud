@@ -4429,11 +4429,13 @@ func _test_jump(game: Node) -> void:
 	_check(absf(game.player.global_position.y - y1) < 0.05, "pas de saut avec le téléphone ouvert")
 	game.toggle_phone()
 	await _frames(20)
-	_check(game.ui.fps_text().contains("FPS"), "HUD : FPS affichés (%s)" % game.ui.fps_text())
+	_check(not game.ui._fps_panel.visible, "FPS masqués par défaut")
+	GameSettings.set_show_fps(true)
+	await _frames(2)
+	_check(game.ui._fps_panel.visible and game.ui.fps_text().contains("FPS"), "HUD : FPS affichés à la demande (%s)" % game.ui.fps_text())
 	GameSettings.set_show_fps(false)
 	await _frames(2)
 	_check(not game.ui._fps_panel.visible, "FPS masquables dans les paramètres")
-	GameSettings.set_show_fps(true)
 
 
 func _test_pause(game: Node) -> void:

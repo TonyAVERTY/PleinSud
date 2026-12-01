@@ -49,7 +49,7 @@ var mouse_sens := 1.0
 var invert_y := false
 var hud_scale := 1.0
 var crosshair := true
-var show_fps := true
+var show_fps := false            # stats de rendu : réservées au réglage (Interface et souris)
 var camera_bob := true                   # léger balancement de la caméra en marchant (première personne)
 var reduce_motion := false               # « Mouvement réduit » : pas de glissement ni de fondu à l'ouverture des panneaux
 var fov := 75.0
@@ -62,6 +62,9 @@ var sfx := {}
 var _dirty := false
 var _dirty_t := 0.0
 var _last_test := 0.0
+
+
+const GAME_TITLE := "Plein Sud"
 
 
 func _ready() -> void:
@@ -77,6 +80,8 @@ func _ready() -> void:
 	_defaults_controls()
 	_load()
 	apply_bindings()
+	# Titre de la fenêtre. Le nom interne du projet (config/name) reste inchangé : il fixe le dossier des sauvegardes.
+	get_tree().root.title = GAME_TITLE
 	apply_audio()
 	apply_video()
 	_setup_sounds()
@@ -168,7 +173,7 @@ func _load() -> void:
 	invert_y = bool(c.get_value("ui", "invert_y", false))
 	hud_scale = clampf(float(c.get_value("ui", "hud_scale", 1.0)), 0.8, 1.5)
 	crosshair = bool(c.get_value("ui", "crosshair", true))
-	show_fps = bool(c.get_value("ui", "show_fps", true))
+	show_fps = bool(c.get_value("ui", "show_fps", false))
 	reduce_motion = bool(c.get_value("ui", "reduce_motion", false))
 	camera_bob = bool(c.get_value("ui", "camera_bob", true))
 	fov = clampf(float(c.get_value("ui", "fov", 75.0)), 60.0, 110.0)
@@ -521,7 +526,7 @@ func set_show_fps(v: bool) -> void:
 func reset_ui() -> void:
 	reduce_motion = false
 	camera_bob = true
-	show_fps = true
+	show_fps = false
 	fov = 75.0
 	fov_changed.emit()
 	mouse_sens = 1.0
