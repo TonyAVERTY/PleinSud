@@ -4365,8 +4365,26 @@ func _test_violence(game: Node) -> void:
 	game._check_window_spy(3.0)
 	_check(not game.npc_ai.has("police_1"), "volets fermés : le policier ne voit rien")
 	c.shutters_open = true
+	c.police["spy_warned_day"] = 0
+	var warn0: int = game.spy_warnings
 	game._check_window_spy(3.0)
-	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and not game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "fenêtre dégagée : il voit le plant, dégaine et va tirer")
+	_check(not game.npc_ai.has("police_1") and game.spy_warnings == warn0 + 1 and int(c.police["spy_warned_day"]) == game.day, "fenêtre dégagée, première fois : l'agent regarde sans intervenir")
+	_check("rideaux" in game.ui._toast_text, "l'avertissement dit quoi faire (« %s »)" % game.ui._toast_text.left(70))
+	game._spy_cd = 0.0
+	game._check_window_spy(3.0)
+	_check(not game.npc_ai.has("police_1") and game.spy_warnings == warn0 + 2, "le même jour : toujours un simple avertissement")
+	var spy_day: int = game.day
+	game.day = spy_day + 1           # le lendemain de l'avertissement
+	game._spy_cd = 0.0
+	game._check_window_spy(3.0)
+	game.day = spy_day
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and not game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "revu un autre jour après l'avertissement : il dégaine et va tirer")
+	var sv = c.get_script().new()
+	sv.from_dict(c.to_dict())
+	_check(int(sv.police["spy_warned_day"]) == spy_day, "avertissement du guet conservé dans la sauvegarde")
+	var old = c.get_script().new()
+	old.from_dict({"money": 10, "police": {"level": 1}})
+	_check(int(old.police["spy_warned_day"]) == 0, "ancienne sauvegarde : aucun avertissement compté")
 	# la suite vérifie la poursuite pour arrestation (weed en main / plant) : on repart d'un agent en mode arrestation
 	game._calm_all()
 	game._anger("police_1", false, false, true, true)

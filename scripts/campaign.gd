@@ -154,7 +154,7 @@ static func _departure_defaults() -> Dictionary:
 static func _police_defaults() -> Dictionary:
 	return {"level": 0, "ev1_day": 0, "ev2_day": 0, "control_pending": false, "control_done": false,
 		"summon_day": 0, "summon_status": "none", "interrupted": 0, "witness": "", "log": [],
-		"suspicion": 0, "searches": 0, "arrests": 0, "assaults": 0}
+		"suspicion": 0, "searches": 0, "arrests": 0, "assaults": 0, "spy_warned_day": 0}
 
 
 static func fmt(n: int) -> String:

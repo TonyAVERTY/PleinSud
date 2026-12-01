@@ -236,6 +236,7 @@ var _yc := {}
 var _arrest_cd := 0.0
 var _spy_t := 0.0
 var _spy_cd := 0.0
+var spy_warnings := 0             # avertissements du guet par la fenêtre (agent qui regarde sans intervenir)
 var _chase_on := false
 var _chase_arrested := false
 var _arrest_plant := false
@@ -1995,6 +1996,16 @@ func _check_window_spy(delta: float) -> void:
 	_spy_t = 0.0
 	_spy_cd = 60.0
 	camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
+	# Première fois (ou même jour que l'avertissement) : l'agent ralentit et regarde, rien de plus. Le joueur est prévenu
+	# de ce qu'il doit faire. Il n'intervient que s'il revoit le plant un autre jour.
+	var warned := int(camp.police.get("spy_warned_day", 0))
+	if warned == 0 or warned == day:
+		camp.police["spy_warned_day"] = day
+		spy_warnings += 1
+		_attend(spotter, 3.0, "")
+		GameSettings.play_sfx("nope")
+		ui.toast("Un agent a ralenti devant ta fenêtre et regarde à l'intérieur. Ferme les rideaux (ou les volets) quand un plant pousse : la prochaine fois, il ne se contentera pas de regarder.", 9.0)
+		return
 	if not camp.has_decision("police_saw_plant"):
 		camp.decide("police_saw_plant", day, "Un agent a vu ton plant par la fenêtre du studio.")
 	_anger(spotter, false, true, false, true)
@@ -4081,7 +4092,8 @@ func _use_spot(id: String) -> String:
 				return "shutters_close"
 			camp.shutters_open = true
 			world.set_shutters(true)
-			ui.toast("Tu ouvres les volets. Les toits de Rennes, la gare au loin, un train qui part.", 5.0)
+			var tip := "" if camp.curtains_closed else " Avec un plant dans le bac, pense aux rideaux : la rue voit à l'intérieur."
+			ui.toast("Tu ouvres les volets. Les toits de Rennes, la gare au loin, un train qui part." + tip, 7.0 if tip != "" else 5.0)
 			GameSettings.play_sfx("click")
 			_refresh()
 			return "shutters"
