@@ -271,6 +271,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_seeds(game)
 		"economie":
 			await _test_economy(game)
+		"depart":
+			await _test_depart(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -1683,6 +1685,81 @@ func _test_economy(game: Node) -> void:
 	_check(game._state()["customers"].has("lena"), "après le contact : Léna dans la liste des clients")
 
 
+func _sim_long_day(c, day: int) -> void:
+	# Joueur appliqué sur la durée : récolte, rachète une graine classique si besoin, replante, livre ce que le stock permet.
+	var now := Campaign.abs_time(day, 480.0)
+	if c.pot_ready(now):
+		var h: Dictionary = c.harvest(now)
+		if not h.is_empty():
+			c.add_lot(h["ings"], int(h["quality"]), int(h["qty"]), day)
+	if c.pot["state"] == "empty":
+		if c.classic_seeds < 1:
+			c.buy_seed(Variants.CLASSIC_ID)
+		c.plant(now, [])
+	for k in c.demands.keys():
+		var dm: Dictionary = c.demands[k]
+		if dm["state"] != "new" or int(dm["unit"]) <= 0 or c.total_qty() < int(dm["qty"]):
+			continue
+		c.accept(k, now)
+		c.complete(k, now + 60.0, day)
+
+
+func _test_depart(game: Node) -> void:
+	# Lot « fin atteignable » : la somme pour partir est réunie en quelques dizaines de jours, plus en milliers.
+	await _frames(5)
+	var B := Campaign.B
+	game.debt_end_enabled = false
+	# rendement : la technique progresse à chaque culture lancée, jusqu'au plafond
+	var y = Campaign.new()
+	_check(y.crops == 0 and y.next_yield() == B.HARVEST_YIELD, "première culture : %d unités" % B.HARVEST_YIELD)
+	y.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	y.plant(0.0, [])
+	_check(y.crops == 1 and int(y.pot["yield"]) == B.HARVEST_YIELD and y.next_yield() == B.HARVEST_YIELD + B.YIELD_PER_CROP, "chaque culture lancée améliore la suivante")
+	y.crops = 100
+	_check(y.next_yield() == B.HARVEST_YIELD_MAX, "rendement plafonné à %d unités" % B.HARVEST_YIELD_MAX)
+	var ys = Campaign.new()
+	ys.from_dict(y.to_dict())
+	_check(ys.crops == 100, "nombre de cultures conservé dans la sauvegarde")
+	var yo = Campaign.new()
+	yo.from_dict({"money": 50})
+	_check(yo.crops == 0, "ancienne sauvegarde : aucune culture comptée")
+	# simulation longue : jour où la somme est réunie, puis proposition de Yanis
+	var c = Campaign.new()
+	var reached := 0
+	var offered := 0
+	var log: Array = []
+	for day in range(1, 91):
+		_sim_long_day(c, day)
+		if reached == 0 and c.money >= B.DEPARTURE_GOAL:
+			reached = day
+		if day % 10 == 0:
+			log.append("j%d:%s" % [day, Campaign.fmt(c.money)])
+		c.new_day(day + 1)
+		if offered == 0 and c.departure["state"] == "offered":
+			offered = day + 1
+	print("  simulation longue : ", " ".join(log), " | somme réunie au jour ", reached, ", proposition au jour ", offered)
+	_check(reached >= B.ACT3_DAY and reached <= 45, "joueur appliqué : %s réunis entre le jour %d et le jour 45 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, reached])
+	# un prélèvement de loyer juste après peut repasser le solde sous la somme : la proposition suit de quelques jours
+	_check(offered > 0 and offered <= reached + 5, "Yanis propose une date peu après (jour %d)" % offered)
+	_check(c.money < B.GOAL_MONEY, "le million n'est pas exigé pour partir")
+	var msg := ""
+	for n in c.notifs:
+		if str(n["id"]).begins_with("yanis_depart"):
+			msg = str(n["text"])
+	_check("Pas le million" in msg and "Je te propose de venir" in msg, "le message de Yanis assume de partir sans le million")
+	var labels: Array = []
+	for n in c.notifs:
+		if str(n["id"]).begins_with("yanis_depart"):
+			for ch in n["choices"]:
+				labels.append(str(ch["label"]))
+	_check(labels.has("Je viens, c'est décidé") and labels.any(func(l): return "dernier coup" in l), "choix : partir ou tenter un dernier coup")
+	# HUD : départ tant que la somme n'est pas réunie, puis le million
+	game.camp.money = B.DEPARTURE_GOAL - 1
+	_check(game._goal_line().begins_with("Départ") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : objectif de départ (%s)" % game._goal_line())
+	game.camp.money = B.DEPARTURE_GOAL
+	_check(game._goal_line().begins_with("Million") and game.goal_target() == B.GOAL_MONEY, "HUD : somme réunie, le million redevient le rêve affiché")
+
+
 func _test_seeds(game: Node) -> void:
 	# Prix centralisés, graines (classique + variétés), boutique de République, parcours graine → plant → lot → vente.
 	await _frames(5)
@@ -2373,7 +2450,7 @@ func _test_intro(game: Node) -> void:
 	_check(c.notifs.size() == 2 and c.unread() == 2, "deux notifications non lues")
 	_check("−50,00 €" in str(c.notifs[0]["text"]) and "430 €" in str(c.notifs[0]["text"]), "notification bancaire conforme")
 	_check("balcon" in str(c.notifs[1]["text"]), "message de Yanis conforme")
-	_check(game.ui._goal_text.contains("1 000 000"), "HUD : objectif principal du million affiché")
+	_check(game.ui._goal_text.begins_with("Départ") and game.ui._goal_text.contains(Campaign.fmt(Balance.DEPARTURE_GOAL)) and game.ui._goal_target == Balance.DEPARTURE_GOAL, "HUD : la somme pour partir est l'objectif affiché (%s)" % game.ui._goal_text)
 	_check("notifications" in game.ui._objective, "objectif : regarder les notifications")
 	_check(not c.shutters_open and game.world.shutters.visible, "volets fermés au réveil")
 	_check(game.inventory.count("brume") == 0, "mains vides au départ")
@@ -3831,13 +3908,18 @@ func _test_fins(game: Node) -> void:
 	a.act = 3
 	a.rent_paid_count = 1
 	a.rent_due_day = 999
-	a.money = 999999
-	_check(not a.departure_ready(40), "999 999 € : pas encore")
-	a.money = 1000000
+	a.money = B.DEPARTURE_GOAL - 1
+	_check(not a.departure_ready(40), "%s : pas encore" % C.fmt(B.DEPARTURE_GOAL - 1))
+	a.money = B.DEPARTURE_GOAL
 	a.rent_status = "late"
-	_check(not a.departure_ready(40), "un million mais loyer en retard : Yanis ne propose rien")
+	_check(not a.departure_ready(40), "de quoi partir mais loyer en retard : Yanis ne propose rien")
 	a.rent_status = "pending"
-	_check(a.departure_ready(40), "un million et logement à jour : proposition possible")
+	_check(a.departure_ready(40), "%s et logement à jour : proposition possible, sans le million" % C.fmt(B.DEPARTURE_GOAL))
+	var a2 := C.new()
+	a2.act = 2
+	a2.rent_paid_count = 1
+	a2.money = B.DEPARTURE_GOAL * 3
+	_check(not a2.departure_ready(19), "avant l'acte 3, même riche : pas de proposition")
 	a.new_day(40)
 	_check(a.act == 4 and a.departure["state"] == "offered" and a.notifs.any(func(n): return str(n["id"]).begins_with("yanis_depart") and n["choices"].size() == 2), "acte 4 : Yanis propose une date (accepter ou rester)")
 	a.decline_departure(40)

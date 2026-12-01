@@ -411,7 +411,7 @@ func _state() -> Dictionary:
 		"goal": camp.goal_remaining(), "rent_total": camp.rent_total(), "rent_due_day": camp.rent_due_day,
 		"rent_status": camp.rent_status, "days_left": camp.days_left(day), "pot": camp.pot,
 		"yanis_debt": camp.yanis_debt, "can_call": camp.yanis_called_day != day,
-		"objective": _objective(), "goal_line": _goal_line(),
+		"objective": _objective(), "goal_line": _goal_line(), "goal_target": goal_target(),
 		"lots": camp.lots, "ingredients": camp.ingredients, "classic_seeds": camp.classic_seeds, "seed_shop_zone": Balance.SEED_SHOP_ZONE, "selected_lot": camp.selected_lot,
 		"customers": camp.known_state(), "malo": camp.malo, "nourrices": camp.nourrices, "promises": camp.promises,
 		"pending": camp.pending_choices(),
@@ -460,7 +460,14 @@ func _sync_world() -> void:
 
 
 func _goal_line() -> String:
+	# Tant que la somme pour partir n'est pas réunie, c'est elle qu'on suit ; ensuite, le million redevient le rêve affiché.
+	if camp.money < Balance.DEPARTURE_GOAL:
+		return "Départ : %s / %s" % [Campaign.fmt(camp.money), Campaign.fmt(Balance.DEPARTURE_GOAL)]
 	return "Million : %s / %s" % [Campaign.fmt(camp.money), Campaign.fmt(Balance.GOAL_MONEY)]
+
+
+func goal_target() -> int:
+	return Balance.DEPARTURE_GOAL if camp.money < Balance.DEPARTURE_GOAL else Balance.GOAL_MONEY
 
 
 func _objective() -> String:
@@ -2662,9 +2669,9 @@ func _show_ending(id: int) -> void:
 	camp.departure["ending"] = id
 	SaveManager.record_ending(id)
 	var data := {
-		1: ["FIN 1 — La dernière photo", "Le protagoniste meurt. Il avait un million, un ami, et une photo prise quelques secondes avant."],
+		1: ["FIN 1 — La dernière photo", "Le protagoniste meurt. Il avait %s, un ami, et une photo prise quelques secondes avant." % ("un million" if camp.money >= Balance.GOAL_MONEY else Campaign.fmt(camp.money))],
 		2: ["FIN 2 — À ta place", "Yanis est mort pour toi. Sur le balcon évoqué dans son tout premier message, il y a deux chaises. Une seule est occupée."],
-		3: ["FIN 3 — Plein Sud", "Tu as le million, un ami, une vue sur la mer. Il y a deux chaises sur le balcon, et tout le monde peut ouvrir la porte, avec un peu d'adresse."]}
+		3: ["FIN 3 — Plein Sud", ("Tu as le million" if camp.money >= Balance.GOAL_MONEY else "Tu n'as pas le million. Tu as %s" % Campaign.fmt(camp.money)) + ", un ami, une vue sur la mer. Il y a deux chaises sur le balcon, et tout le monde peut ouvrir la porte, avec un peu d'adresse."]}
 	_card(data[id][0], data[id][1], "", ["Menu principal", "Reprendre avant le départ"], func(i):
 		if i == 0:
 			go_to_menu()
@@ -3915,7 +3922,10 @@ func _plant_go(csv: String) -> void:
 			ings.append(x)
 	var now := Campaign.abs_time(day, minutes)
 	if camp.plant(now, ings):
-		ui.toast("Tu plantes %s. %s" % [Variants.name_of(ings), Variants.describe(ings)], 7.0)
+		var grow := ""
+		if camp.crops > 1:
+			grow = " Ta technique progresse : environ %d unités à la récolte." % int(camp.pot["yield"])
+		ui.toast("Tu plantes %s. %s%s" % [Variants.name_of(ings), Variants.describe(ings), grow], 8.0)
 		GameSettings.play_sfx("click")
 		_sync_world()
 	else:

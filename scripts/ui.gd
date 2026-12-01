@@ -137,6 +137,7 @@ var _opened := {}              # notifications dépliées dans le téléphone
 # valeurs mises en cache (le HUD peut être reconstruit si la taille change)
 var _objective := ""
 var _goal_text := ""
+var _goal_target := 1000000      # montant visé par la barre d'objectif (départ, puis million)
 var _money := 0
 var _stock := 0
 var _prompt_action_id := ""
@@ -313,7 +314,7 @@ func _build_hud() -> void:
 	sep.custom_minimum_size = Vector2(0, 1)
 	ov.add_child(sep)
 	var gr := HBoxContainer.new()
-	_goal_cap = Style.caption("Million")
+	_goal_cap = Style.caption("Départ")
 	_goal_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gr.add_child(_goal_cap)
 	_goal_label = Style.mono("", _s(Style.FS_CAPTION), Style.TEXT_2)
@@ -684,7 +685,7 @@ func _refresh_hud_values() -> void:
 	_hearts.set_value(_health)
 	_obj_label.text = _objective.to_upper() if _objective.length() <= 56 else _objective
 	var gp := _goal_text.split(" : ")
-	_goal_cap.text = gp[0].to_upper() if gp.size() > 1 else "MILLION"
+	_goal_cap.text = gp[0].to_upper() if gp.size() > 1 else "DÉPART"
 	_goal_label.text = gp[1] if gp.size() > 1 else _goal_text
 	_paint_money()
 	_update_hotbar()
@@ -1101,7 +1102,7 @@ func set_target_name(n: String) -> void:
 
 
 func _paint_money() -> void:
-	# solde : sodium au positif, rouge sous zéro (avec la jauge de découvert) ; barre « million » proportionnelle
+	# solde : sodium au positif, rouge sous zéro (avec la jauge de découvert) ; barre d'objectif proportionnelle (départ, puis million)
 	var neg := _money < 0
 	var col: Color = Style.ALERT if neg else Style.ACCENT
 	_money_label.text = Campaign.fmt(_money)
@@ -1110,7 +1111,7 @@ func _paint_money() -> void:
 	_debt_row.visible = neg
 	_debt_fill.anchor_right = clampf(float(-_money) / 200.0, 0.0, 1.0)
 	_goal_fill.color = col
-	_goal_fill.anchor_right = maxf(clampf(float(_money) / 1000000.0, 0.0, 1.0), 0.004)
+	_goal_fill.anchor_right = maxf(clampf(float(_money) / float(maxi(_goal_target, 1)), 0.0, 1.0), 0.004)
 	_goal_label.add_theme_color_override("font_color", Style.TEXT_2)
 
 
@@ -1193,6 +1194,7 @@ func refresh(st: Dictionary) -> void:
 	_last_state = st
 	_objective = str(st["objective"])
 	_goal_text = str(st["goal_line"])
+	_goal_target = int(st.get("goal_target", 1000000))
 	_money = int(st["money"])
 	_stock = int(st["stock"])
 	if _obj_label != null:
@@ -2271,7 +2273,7 @@ func _bank_view(st: Dictionary) -> void:
 		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), Style.FS_CAPTION, Style.TEXT_2))
 	card.add_child(v)
 	phone_body.add_child(card)
-	phone_body.add_child(Style.wrap_label("Objectif de fond : %s pour partir plein Sud." % Campaign.fmt(Campaign.B.GOAL_MONEY), Style.FS_CAPTION, Style.TEXT_2, 300))
+	phone_body.add_child(Style.wrap_label("Pour partir plein Sud : %s de côté, loyer à jour, et Yanis te propose une date (à partir de l'acte 3). Le million, c'est le rêve : personne ne t'oblige à l'attendre." % Campaign.fmt(Campaign.B.DEPARTURE_GOAL), Style.FS_CAPTION, Style.TEXT_2, 300))
 	if int(st["act"]) >= 3:
 		phone_body.add_child(Style.caption("Achats"))
 		var bc := Button.new()
