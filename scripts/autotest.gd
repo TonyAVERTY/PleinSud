@@ -4513,7 +4513,7 @@ func _test_jump(game: Node) -> void:
 	await _frames(20)
 	_check(not game.ui._fps_panel.visible, "FPS masqués par défaut")
 	GameSettings.set_show_fps(true)
-	await _frames(2)
+	await get_tree().create_timer(0.3).timeout   # le libellé se rafraîchit toutes les 0,25 s
 	_check(game.ui._fps_panel.visible and game.ui.fps_text().contains("FPS"), "HUD : FPS affichés à la demande (%s)" % game.ui.fps_text())
 	GameSettings.set_show_fps(false)
 	await _frames(2)
