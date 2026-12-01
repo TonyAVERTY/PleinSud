@@ -25,9 +25,9 @@ const ACTIONS := [
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const FPS_OPTIONS := [0, 30, 60, 120, 144]
 const QUALITY := [
-	{"name": "Faible", "msaa": Viewport.MSAA_DISABLED, "dir_shadows": false, "omni_shadows": false, "shadow_size": 1024, "fog": false, "glow": false, "rain": 0},
-	{"name": "Moyen", "msaa": Viewport.MSAA_2X, "dir_shadows": true, "omni_shadows": false, "shadow_size": 2048, "fog": true, "glow": true, "rain": 1200},
-	{"name": "Élevé", "msaa": Viewport.MSAA_4X, "dir_shadows": true, "omni_shadows": true, "shadow_size": 4096, "fog": true, "glow": true, "rain": 2500},
+	{"name": "Faible", "msaa": Viewport.MSAA_DISABLED, "dir_shadows": false, "omni_shadows": false, "shadow_size": 1024, "shadow_splits": 2, "fog": false, "glow": false, "rain": 0},
+	{"name": "Moyen", "msaa": Viewport.MSAA_2X, "dir_shadows": true, "omni_shadows": false, "shadow_size": 2048, "shadow_splits": 2, "fog": true, "glow": true, "rain": 1200},
+	{"name": "Élevé", "msaa": Viewport.MSAA_4X, "dir_shadows": true, "omni_shadows": true, "shadow_size": 4096, "shadow_splits": 4, "fog": true, "glow": true, "rain": 2500},
 ]
 const KEY_NAMES := {
 	KEY_SPACE: "Espace", KEY_SHIFT: "Maj", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_ENTER: "Entrée",
@@ -428,7 +428,11 @@ func _setup_sounds() -> void:
 		"siren": AudioGen.siren(),
 		"shot": AudioGen.shot(),
 		"glass": AudioGen.glass(),
-		"reload": AudioGen.reload(),
+		"reload": AudioGen.reload_sound(),          # pas « reload() » : nom déjà pris par Script.reload(), qui renvoyait un code d'erreur au lieu du son
+		"vent": AudioGen.wind(),
+		"carnet": AudioGen.notebook(),
+		"papier": AudioGen.paper(),
+		"chaise": load("res://assets/audio/chaise.wav") if ResourceLoader.exists("res://assets/audio/chaise.wav") else AudioGen.chair(),     # enregistrement CC0 (docs/CREDITS_ASSETS.md), sinon synthèse
 	}
 	for i in range(4):
 		var p := AudioStreamPlayer.new()

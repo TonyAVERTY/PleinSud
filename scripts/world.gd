@@ -510,6 +510,8 @@ func apply_quality() -> void:
 	# Réglages graphiques réels : ombres, brume, lueur, pluie.
 	var q: Dictionary = GameSettings.quality_params()
 	moon.shadow_enabled = q["dir_shadows"]
+	# 2 tranches d'ombre au lieu de 4 en Moyen : le décor n'est dessiné que deux fois dans la carte des ombres
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if int(q.get("shadow_splits", 4)) >= 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	for o in omnis:
 		o.shadow_enabled = q["omni_shadows"]
 	env.fog_enabled = q["fog"]
