@@ -106,6 +106,7 @@ var decisions: Array = []
 var fx := {}
 var memories: Array = []
 var yanis_calls := 0
+var yanis_chair := {"state": "none", "day": 0, "outcome": "", "kind": "", "mtp": false}    # l'appel la veille du loyer, la deuxième chaise
 var owns_car := false
 var car_zone := "gares"
 var has_crypto := false
@@ -133,9 +134,11 @@ func _init() -> void:
 		customers[k] = {"sat": c["sat"], "trust": c["trust"], "dep": c["dep"], "deliveries": 0, "last_day": 0,
 			"left": "none", "reviews": [], "favour_day": 0, "grudge_day": 0}
 	malo = {"conflict": 0, "stage": 0, "resolved": false, "history": [], "paid": 0, "repair_due": 0,
-		"meet_pending": false, "order_made": false, "order_day": 0, "met": false}
+		"meet_pending": false, "order_made": false, "order_day": 0, "met": false, "met_day": 0,
+		"page": {"state": "none", "day": 0, "outcome": "", "recalled": false}}     # la page du carnet emportée par le vent
 	friends = {"ines": {"trust": 0, "helps": 0, "met": false, "cafe": false, "locked_until": 0},
-		"nino": {"helps": 0, "met": false, "scene": false}}
+		"nino": {"helps": 0, "met": false, "scene": false, "met_day": 0,
+			"concert": {"state": "none", "day": 0, "outcome": "", "seen": false, "recalled": false, "nino": false}}}     # le concert de Charles-de-Gaulle
 	for s in B.NOURRICES:
 		nourrices[s] = {"hired": false, "stock": [], "trust": int(B.NOURRICES[s]["trust"]), "next_pay": 0, "suspended": false, "missed": 0}
 	police = _police_defaults()
@@ -709,8 +712,15 @@ func complete(k: String, now: float, day: int, prefer_lot := -1) -> Dictionary:
 	return res
 
 
-func _malo_delivery(dm: Dictionary, parts: Array, gain: int, now: float, day: int, q: int, wait: int) -> String:
+func malo_meet(day: int) -> void:
+	# première rencontre avec Malo : on note le jour (la page du carnet s'envole un des jours suivants)
+	if not bool(malo["met"]) or int(malo.get("met_day", 0)) == 0:
+		malo["met_day"] = day
 	malo["met"] = true
+
+
+func _malo_delivery(dm: Dictionary, parts: Array, gain: int, now: float, day: int, q: int, wait: int) -> String:
+	malo_meet(day)
 	if dm["special"] == "malo_order":
 		malo["paid"] = gain
 		var late := now > float(dm["deadline"])
@@ -1593,11 +1603,35 @@ func to_dict() -> Dictionary:
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
 		"customers": customers.duplicate(true), "malo": malo.duplicate(true), "promises": promises.duplicate(true),
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
-		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls,
+		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls, "yanis_chair": yanis_chair.duplicate(),
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
 		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true),
 	}
+
+
+func settle_events() -> void:
+	# Événements uniques (page de Malo, concert, appel de la veille du loyer) sauvegardés en cours de scène :
+	# au rechargement, ils ne se rejouent pas et ne doublent rien.
+	#   - la page au vent : Malo l'a ramassée lui-même ;
+	#   - le concert commencé : la foule l'a fini a cappella, sans le joueur (rappelé le lendemain comme tel) ;
+	#   - l'appel de Yanis coupé : on revient à l'état d'avant l'appel (il sonne de nouveau, ou on peut le rappeler).
+	var pg: Dictionary = malo["page"]
+	if str(pg["state"]) == "flying":
+		pg["state"] = "done"
+		pg["outcome"] = "ramassee_par_malo"
+	var cc: Dictionary = friends["nino"]["concert"]
+	if str(cc["state"]) == "live":
+		cc["state"] = "done"
+		cc["outcome"] = "voix"
+		cc["seen"] = false
+		if not has_decision("concert_voix") and not has_decision("concert_aide"):
+			decide("concert_voix", int(cc["day"]), "Le concert de Charles-de-Gaulle : la foule a fini la chanson a cappella.")
+	match str(yanis_chair["state"]):
+		"ringing":
+			yanis_chair["state"] = "none"
+		"en_appel":
+			yanis_chair["state"] = {"pickup": "none", "rappel": "later", "renoue": "vocal_lu"}.get(str(yanis_chair.get("kind", "")), "none")
 
 
 func _merge(dst: Dictionary, src: Variant) -> void:
@@ -1706,6 +1740,7 @@ func from_dict(d: Dictionary) -> void:
 			fx[k] = float(fd[k])
 	memories = Array(d.get("memories", []))
 	yanis_calls = int(d.get("yanis_calls", 0))
+	_merge(yanis_chair, d.get("yanis_chair", {}))
 	var dd: Variant = d.get("daily", null)
 	daily = {"day": 0, "tasks": []}
 	if typeof(dd) == TYPE_DICTIONARY:
@@ -1743,3 +1778,4 @@ func from_dict(d: Dictionary) -> void:
 	_merge(door, d.get("door", {}))
 	if bool(door.get("locked", false)):
 		door["open"] = false          # une porte verrouillée est forcément fermée
+	settle_events()

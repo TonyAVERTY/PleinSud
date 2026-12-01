@@ -112,7 +112,8 @@ func _anim(n: String) -> String:
 func _build_tree() -> void:
 	var root := AnimationNodeBlendTree.new()
 	var sm := AnimationNodeStateMachine.new()
-	var states := {"idle": "ual_idle", "talk": "ual_talk", "walk": "ual_walk_formal" if formal else "ual_walk", "jog": "ual_jog", "sprint": "ual_sprint"}
+	var states := {"idle": "ual_idle", "talk": "ual_talk", "walk": "ual_walk_formal" if formal else "ual_walk", "jog": "ual_jog", "sprint": "ual_sprint",
+		"sit": "ual_sit_idle", "sittalk": "ual_sit_talk"}      # assis : terrasse, banc, abribus (imposé par force_state)
 	for s in states:
 		var an := AnimationNodeAnimation.new()
 		an.animation = _anim(states[s])

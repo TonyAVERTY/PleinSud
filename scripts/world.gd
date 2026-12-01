@@ -510,6 +510,8 @@ func apply_quality() -> void:
 	# Réglages graphiques réels : ombres, brume, lueur, pluie.
 	var q: Dictionary = GameSettings.quality_params()
 	moon.shadow_enabled = q["dir_shadows"]
+	# 2 tranches d'ombre au lieu de 4 en Moyen : le décor n'est dessiné que deux fois dans la carte des ombres
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if int(q.get("shadow_splits", 4)) >= 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	for o in omnis:
 		o.shadow_enabled = q["omni_shadows"]
 	env.fog_enabled = q["fog"]
@@ -679,8 +681,8 @@ func calm_npc(key: String) -> void:
 	if is_staggered(key):
 		(_hit_tweens[key] as Tween).kill()
 	n.rotation.z = 0.0
-	if key.begins_with("police") or key.begins_with("foule_"):
-		return
+	if key.begins_with("police") or key.begins_with("foule_") or key.begins_with("pieton_"):
+		return                  # passants et patrouilles : le pilote de la vie de rue reprend depuis là où ils sont
 	var tw := create_tween()
 	tw.tween_property(n, "position", _home_of(key), 1.2)
 	_hit_tweens[key] = tw

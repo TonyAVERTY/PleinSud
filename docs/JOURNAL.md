@@ -493,3 +493,116 @@
 - Test `impasses` : 96 combinaisons d'état, aucune consigne impossible, impasse annoncée seulement quand il n'y a plus rien. L'enchaînement du repère est vérifié aussi.
 - Test `posture` fiabilisé : il comparait l'œil à la hauteur nominale du modèle (1,70 m) avec 9 cm de marge, alors que les yeux réels au repos sont à 1,60–1,62 m selon la respiration de l'animation. Il échouait au hasard une fois sur deux, y compris sans ces changements. Il compare maintenant à la hauteur mesurée au repos.
 - Suite complète : 68 modes sur 68.
+
+## 2026-11-30 — Vie de quartier, lot 1 : pilote unique des PNJ qui marchent
+- Cadrage validé : `docs/CADRAGE_VIE_DE_QUARTIER.md` (8 lots ; sons CC0 à valider au téléchargement ; déclencheurs proposés ; lots 1 et 2 d'abord). Branche `feat/vie-de-quartier`.
+- Avant : rien ne décidait seul du mouvement d'un PNJ. La ronde de la patrouille (ligne droite, demi-tour instantané) était dans `rennes.update` ; un arrêt sec devant le joueur, dans une boucle de `main` ; la colère, dans `_update_npcs` ; les coups et le retour au calme, dans des tweens de `world.gd`.
+- `scripts/street_life.gd` : un seul pilote par personnage géré. Lui seul choisit la destination et écrit la position ; il se retire quand la colère, un coup reçu ou une scène prend la main, puis repart depuis l'endroit où est le personnage, sans glisser. L'animation reste celle de `NpcMotion`, déduite du déplacement réel : la cadence suit la distance parcourue au sol (écart mesuré 0,16 m/s).
+- Déplacement :
+  - chemin sur la grille praticable du quartier (celle de la carte, construite sur les vraies collisions) ;
+  - démarrage progressif (1,3 m/s²), freinage avant l'arrêt, virages en courbe ;
+  - pivot sur place pour un demi-tour (au plus 2,6 rad/s, plus de demi-tour instantané).
+- Évitement :
+  - le joueur planté sur le chemin : arrêt à 0,8 m sans poussée, puis contournement ;
+  - croisement : chacun tient sa droite ;
+  - passage étroit (porte de la laverie) : celui qui est encore dans l'espace dégagé s'écarte et laisse passer l'autre (vu de 3,5 m), et celui qui a cédé garde la priorité ensuite ;
+  - bloqué : nouvel itinéraire en contournant l'obstacle.
+- Porte du studio fermée ou verrouillée : personne n'entre (le pilote la respecte puisque le corps n'est pas poussé par la physique).
+- Parler à un passant ou à un agent : il finit son pas, s'arrête, se tourne vers le joueur, puis reprend sa routine.
+- Niveau de détail : image par image et évitement à moins de 30 m, une image sur deux jusqu'à 70 m, deux fois par seconde au-delà ou dans un quartier caché (la routine continue).
+- Patrouilles : rondes à cinq points sur le trottoir nord et le parvis, arrêts pour regarder autour, demi-tours en pivot.
+- `spawn_pedestrian()` crée un passant piloté (modèle humain, corps qui bloque le joueur) : prêt pour le lot 2.
+- Mesures (test `vie_rue`, Intel Iris Xe) : 36 personnages pilotés, moins de 1 ms par image (médiane). Tests `transit` et `violence` adaptés aux rondes.
+- Suite complète : 69 modes sur 69. Pas encore vu à la main ; la vidéo du lot est enregistrable avec `--autotest=film_vie_rue` (mode « Movie Maker » de Godot).
+
+## 2026-11-30 — Vie de quartier, lots 2 et 3 : la rue de Gares, puis les autres quartiers
+- Lot 2 (`scripts/gares_life.gd`, metteur en scène de Gares : il donne des routines au pilote, ne déplace personne) :
+  - la passante pressée sort de son immeuble, lit le panneau des départs, regarde l'heure, file au métro et descend vraiment les marches avant de disparaître ;
+  - laverie : une habituée paie et part prendre son train ; un client lui laisse le passage à la porte, attend son tour, paie, plie son linge, rentre chez lui ;
+  - Claire et Malik se reconnaissent devant la laverie : elle ralentit, il fait deux pas, ils discutent dix-huit secondes (gestes, parole). On n'entend leurs répliques qu'à moins de 8 m, et les annonces de gare attendent la fin de la conversation ;
+  - le fleuriste travaille à sa charrette (devant les immeubles d'en face : Malo attend sur le parvis) ; un passant hésite devant les seaux et repart sans rien ;
+  - à moins de huit minutes d'un train, des voyageurs se pressent vers les quais.
+  - À la sortie du studio, les scènes s'enchaînent : une minute immobile suffit pour en suivre au moins trois (dix personnes avec une activité lisible dans le test). Vidéo d'une minute non coupée enregistrée avec le mode « Movie Maker » de Godot.
+- Nouvelles actions du pilote : sortir d'une porte, remonter ou descendre l'escalier du métro, disparaître dans un immeuble, s'asseoir (états assis ajoutés à NpcMotion), discuter à deux, tâches ponctuelles.
+- Corrigé : l'invite d'interaction affichait « Parler à Nino » pour tout personnage secondaire inconnu (les passants l'héritaient).
+- Lot 3 (`scripts/quartiers_life.gd`) :
+  - Charles-de-Gaulle : de 16 h à 16 h 50, les cinq étals se replient un par un (marchandise, auvent, puis le marchand s'en va par le métro) ; Nino apporte caisses et câbles sur la scène, puis tient le bord de scène jusqu'à 23 h ; le public arrive par petits groupes dès 16 h 40, prend une place libre devant la scène et repart vers 22 h 30. Les passants statiques sont devenus des clients qui vont d'étal en étal. L'objectif de l'acte 2 indique où trouver Nino quand il est au concert.
+  - République : un bus passe à l'arrêt sud ; on attend assis ou debout sous l'abribus, on se lève et on monte à son arrivée, d'autres en descendent ; il attend que tout le monde soit monté, et s'arrête si le joueur est sur la voie. Les passants des quais flânent et s'accoudent au parapet.
+  - Sainte-Anne : des groupes de deux ou trois arrivent (métro ou bout de la place), s'attablent chacun à sa chaise, parlent à tour de rôle, puis repartent table par table ; un serveur sort du café servir une table.
+  - Tout cela continue quand le joueur est ailleurs (le marché se replie même s'il est à Gares).
+- Corrigés dans le pilote en route : un point de passage coupé en arrondissant un virage n'est plus recherché en revenant en arrière (des passants tournaient autour de leur chaise) ; quelqu'un bloqué à moins d'un mètre de sa place s'arrête à côté ; détour d'un mètre autour du joueur.
+- Coût : 108 personnages pilotés, 0,73 ms par image (médiane, Intel Iris Xe). Les personnages rangés ne coûtent plus rien et l'évitement est recalculé une image sur deux.
+- Tests : `minute_gares`, `quartiers`, captures `shots_quartiers` ; tests de missions et de sauvegarde isolés de la vie de rue ; `manette`, `transit`, `vie_rue` rendus indépendants de la cadence d'images. Suite complète : 71 modes sur 71.
+- À vérifier à la main : le rendu des personnes assises (pose générique sur les chaises de terrasse), le bus (volume simple), la lisibilité des scènes à la manette et la tenue sur GTX 1050.
+
+## 2026-11-30 — Vie de quartier, lot 4 : la page du carnet de Malo
+- `scripts/malo_page.gd`. Le lendemain de la première rencontre avec Malo (ou plus tard), entre 10 h 30 et 13 h, si le joueur est à moins de 22 m de lui sur le parvis : Malo ouvre son carnet, une rafale (son de vent) lui arrache une page. Elle s'envole, virevolte, retombe devant le banc de la laverie, puis une seconde rafale la fait glisser sur le trottoir.
+- On peut la rattraper (« Ramasser la page qui s'envole ») et la lire : « Banc devant la gare : 2/5. Mouillé des deux côtés. », la machine n° 4 de la laverie, le pigeon suspect, les horaires de la patrouille.
+- Rapportée (« Rendre la page à Malo ») : il la reprend sans un mot, « Tu n'as rien lu. », tente de garder son sérieux, puis éclate de rire et referme son carnet d'un coup sec. Boîte de dialogue plutôt qu'une carte plein écran : on voit Malo pendant ce temps.
+- Si on passe son chemin, Malo traverse le parvis, ramasse sa page lui-même (pilote de la vie de rue, le temps du trajet) et revient à sa place. Gardée en poche jusqu'à minuit : elle est considérée comme gardée.
+- Un autre jour, la première fois qu'on lui reparle, Malo y fait allusion en une phrase, selon ce qui s'est passé. Une seule fois.
+- Le carnet est le même objet partout (`carnet.glb` dans la main gauche) et il a désormais un bruit : un claquement sec chaque fois que Malo le referme (à moins de 12 m). Le lot 7 le réutilisera dans les scènes finales.
+- Sauvegarde : `malo.page` (état, jour, issue, souvenir rappelé) et `malo.met_day`. Une ancienne sauvegarde reprend les valeurs par défaut ; la scène ne se rejoue jamais après rechargement.
+- Corrigé au passage : le fourgon de police caché gardait sa collision au milieu de la rue de Gares (mur invisible qui bloquait le joueur et la vue). Il ne bloque plus que lorsqu'il est là.
+- Claire et Malik se reconnaissent désormais d'un trottoir à l'autre (9,5 m) : sans le fourgon fantôme, leurs chemins passaient à 7 m l'un de l'autre.
+- Sons ajoutés (synthèse, comme le reste du jeu) : rafale de vent, feuille qui glisse, carnet qu'on referme.
+- Test `carnet` (les deux issues, page gardée, souvenir, une seule fois, rechargement) et captures `shots_carnet`.
+
+## 2026-11-30 — Vie de quartier, lot 5 : le concert de Charles-de-Gaulle
+- `scripts/concert_cdg.gd`. Une seule fois par partie, un soir entre 20 h et 21 h 15, quand le joueur reste quelques secondes devant la scène : la chanteuse annonce la dernière chanson. Au milieu du deuxième refrain, la sono se coupe (claquement, scène éteinte) ; la foule continue à chanter, et Nino appelle le joueur depuis le bord de la scène.
+- Invitation : le jour où on rencontre Nino, il envoie un message (« Demain soir, concert… ») et la scène attend le lendemain. Sans l'avoir rencontré, on peut tomber dessus en passant.
+- Version « aider » : l'enceinte de secours est au stand de l'asso (nouveau stand, de l'autre côté de l'esplanade). On la porte (visible à la première personne et en vue extérieure). En traversant, les spectateurs sur le chemin s'écartent. On la branche au bord de la scène : le groupe reprend en mesure avec la foule, la scène se rallume, et tout le public se retourne vers le joueur avant de revenir à la scène. Dernier accord, applaudissements, Nino te désigne au micro.
+- Version « rester » : sans enceinte au bout de 40 s, le morceau finit avec les seules voix du quartier (bras levés, téléphones), puis les applaudissements. Si on quitte l'esplanade en pleine coupure, la foule finit sans nous.
+- Après la scène, le concert est fini pour le soir : plus de musique, le public repart.
+- Le lendemain, le premier passant croisé de près en parle de lui-même, selon la version (« C'est toi, avec l'enceinte… », « J'en ai encore des frissons », « Tu as raté un truc… »). Une seule fois. Nino a aussi sa phrase la première fois qu'on lui reparle.
+- Musique : jusqu'ici, le concert était muet. Un morceau de 4 mesures (groupe) et le refrain chanté par la foule (voix synthétisées sur « a », hommes et femmes, un peu décalées) sont calculés en tâche de fond au lancement, joués en son spatialisé depuis la scène et le public. Près de la scène, la nappe de fond s'efface. Paroles en sous-titres (texte original). Synthèse, en attendant les sons CC0 du lot 8.
+- Deux musiciens sur la scène (chanteuse, guitariste), des projecteurs et un écran qui s'éteignent et se rallument.
+- Sauvegarde : `friends.nino.concert` (état, jour, version, vu ou non, souvenir rappelé) et `friends.nino.met_day`. La scène ne se rejoue jamais après rechargement.
+- Test `concert` (29 vérifications : invitation, coupure, les deux versions, départ en pleine scène, passage qui s'ouvre, gens qui se retournent, souvenir, rechargement). Vidéos `film_concert` (versions « aider » et `--version=voix`).
+- Pas vérifié à la main : le rendu sonore réel (le test sans écran ne joue pas le son), la lisibilité de l'enceinte portée en vue extérieure.
+
+## 2026-11-30 — Vie de quartier, lot 6 : l'appel remis à demain
+- `scripts/yanis_chair.gd`. Une seule fois par partie : le jour d'échéance du loyer (prélevé dans la nuit), à partir de 20 h, Yanis appelle. Deux réponses : décrocher, ou répondre par message « Je te rappelle après ».
+- Décrocher : « Demain, c'est ton loyer, hein ? Je voulais juste entendre ta voix. » Il retourne le téléphone et montre la deuxième chaise de son balcon (vert passé, coussin rayé, devant la porte-fenêtre : celle du décor de Montpellier).
+- Rappeler avant de dormir (depuis le téléphone) : même chaise, montrée au rappel.
+- Oublier : à minuit, la scène bascule. Au réveil, après le bandeau du matin, le vocal se joue (raclement de chaise, puis « Je voulais juste te montrer. Enfin… demain, si t'as le temps. ») ; il reste aussi dans les messages. On peut le rappeler tout de suite ou plus tard, et renouer : il montre la chaise quand même.
+- Montpellier, à la terrasse : si Yanis a montré la chaise, il désigne son balcon du menton, le regard s'y tourne, « Tu la vois mieux, en vrai ? », puis quatre secondes sans rien (pas de texte, pas de commande), et la conversation reprend. Fin 2 : sur le balcon, le texte rappelle que la chaise verte est celle qu'il t'avait montrée.
+- Conditions des fins inchangées : cet appel ne touche ni à l'amitié (qui débloque la confidence, donc la fin 2), ni à l'appel du jour, ni aux souvenirs que Yanis évoque au repas. Choix assumé pour respecter le cadrage.
+- Son ajouté (synthèse) : chaise traînée sur du carrelage.
+- Sauvegarde : `yanis_chair` (état, jour, issue, scène de Montpellier vue). Pas de second appel après rechargement.
+- Test `chaise` (29 vérifications : les trois issues, vocal remis à plus tard, appel du jour toujours possible, amitié inchangée, rechargement, Montpellier et son silence, fin 2) et captures `shots_chaise`.
+- Pas vérifié à la main : le son de la chaise, le tempo du silence à Montpellier.
+
+## 2026-12-01 — Vie de quartier, lot 7 : les scènes finales en personne
+- `scripts/epi_stage.gd` : l'épilogue se joue dans le décor de Montpellier au lieu d'une suite de cartes. `main.gd` garde les dialogues, les sous-titres et l'enchaînement des fins ; les conditions des trois fins sont inchangées.
+- Repas : une table de bistro et deux chaises en bord de terrasse. Yanis tire la chaise pour toi (même bruit de chaise qu'au lot 6), te fait signe, s'assoit en face ; puis les trois échanges du repas. Ensuite il se lève et part devant jusqu'au trépied.
+- Plage : à chaque essai, on te place dos au muret, Yanis cale le téléphone sur le trépied, lance le retardateur (bips), puis court. Essai 1 : il part trop tard et le cadrage est trop bas. Essai 2 : il glisse sur le sable. Essai 3 : il arrive à temps.
+- La photo est vraiment prise : une caméra posée sur le trépied rend la scène (corps du joueur compris, sans étiquette de nom), et c'est cette image qui s'affiche sur la carte (photos ratées, photo réussie, photo de la voiture en fin 3, « prise quelques secondes avant » en fin 1). Sans écran (tests), la carte garde la photo dessinée d'avant.
+- Fin 1 : Malo descend de la place vers la plage. « Je note tout, tu sais. » On se retourne : l'écharpe verte, le carnet (même modèle) qui se referme avec le même claquement qu'à Rennes. Le regard revient au visage de Yanis, qui n'a pas compris. Le bruit, l'écran qui s'éteint lentement, la musique coupée, le silence. Puis des souvenirs de la partie (appels de Yanis, page de Malo, concert, chaise), et la photo.
+- Fin 2 : Yanis reconnaît Malo (« C'est lui, hein ? »), avance sans courir et se place entre vous (« Malo, pose ça. »). Il tombe et reste au sol, un long silence, l'écran s'éteint. Puis sa phrase, les souvenirs, l'ellipse et le balcon, où l'on arrive désormais face à la chaise vide. Yanis n'est plus visible à la terrasse pendant la scène du balcon (il l'était avant).
+- Fin 3 : la photo réussie, Yanis va regarder le téléphone, puis le retour en voiture ; la carte « La photo » montre l'image prise sur la plage. Texte du ton chaleureux ajusté (« serrés l'un contre l'autre » au lieu de « de dos », qui ne correspondait plus à l'image).
+- Corrigé : le concert (lot 5) ajoutait un souvenir à la liste que Yanis évoque au repas ; il aurait pu dire « Tu te souviens du concert… » alors qu'il n'y était pas. Le concert n'y va plus ; il apparaît dans les souvenirs des fins tragiques.
+- Test `fins` adapté (scène jouée, chaise tirée, Yanis au trépied, trois photos, sous-titres) ; vidéos `film_epilogue --fin=1|2|3`.
+- Pas vérifié à la main : le rendu de la photo sur ta carte graphique (GTX 1050), la pose assise de Yanis (on le voit surtout de face), le rythme général.
+
+## 2026-12-01 — Vie de quartier, lot 8 : sons placés, sauvegardes, essais, performances
+- Sons placés dans l'espace (`scripts/world_sounds.gd`), calés sur l'action visible : cagettes rangées et auvent replié devant chaque étal du marché de Charles-de-Gaulle, roulettes du diable qui suivent le marchand qui part et Nino qui apporte le matériel, voix de deux connaissances à Gares (elles sortent d'eux deux, s'éloignent avec eux quand ils repartent puis s'éteignent), applaudissements qui partent du premier rang et gagnent le fond de l'esplanade. Synthèse pour l'instant ; un fichier `assets/audio/<nom>.ogg` (rideau, cagette, roulettes, murmure, murmure_b, applaudissements) remplace le son de synthèse sans toucher au code. Sons CC0 validés puis téléchargés (BigSoundBank, CC0 1.0) : rideau, roulettes, chaise et applaudissements, découpés en extraits WAV mono dans `assets/audio/` (détails et empreintes dans `docs/CREDITS_ASSETS.md`, originaux dans `Documents/PleinSud_sources/sons_bigsoundbank/`). La chaise (vocal de Yanis, repas à Montpellier) passe aussi par le fichier. Restent en synthèse, faute d'enregistrement qui colle : cagettes, voix des passants, musique et chœur du concert (ils doivent suivre la chanson des sous-titres), coupure de la sono.
+- Sauvegardes : les trois événements uniques enregistrent aussi leur début (`flying` pour la page de Malo, `live` pour le concert). Une partie sauvegardée en pleine scène puis rechargée ne la rejoue pas : la page est ramassée par Malo, le concert est fini a cappella sans le joueur (une seule issue enregistrée), l'appel de Yanis coupé revient à l'état d'avant l'appel. Le vocal pas encore écouté revient au réveil après rechargement, une seule fois. La nuit qui tombe pendant que Malo va chercher sa page clôt la scène et le rend à sa place.
+- Corrigé : l'appel de Yanis pouvait sonner en plein concert (les deux tombent le soir du loyer s'il coïncide) ; il attend la fin du concert.
+- Corrigé : au concert, un spectateur déjà écarté qui restait dans le passage (ou s'y glissait) pouvait bloquer le joueur qui porte l'enceinte (1 essai sur 4). Il se décale de nouveau tant qu'il gêne ; test `concert` passé 6 fois sur 6 ensuite.
+- Ombres en préréglage Moyen : 2 tranches au lieu de 4 (Élevé garde 4). Moins d'appels de rendu, ombres un peu moins fines au loin.
+- Test `evenements` (19 vérifications : rechargement en pleine scène, sommeil, changement de quartier, issues jamais doublées, amitié de Yanis inchangée). Vérifications de sons ajoutées aux tests `quartiers`, `minute_gares` et `concert`.
+- Mesure `perf_place` (fenêtre 1280 × 720, Moyen, Intel Iris Xe + i5-1235U ; pas de GTX 1050 ici) : Gares sortie du métro à 10 h 20,1 ms (50 images/s, 2369 appels de rendu, 10 personnes à moins de 40 m) ; Charles-de-Gaulle pendant le concert 16,0 ms (63 images/s, 21 personnes). À Gares, sans personnages 16,8 ms : le décor et ses ombres pèsent plus que les passants (environ 3 ms pour dix personnes). À lancer sur la GTX 1050 : `--autotest=perf_place --detail`.
+- Guide des scènes : `docs/GUIDE_SCENES.md`.
+- Suite complète : 73 tests sur 75 au premier passage ; `minute_gares` (une réplique entendue au lieu de deux) n'a pas échoué sur 3 relances ; `concert` corrigé (voir plus haut). Une fois, « des bras se lèvent » a échoué au concert, non reproduit en 9 relances.
+- Vidéos refaites avec les sons placés : une minute non coupée à Gares, le concert en mouvement.
+- Pas vérifié à la main : le rendu sonore réel (volumes, distance d'écoute), 60 images/s sur la GTX 1050.
+- Test `quartiers` (terrasse) : le premier groupe attablé repartait parfois avant que le second s'asseye, d'où un échec intermittent et l'erreur « index 1 sur un tableau » ; le test garde maintenant le premier groupe à table pendant l'attente.
+- Corrigé (antérieur au lot 8) : le son du rechargement d'arme n'était jamais joué. `AudioGen.reload()` appelait en réalité la méthode `reload()` du script, qui renvoie un code d'erreur ; renommée `reload_sound()`.
+- Suite complète : 75 tests sur 75, aucune erreur de script.
+
+## 2026-12-01 — Publication sur GitHub
+- Dérogation écrite par Tony : « Dérogation, push tout ». La branche `feat/vie-de-quartier` (lots 1 à 8) est fusionnée dans `main` et publiée avant la recette. Restent à vérifier sur ton PC : rendu sonore réel, photo de l'épilogue, 60 images/s sur la GTX 1050, pose assise de Yanis, enceinte portée en vue extérieure.
+- Dépôt public : https://github.com/TonyAVERTY/PleinSud (remote `github`). Forgejo reste le remote `origin`.
+- Historique de `main` et de la branche réécrit avant publication (fichier de descriptions d'images retiré, mentions d'outils reformulées). Sauvegarde de l'état d'avant : `Documents/GameProject_avant_nettoyage_2026-12-01.bundle`. Les autres branches locales et les branches `tmp/lot-*` de Forgejo gardent l'ancien historique et ne sont pas publiées.
+- Image `assets/textures/enseigne_ker_ecume.jpg` publiée telle quelle, avec ses métadonnées d'origine.

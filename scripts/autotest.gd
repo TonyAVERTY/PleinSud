@@ -19,6 +19,9 @@ var _game: Node = null
 
 const Wardrobe := preload("res://scripts/wardrobe.gd")
 
+const CDG_X_T := 200.0       # origine de Charles-de-Gaulle (sons du marché)
+
+
 func _check(cond: bool, label: String) -> void:
 	if cond:
 		print("  ok   : ", label)
@@ -78,6 +81,7 @@ func run(game: Node, mode: String) -> void:
 	if not ["violence", "tirs", "tirs_vue", "collisions"].has(mode):
 		game._spy_cd = 1.0e9
 	game.debt_end_enabled = mode == "decouvert"
+	game.yanis_chair.enabled = mode in ["chaise", "shots_chaise", "fins", "evenements"]     # l'appel de la veille du loyer ne vient pas gêner les autres tests
 	match mode:
 		"laverie", "arret":
 			await _test_sale(game, mode)
@@ -175,6 +179,34 @@ func run(game: Node, mode: String) -> void:
 			await _shots_armoire(game)
 		"impasses":
 			await _test_impasses(game)
+		"film_minute_gares":
+			await _film_minute_gares(game)
+		"shots_quartiers":
+			await _shots_quartiers(game)
+		"shots_carnet":
+			await _shots_carnet(game)
+		"carnet":
+			await _test_carnet(game)
+		"concert":
+			await _test_concert(game)
+		"chaise":
+			await _test_chaise(game)
+		"film_epilogue":
+			await _film_epilogue(game)
+		"shots_chaise":
+			await _shots_chaise(game)
+		"film_concert":
+			await _film_concert(game)
+		"quartiers":
+			await _test_quartiers(game)
+		"evenements":
+			await _test_evenements(game)
+		"minute_gares":
+			await _test_minute_gares(game)
+		"vie_rue":
+			await _test_vie_rue(game)
+		"film_vie_rue":
+			await _film_vie_rue(game)
 		"parcours1":
 			await _test_parcours1(game)
 		"parcours2":
@@ -211,6 +243,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_characters(game)
 		"perf":
 			await _perf_zones(game)
+		"perf_place":
+			await _perf_place(game)
 		"pnj":
 			await _shots_pnj(game)
 		"anims":
@@ -594,11 +628,10 @@ func _test_pad(game: Node) -> void:
 	await _frames(8)
 	var yaw0: float = p.rotation.y
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 1.0))
-	await _frames(20)
-	var turned: float = yaw0 - p.rotation.y
+	var turned: float = await _turn_rate(p, 0.4)          # rad/s, cumulé image par image (pas de saut à ±π)
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
 	await _frames(4)
-	_check(turned > 0.3, "stick droit vers la droite : le regard tourne à droite (%.2f rad)" % turned)
+	_check(turned > 0.5, "stick droit vers la droite : le regard tourne à droite (%.2f rad/s)" % turned)
 	var pitch0: float = p.pitch
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_Y, -1.0))
 	await _frames(15)
@@ -619,11 +652,10 @@ func _test_pad(game: Node) -> void:
 	Pad.set_look_sens(2.0)
 	yaw0 = p.rotation.y
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 1.0))
-	await _frames(20)
-	var turned2: float = yaw0 - p.rotation.y
+	var turned2: float = await _turn_rate(p, 0.4)
 	Input.parse_input_event(_ja(JOY_AXIS_RIGHT_X, 0.0))
 	await _frames(4)
-	_check(turned2 > turned * 1.4, "sensibilité ×2 : le regard tourne nettement plus vite (%.2f contre %.2f rad)" % [turned2, turned])
+	_check(turned2 > turned * 1.4, "sensibilité ×2 : le regard tourne nettement plus vite (%.2f contre %.2f rad/s)" % [turned2, turned])
 	# sensibilités horizontale et verticale indépendantes, courbe de réponse
 	Pad.set_look_sens(1.0)
 	Pad.set_look_sens_y(2.0)
@@ -2854,9 +2886,10 @@ func _test_transit(game: Node) -> void:
 	_check(game.zone == "cdg", "retour à Charles-de-Gaulle")
 	# l'ambiance de Charles-de-Gaulle change entre l'après-midi et la soirée
 	game.minutes = 14.0 * 60.0
-	w.rennes.update(0.0, game.minutes)
+	game.quartiers.update(0.016)                          # marché et concert sont menés par la vie des quartiers
 	_check(w.rennes.event_day.visible and not w.rennes.event_eve.visible, "CDG l'après-midi : marché")
-	w.rennes.update(0.0, 20.0 * 60.0)
+	game.minutes = 20.0 * 60.0
+	game.quartiers.update(0.016)
 	_check(not w.rennes.event_day.visible and w.rennes.event_eve.visible, "CDG le soir : concert")
 	# sauvegarde au milieu d'un quartier puis reprise
 	var sa: Vector3 = Vector3(600.0, 0.05, 5.0)
@@ -2869,10 +2902,11 @@ func _test_transit(game: Node) -> void:
 	# patrouille et annonces
 	game.player.global_position = Vector3(0, 0.05, 3.0)
 	game._update_zone()
-	var p0: float = w.rennes.extras["police_1"].position.x
+	var p0: Vector3 = w.rennes.extras["police_1"].position
 	for i in range(120):
+		game.life.update(0.1)             # la ronde est menée par le pilote de la vie de rue
 		w.rennes.update(0.1, 450.0)
-	_check(absf(w.rennes.extras["police_1"].position.x - p0) > 0.5, "la patrouille se déplace sur le trottoir")
+	_check(w.rennes.extras["police_1"].position.distance_to(p0) > 0.5, "la patrouille se déplace sur le trottoir")
 	_check("DÉPARTS" in w.rennes.board.text and "Paris" in w.rennes.board.text, "panneau des départs à jour")
 	_check("cinq minutes" in w.rennes.announcement(8.0 * 60.0 + 55.0), "annonce de gare 5 minutes avant un départ")
 	var pn: Node3D = w.rennes.extras["police_1"]
@@ -3748,25 +3782,43 @@ func _epi_run(game: Node, ending: int, tone_friend := 6) -> Array:
 	_stand_at_spot(game, "mtp_terrasse", 1.2)
 	await _frames(3)
 	_check(game.interaction_text == "S'attabler avec Yanis", "HUD : « %s »" % game.interaction_text)
+	var st = game.epi_stage
+	var cp: Vector3 = st.chair.global_position
 	game.interact()
+	_check(game.busy and not game.dialog_open, "Yanis va tirer une chaise (scène jouée, pas une carte)")
+	await _wait_secs(func(): return game.dialog_open, 25.0)
+	_check(st.log.has("assis") and st.chair.global_position.distance_to(cp) > 0.3 and "tire une chaise" in " ".join(st.said), "il tire la chaise pour toi, puis s'assoit en face")
 	var meal_n := await _epi_dialogs(game)
 	_check(meal_n == 3 and game.epi["step"] == "beach", "repas en terrasse (%d échanges), puis la mer" % meal_n)
+	await _wait_secs(func(): return st.yanis_at_tripod(), 40.0)
+	_check(st.yanis_at_tripod(), "Yanis se lève et part devant, jusqu'au trépied")
 	# retardateur : deux échecs
 	_stand_at_spot(game, "mtp_photo", 1.2)
 	await _frames(3)
 	game.interact()
 	await _epi_dialogs(game, 1)
-	_check(game.card_open and game.ui.card_photo == "failed1", "photo 1 : cadrage raté")
+	await _wait_secs(func(): return game.card_open, 25.0)
+	_check(game.card_open and game.ui.card_photo == "failed1" and st.log.has("flash"), "photo 1 : il part trop tard, cadrage raté")
 	game._on_card(0)
+	await _frames(3)
+	_stand_at_spot(game, "mtp_photo", 1.2)
 	await _frames(3)
 	game.interact()
 	await _epi_dialogs(game, 1)
-	_check(game.card_open and game.ui.card_photo == "failed2", "photo 2 : cadrage raté une seconde fois")
+	await _wait_secs(func(): return game.card_open, 25.0)
+	_check(game.card_open and game.ui.card_photo == "failed2", "photo 2 : il glisse sur le sable")
 	game._on_card(0)
 	await _frames(3)
+	_stand_at_spot(game, "mtp_photo", 1.2)
+	await _frames(3)
 	game.interact()
-	_check(game.card_open, "troisième essai : la scène de fin commence")
+	_check(game.dialog_open, "troisième essai : « %s »" % game.ui.dialog_text.left(50))
+	await _epi_dialogs(game, 1)
+	await _wait_secs(func(): return game.card_open or str(game.epi.get("step", "")) == "car", 60.0)
+	_check(st.photos.size() == 3 and st.log.has("photo 3"), "troisième essai joué sur la plage (%d photos)" % st.photos.size())
 	await _epi_cards(game, log)
+	for t in st.said:
+		log.push_front({"title": "", "text": str(t), "photo": "", "buttons": 0})        # sous-titres joués avant les cartes
 	return log
 
 
@@ -4302,6 +4354,7 @@ func _test_violence(game: Node) -> void:
 	_check(game.interact() == "shutters" and c.shutters_open and not w.shutters.visible, "volets rouverts")
 	var cp1: Node3D = w.actor("police_1")
 	cp1.global_position = Vector3(1.9, 0.0, 1.3)
+	w.actor("police_2").global_position = Vector3(-12.0, 0.0, 1.3)     # seul police_1 passe devant la fenêtre
 	game.player.global_position = Vector3(0.0, 0.05, -4.0)
 	c.curtains_closed = true
 	game._spy_cd = 0.0
@@ -4849,6 +4902,7 @@ func _read_all(game: Node) -> void:
 
 
 func _test_missions(game: Node) -> void:
+	_quiet_streets(game)
 	# Parcours : laverie (Gares, sans transport) puis graineterie (République, métro) jusqu'à l'échantillon ; sauvegarde.
 	var sp0 := SaveManager.slot_path(MISSION_SLOT)
 	if FileAccess.file_exists(MISSION_BACKUP):
@@ -7024,6 +7078,7 @@ func _sleep_night(game: Node, tag: String) -> void:
 
 
 func _test_parcours1(game: Node) -> void:
+	_quiet_streets(game)
 	var c = game.camp
 	var p = game.player
 	await _frames(4)
@@ -7799,3 +7854,1492 @@ func _test_impasses(game: Node) -> void:
 	c.build_daily(game.day)
 	var texts := " | ".join(c.daily["tasks"].map(func(t): return str(t["text"])))
 	_check(not "20 €" in texts and not "Téléphone → Stock" in texts and "Graineterie des Quais" in texts, "objectifs du jour : prix et lieu justes (%s)" % texts)
+
+
+func _route(game: Node, a, tasks: Array) -> void:
+	a.routine = tasks
+	a.task_i = -1
+	a.phase = "start"
+	a.path = PackedVector3Array()
+	a.yield_to = null
+
+
+func _test_vie_rue(game: Node) -> void:
+	# Lot 1 de la vie de quartier : pilote unique, pas, virages, évitement, porte, conversation, combat, coût.
+	var life = game.life
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	await _frames(4)
+	await _wait_until(func(): return game.map_plan("gares") != null, 30)
+	_check(life.has("police_1") and life.has("police_2") and game.world.rennes.patrol.all(func(pt): return bool(pt.get("life", false))), "patrouilles confiées au pilote de la vie de rue")
+	# ce test mesure le pilote seul : les scènes de la rue de Gares sont mises de côté
+	game.gares.process_mode = Node.PROCESS_MODE_DISABLED
+	game.gares.paused = true
+	for k in life.agents.keys():
+		if str(k).begins_with("pieton_"):
+			life.set_routine(k, [{"park": true}])
+	# 1. une patrouille sur sa ronde : démarrage progressif, virages sans à-coup, arrêts, pivots
+	p.global_position = Vector3(-2.0, 0.05, -3.0)          # dans le studio : hors de leur chemin
+	var a2 = life.get_agent("police_2")
+	var n2: Node3D = a2.node
+	var last_yaw: float = n2.rotation.y
+	var last_v: float = a2.v
+	var max_rate := 0.0
+	var max_acc := 0.0
+	var max_dec := 0.0
+	var turned := 0.0
+	var stops := 0
+	var was_moving := false
+	var speed_err := 0.0
+	var mot2 = game.world.motion_of.get("police_2")
+	var ronde_t := 0.0
+	var fr := 0
+	var prev_dt := 0.0
+	while ronde_t < 40.0:                                  # 40 s de ronde, quelle que soit la cadence d'images
+		await get_tree().process_frame
+		fr += 1
+		# l'état lu ici a été calculé pendant l'image précédente : on le rapporte à sa durée à elle
+		var dt := prev_dt
+		prev_dt = get_process_delta_time()
+		ronde_t += prev_dt
+		if dt <= 0.0:
+			continue
+		var y: float = n2.rotation.y
+		var dy := absf(angle_difference(last_yaw, y))
+		max_rate = maxf(max_rate, dy / dt)
+		turned += dy
+		last_yaw = y
+		max_acc = maxf(max_acc, (a2.v - last_v) / dt)
+		if last_v > 0.12:
+			max_dec = maxf(max_dec, (last_v - a2.v) / dt)     # les derniers centimètres au pas ne comptent pas
+		last_v = a2.v
+		if a2.v > 0.6:
+			was_moving = true
+		elif a2.v < 0.02 and was_moving:
+			stops += 1
+			was_moving = false
+		if mot2 != null and a2.v > 0.5 and fr > 30:
+			speed_err = maxf(speed_err, absf(mot2.speed - a2.v))
+	max_rate = a2.max_turn                                # mesuré par le pilote lui-même, avec son pas de temps
+	max_acc = a2.max_acc
+	max_dec = a2.max_dec
+	print("  …  ronde : %.1f rad tournés, %d arrêts, rotation max %.2f rad/s, accélération max %.2f, freinage max %.2f m/s², écart vitesse animée %.2f m/s" % [turned, stops, max_rate, max_acc, max_dec, speed_err])
+	_check(max_rate <= 3.5, "pas de demi-tour instantané : rotation au plus %.2f rad/s" % max_rate)
+	_check(max_acc <= 1.5 and max_dec <= 2.6, "démarrage et freinage progressifs (%.2f / %.2f m/s²)" % [max_acc, max_dec])
+	_check(stops >= 2 and turned > 2.5, "la ronde marque des arrêts et fait demi-tour en pivotant (%d arrêts, %.1f rad)" % [stops, turned])
+	_check(speed_err < 0.25, "la cadence animée suit la vitesse réelle au sol (écart %.2f m/s)" % speed_err)
+	# 2. le joueur se plante sur le chemin d'un agent : arrêt à distance, aucune poussée, contournement
+	var a1 = life.get_agent("police_1")
+	var n1: Node3D = a1.node
+	n1.global_position = Vector3(-5.0, 0.0, 1.3)
+	a1.yaw = -PI / 2.0
+	n1.rotation.y = a1.yaw
+	a1.v = 0.0
+	_route(game, a1, [{"to": Vector3(4.0, 0, 1.3), "act": "look", "dur": 1.0}])
+	p.global_position = Vector3(0.0, 0.05, 1.3)
+	p.velocity = Vector3.ZERO
+	await _frames(3)
+	var start: Vector3 = p.global_position
+	var closest := 9.0
+	var passed := false
+	var block_t := 0.0
+	while block_t < 20.0:
+		await get_tree().process_frame
+		block_t += get_process_delta_time()
+		closest = minf(closest, Vector2(n1.global_position.x - p.global_position.x, n1.global_position.z - p.global_position.z).length())
+		if n1.global_position.x > 2.0:
+			passed = true
+			break
+	var pushed: float = Vector2(p.global_position.x - start.x, p.global_position.z - start.z).length()
+	_check(closest >= 0.7 and pushed < 0.05, "l'agent s'arrête devant le joueur sans le pousser (au plus près %.2f m, joueur déplacé de %.3f m)" % [closest, pushed])
+	_check(passed and a1.log.has("contourne"), "puis il le contourne et reprend sa ronde (%s)" % str(a1.log.slice(-4)))
+	# 3. deux passants se croisent à la porte de la laverie (1,30 m)
+	p.global_position = Vector3(20.0, 0.05, 7.0)
+	var ins: Node3D = game.spawn_pedestrian("pieton_t1", "crowd_1", Vector3(13.6, 0.0, 10.6), PI, "presse", [{"to": Vector3(15.2, 0, 5.8), "act": "idle", "dur": 30.0}])
+	var out: Node3D = game.spawn_pedestrian("pieton_t2", "crowd_4", Vector3(15.6, 0.0, 6.0), 0.0, "presse", [{"to": Vector3(13.5, 0, 10.9), "act": "idle", "dur": 30.0}])
+	var ai = life.get_agent("pieton_t1")
+	var ao = life.get_agent("pieton_t2")
+	var min_d := 9.0
+	var jitter := 0
+	var lastvi := 0.0
+	var ok_in := false
+	var ok_out := false
+	for i in range(1800):
+		await get_tree().process_frame
+		min_d = minf(min_d, Vector2(ins.global_position.x - out.global_position.x, ins.global_position.z - out.global_position.z).length())
+		if i % 12 == 0 and OS.get_cmdline_user_args().has("--trace"):
+			print("  trace %d : sort (%.2f,%.2f) v%.2f %s %s | entre (%.2f,%.2f) v%.2f %s %s" % [i, ins.global_position.x, ins.global_position.z, ai.v, ai.phase, ai.yield_to != null, out.global_position.x, out.global_position.z, ao.v, ao.phase, ao.yield_to != null])
+		if (ai.v > 0.3) != (lastvi > 0.3):
+			jitter += 1
+		lastvi = ai.v
+		ok_out = ins.global_position.z < 7.0
+		ok_in = out.global_position.z > 9.6
+		if ok_in and ok_out:
+			break
+	print("  …  porte : journal sortant %s, entrant %s, %d changements marche/arrêt" % [str(ai.log), str(ao.log), jitter])
+	_check(ok_in and ok_out, "les deux passent la porte (l'un sort, l'autre entre)")
+	_check(min_d >= 0.45, "ils ne se traversent pas (au plus près %.2f m)" % min_d)
+	_check(jitter <= 8, "sans vibrer sur place (%d changements marche/arrêt)" % jitter)
+	_check((ai.log + ao.log).any(func(e): return e == "cède le passage" or e == "contourne") or min_d > 0.9, "l'un laisse passer l'autre")
+	# 4. on parle à un passant : il finit son pas, s'arrête, se tourne, puis repart
+	var cv: Node3D = game.spawn_pedestrian("pieton_t3", "crowd_2", Vector3(-6.0, 0.0, 4.6), -PI / 2.0, "flaneur", [{"to": Vector3(8.0, 0, 4.6), "act": "idle", "dur": 2.0}, {"to": Vector3(-6.0, 0, 4.6), "act": "idle", "dur": 2.0}])
+	var ac = life.get_agent("pieton_t3")
+	await _wait_until(func(): return ac.v > 0.8, 400)
+	p.global_position = cv.global_position + Vector3(2.0, 0.05, 1.5)
+	game._attend("pieton_t3", 3.0)
+	var stopped_at := -1
+	for i in range(120):
+		await get_tree().process_frame
+		if ac.v < 0.02 and stopped_at < 0:
+			stopped_at = i
+	var mc = game.world.motion_of.get("pieton_t3")
+	_check(stopped_at > 3 and stopped_at < 70, "il termine son pas et s'arrête (%d images)" % stopped_at)
+	_check(mc != null and mc.face_interest and mc.interest == p, "il se tourne vers le joueur")
+	var resumed := await _wait_until(func(): return ac.v > 0.5, 400)
+	_check(resumed and ac.owner == "life", "puis il reprend sa marche")
+	# 5. porte du studio fermée à clé : personne n'entre
+	game.camp.door["open"] = false
+	game.camp.door["locked"] = true
+	game.world.set_door(false)
+	var dv: Node3D = game.spawn_pedestrian("pieton_t4", "crowd_5", Vector3(0.5, 0.0, 0.6), 0.0, "presse", [{"to": Vector3(0.0, 0, -4.0), "act": "idle", "dur": 5.0}])
+	var deepest := 0.0
+	for i in range(360):
+		await get_tree().process_frame
+		deepest = minf(deepest, dv.global_position.z)
+	_check(deepest > -1.0, "porte verrouillée : il n'entre pas dans le studio (z min %.2f)" % deepest)
+	game.camp.door["locked"] = false
+	game.camp.door["open"] = true
+	game.world.set_door(true)
+	var entered := await _wait_until(func(): return dv.global_position.z < -2.5, 900)
+	_check(entered, "porte ouverte : il entre")
+	# 6. colère : le combat prend la main, le pilote n'écrit plus rien ; au calme, il repart sans glisser
+	var a1b = life.get_agent("police_1")
+	p.global_position = n1.global_position + Vector3(0.0, 0.05, 3.0)
+	game._anger("police_1", false, false, false)
+	await _frames(5)
+	_check(a1b.owner == "combat", "en colère : le pilote laisse la main au combat")
+	game._calm("police_1")
+	var max_jump := 0.0
+	var lastp: Vector3 = n1.global_position
+	for i in range(120):
+		await get_tree().process_frame
+		max_jump = maxf(max_jump, n1.global_position.distance_to(lastp))
+		lastp = n1.global_position
+	_check(a1b.owner == "life" and max_jump < 0.08, "calmé : il reprend sa ronde depuis là où il est (saut max %.3f m)" % max_jump)
+	# 7. coût : 30 passants supplémentaires, dont 10 dans un quartier caché
+	var pts := [Vector3(-8, 0, 4.2), Vector3(6, 0, 4.4), Vector3(9, 0, 6.0), Vector3(-4, 0, 6.4), Vector3(2, 0, 5.4)]
+	for i in range(20):
+		var a: Vector3 = pts[i % pts.size()]
+		var b: Vector3 = pts[(i + 2) % pts.size()]
+		game.spawn_pedestrian("pieton_c%d" % i, "crowd_%d" % (i % 8), a + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.4, 0.4)), 0.0, "flaneur", [{"to": b, "act": "idle", "dur": Vector2(1, 3)}, {"to": a, "act": "idle", "dur": Vector2(1, 3)}])
+	var cdg_o: Vector3 = Transit.ZONES["cdg"]["origin"]
+	var far0: Node3D = null
+	for i in range(10):
+		var n: Node3D = game.spawn_pedestrian("pieton_f%d" % i, "crowd_%d" % (i % 8), cdg_o + Vector3(-12.0 + i * 2.0, 0.0, 4.0), 0.0, "flaneur", [{"to": cdg_o + Vector3(-12.0 + i * 2.0, 0, -2.0), "act": "idle", "dur": 1.0}, {"to": cdg_o + Vector3(-12.0 + i * 2.0, 0, 6.0), "act": "idle", "dur": 1.0}])
+		if far0 == null:
+			far0 = n
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	p.global_position = Vector3(2.0, 0.05, 3.0)
+	await _frames(30)
+	var far_start: Vector3 = far0.global_position
+	life.paused = true
+	var plans0: int = life.plans
+	life.plan_us = 0
+	life.plan_fail = 0
+	life.prof.clear()
+	var total := 0
+	var worst := 0
+	var samples: Array = []
+	for i in range(240):
+		await get_tree().process_frame
+		var t0 := Time.get_ticks_usec()
+		life.paused = false
+		life.update(1.0 / 60.0)
+		life.paused = true
+		var us := Time.get_ticks_usec() - t0
+		total += us
+		worst = maxi(worst, us)
+		samples.append(us)
+	life.paused = false
+	var n_agents: int = life.agents.size()
+	samples.sort()
+	var med: float = samples[samples.size() / 2] / 1000.0
+	print("  …  itinéraires calculés pendant la mesure : %d (%d échecs, %.1f ms au total)" % [life.plans - plans0, life.plan_fail, life.plan_us / 1000.0])
+	var by_zone := {}
+	for k in life.agents:
+		var ag = life.agents[k]
+		var key2: String = "%s/%s/%s" % [ag.zone, "visible" if ag.node.is_visible_in_tree() else "caché", ag.phase]
+		by_zone[key2] = int(by_zone.get(key2, 0)) + 1
+	print("  …  répartition : %s" % str(by_zone))
+	var pr := {}
+	for k in life.prof:
+		pr[k] = "%.2f ms/image" % (float(life.prof[k]) / 240.0 / 1000.0)
+	print("  …  coût par quartier : %s" % str(pr))
+	print("  …  coût du pilote : %d personnages, médiane %.3f ms, moyenne %.3f ms, pire %.3f ms par image (Intel Iris Xe, i7 portable)" % [n_agents, med, total / 240.0 / 1000.0, worst / 1000.0])
+	_check(med < 1.5, "pilote de la vie de rue : moins de 1,5 ms par image (médiane) avec %d personnages" % n_agents)
+	_check(far0.global_position.distance_to(far_start) > 0.3, "un passant d'un quartier caché continue sa routine (suivi simplifié)")
+
+
+func _film_vie_rue(game: Node) -> void:
+	# Vidéo du lot 1 (avec --write-movie) : caméra fixe sur le parvis de Gares, face à la laverie.
+	# On y voit la patrouille marcher, s'arrêter, pivoter, et deux passants se croiser à la porte de la laverie.
+	_size_from_args()
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.minutes = 10.0 * 60.0
+	game.world.set_time(game.minutes)
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	p.global_position = Vector3(10.6, 0.05, 3.6)
+	var to: Vector3 = Vector3(15.0, 1.2, 8.6) - (p.global_position + Vector3(0, 1.6, 0))
+	p.rotation.y = atan2(-to.x, -to.z) + 0.25
+	p.set_pitch(-0.05)
+	p.controls_enabled = false
+	var secs := 30.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--secs="):
+			secs = float(a.get_slice("=", 1))
+	var frames := int(secs * 30.0)                  # enregistré avec --fixed-fps 30
+	for i in range(frames):
+		if i == 45:
+			game.spawn_pedestrian("pieton_v1", "crowd_1", Vector3(13.6, 0.0, 10.8), PI, "presse", [{"to": Vector3(15.2, 0, 4.6), "act": "gesture:g_phone", "dur": 40.0}])
+			game.spawn_pedestrian("pieton_v2", "crowd_4", Vector3(16.4, 0.0, 4.4), 0.0, "presse", [{"to": Vector3(13.5, 0, 11.0), "act": "idle", "dur": 40.0}])
+		if i == 330:
+			game.spawn_pedestrian("pieton_v3", "crowd_6", Vector3(6.0, 0.0, 5.2), -PI / 2.0, "flaneur", [{"to": Vector3(12.6, 0, 6.6), "act": "look", "dur": 4.0, "face": PI / 4.0}, {"to": Vector3(6.0, 0, 5.6), "act": "idle", "dur": 30.0}])
+		await get_tree().process_frame
+	get_tree().quit(0)
+
+
+func _test_minute_gares(game: Node) -> void:
+	# Lot 2 : sortir du studio, poser la manette une minute. On doit pouvoir suivre au moins trois personnes
+	# et comprendre ce qu'elles font, sans prénom au-dessus de la tête.
+	var life = game.life
+	var gl = game.gares
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.minutes = 10.0 * 60.0
+	game.world.set_time(game.minutes)
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	p.global_position = Vector3(0.0, 0.05, -3.0)
+	await _frames(10)
+	p.global_position = Vector3(0.0, 0.05, 0.6)           # sort du studio et reste sur le trottoir
+	p.rotation.y = PI
+	p.set_pitch(0.0)
+	var seen := {}            # clé -> actions observées (visible, à moins de 25 m)
+	var logs0 := {}
+	for k in life.agents:
+		logs0[k] = (life.agents[k].log as Array).size()
+	var follow := []          # ce que fait la passante pressée, dans l'ordre
+	var low_y := 0.0
+	var gone_down := false
+	var t := 0.0
+	Engine.time_scale = 2.0
+	while t < 60.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		for k in life.agents:
+			var a = life.agents[k]
+			var lg: Array = a.log
+			var n0: int = int(logs0.get(k, 0))
+			if lg.size() > n0:
+				for e in lg.slice(n0):
+					var vis: bool = a.node.visible or e == "descend dans le métro"
+					var d: float = Vector2(a.node.global_position.x - p.global_position.x, a.node.global_position.z - p.global_position.z).length()
+					if vis and d < 25.0 and not str(k).begins_with("police"):
+						if not seen.has(k):
+							seen[k] = []
+						seen[k].append(e)
+					if k == "pieton_pressee":
+						follow.append(e)
+				logs0[k] = lg.size()
+		var pr = life.get_agent("pieton_pressee")
+		if pr != null:
+			low_y = minf(low_y, pr.node.global_position.y)
+			if pr.node.global_position.y < -1.0 and not pr.node.visible:
+				gone_down = true
+	Engine.time_scale = 1.0
+	for k in seen:
+		print("  …  %s : %s" % [k, str(seen[k])])
+	var meaningful := 0
+	for k in seen:
+		if (seen[k] as Array).any(func(e): return not str(e).begins_with("sort") and e != "contourne" and e != "tient sa droite"):
+			meaningful += 1
+	_check(meaningful >= 3, "une minute immobile à la sortie du studio : %d personnes à suivre, chacune avec une activité lisible" % meaningful)
+	_check(follow.has("sort de son immeuble") and follow.has("regarde les départs") and follow.has("descend dans le métro") and follow.find("regarde les départs") < follow.find("descend dans le métro"),
+		"on suit la passante pressée de son immeuble au panneau des départs, puis dans l'escalier du métro (%s)" % str(follow))
+	_check(low_y < -1.0 and gone_down, "elle descend vraiment les marches avant de disparaître (%.2f m)" % low_y)
+	_check(seen.has("pieton_claire") and (seen["pieton_claire"] as Array).has("retrouve une connaissance"), "deux connaissances se retrouvent et discutent")
+	_check(seen.has("pieton_fleuriste") and (seen["pieton_fleuriste"] as Array).size() >= 2, "le fleuriste travaille (%s)" % str(seen.get("pieton_fleuriste", [])))
+	# la conversation ne s'entend que de près, et on peut en entendre la suite en s'approchant
+	gl.timers["amis"] = 0.0
+	await _wait_until(func(): return life.is_parked("pieton_claire") and life.is_parked("pieton_malik"), 3000)
+	p.global_position = Vector3(-20.5, 0.05, 6.0)
+	gl.timers["amis"] = 0.0
+	var heard0: int = gl.heard.size()
+	Engine.time_scale = 2.0
+	await _wait_until(func(): return life.is_talking("pieton_claire") and life.is_talking("pieton_malik"), 3000)
+	await _wait_secs(func(): return false, 3.0)
+	var far_heard: int = gl.heard.size() - heard0
+	var voices_on: int = game.sounds.following("murmure") + game.sounds.following("murmure_b")
+	var ca: Vector3 = life.get_agent("pieton_claire").node.global_position
+	var mb: Vector3 = life.get_agent("pieton_malik").node.global_position
+	var far_d: float = Vector2((ca.x + mb.x) * 0.5 - p.global_position.x, (ca.z + mb.z) * 0.5 - p.global_position.z).length()
+	p.global_position = Vector3((ca.x + mb.x) * 0.5, 0.05, (ca.z + mb.z) * 0.5 + 2.2)
+	await _wait_secs(func(): return false, 8.0)              # deux à trois répliques
+	Engine.time_scale = 1.0
+	var near_heard: int = gl.heard.size() - heard0 - far_heard
+	_check(far_d > 8.0 and far_heard == 0, "de loin (%.0f m), on les voit parler sans les entendre" % far_d)
+	_check(near_heard >= 2, "en s'approchant, on entend la suite (%d répliques : %s)" % [near_heard, str(gl.heard.slice(heard0 + far_heard))])
+	var voices: Array = game.sounds.log.filter(func(e): return str(e["id"]).begins_with("murmure"))
+	_check(voices.size() >= 2 and voices_on == 2, "leurs voix sortent d'eux deux, là où ils parlent (%d voix)" % voices_on)
+	var parted := await _wait_until(func(): return not life.is_talking("pieton_claire"), 3000)
+	await _wait_secs(func(): return false, 5.0)
+	_check(parted and game.sounds.following("murmure") + game.sounds.following("murmure_b") == 0, "ils repartent : les voix s'éloignent avec eux, puis s'éteignent")
+
+
+func _film_minute_gares(game: Node) -> void:
+	# Vidéo (avec --write-movie, --fixed-fps 30) : on sort du studio et on pose la manette une minute.
+	_size_from_args()
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.minutes = 10.0 * 60.0
+	game.world.set_time(game.minutes)
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	p.global_position = Vector3(0.0, 0.05, -3.0)
+	await _frames(5)
+	p.global_position = Vector3(0.6, 0.05, 0.3)
+	var to := Vector3(12.0, 1.3, 4.6) - Vector3(0.6, 1.6, 0.3)
+	var base_yaw := atan2(-to.x, -to.z)
+	p.rotation.y = base_yaw
+	p.set_pitch(-0.04)
+	p.controls_enabled = false
+	var secs := 60.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--secs="):
+			secs = float(a.get_slice("=", 1))
+	var n := int(secs * 30.0)
+	for i in range(n):
+		# caméra presque immobile : un lent regard d'un côté à l'autre de la rue
+		p.rotation.y = base_yaw + sin(float(i) / float(n) * TAU) * 0.35
+		await get_tree().process_frame
+	get_tree().quit(0)
+
+
+func _test_quartiers(game: Node) -> void:
+	# Lot 3 : chaque quartier vit à son rythme, même quand le joueur est ailleurs.
+	var life = game.life
+	var q = game.quartiers
+	var p = game.player
+	var r = game.world.rennes
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.gares.paused = true
+	await _frames(3)
+	# 1. Charles-de-Gaulle : du marché au concert, vu depuis l'esplanade
+	p.global_position = Vector3(198.0, 0.05, 6.0)
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	game.minutes = 15.0 * 60.0 + 50.0
+	game.world.set_time(game.minutes)
+	await _frames(5)
+	_check(r.event_day.visible and r.stalls.all(func(s): return s.visible and s.get_node("Marchandise").visible), "15 h 50 : les cinq étals du marché sont ouverts")
+	_check(q._merchants.all(func(k): return not life.is_parked(k)), "chaque étal a son marchand")
+	var log0: int = q.stage_log.size()
+	var snd0: int = game.sounds.log.size()
+	var counts := {}
+	Engine.time_scale = 4.0
+	var nino_seen_carry := false
+	var arrived_1650 := -1
+	while game.minutes < 17.0 * 60.0 + 35.0:
+		await get_tree().process_frame
+		if life.has("nino") and str(life.get_agent("nino").task().get("label", "")) in ["pose le matériel sur scène", "branche une enceinte"] and life.get_agent("nino").phase == "act":
+			nino_seen_carry = true
+		if arrived_1650 < 0 and game.minutes >= 16.0 * 60.0 + 50.0:
+			arrived_1650 = q._audience.filter(func(k): return not life.is_parked(k)).size()
+	Engine.time_scale = 1.0
+	var events: Array = q.stage_log.slice(log0)
+	print("  …  Charles-de-Gaulle : %s" % str(events))
+	var snd: Array = game.sounds.log.slice(snd0)
+	var n_cag: int = snd.filter(func(e): return e["id"] == "cagette").size()
+	var shut: Array = snd.filter(func(e): return e["id"] == "rideau")
+	var n_roll: int = snd.filter(func(e): return e["id"] == "roulettes").size()
+	var shut_ok: bool = shut.size() == 5
+	for i in range(shut.size()):
+		if absf((shut[i]["pos"] as Vector3).x - (CDG_X_T - 16.0 + i * 4.2)) > 0.5:
+			shut_ok = false
+	_check(shut_ok and n_cag >= 10 and n_roll >= 5, "sons placés : cagettes (%d), auvent replié devant chaque étal (%d), roulettes qui suivent les marchands et Nino (%d)" % [n_cag, shut.size(), n_roll])
+	var order_ok := true
+	for i in range(5):
+		var a := events.find("étal %d : marchandise rangée" % i)
+		var b := events.find("étal %d : auvent replié" % i)
+		var c := events.find("étal %d : parti" % i)
+		if a < 0 or b < a or c < b:
+			order_ok = false
+		if i > 0 and a < events.find("étal %d : marchandise rangée" % (i - 1)):
+			order_ok = false
+	_check(order_ok, "le marché se replie étal par étal : marchandise, auvent, puis le marchand s'en va")
+	_check(not r.event_day.visible and r.event_eve.visible, "17 h 35 : plus d'étal, la scène est montée")
+	_check(nino_seen_carry and events.has("Nino arrive avec le matériel"), "Nino apporte le matériel sur la scène")
+	var arrived_end: int = q._audience.filter(func(k): return not life.is_parked(k)).size()
+	_check(arrived_1650 >= 1 and arrived_end > arrived_1650 and arrived_end >= 8, "le public arrive peu à peu (%d à 16 h 50, %d à 17 h 35)" % [arrived_1650, arrived_end])
+	var facing := 0
+	var in_place := 0
+	for k in q._audience:
+		var ag = life.get_agent(k)
+		if not life.is_parked(k) and ag.phase == "act" and 1.0e6 - ag.act_t > 1.5:     # arrivés depuis un moment (le pivot est fini)
+			in_place += 1
+			if absf(angle_difference(ag.yaw, 0.0)) < 0.45:
+				facing += 1
+	_check(in_place >= 3 and facing == in_place, "les spectateurs arrivés regardent la scène (%d sur %d en place)" % [facing, in_place])
+	_check(q._merchants.all(func(k): return life.is_parked(k) or str(life.get_agent(k).task().get("label", "")).begins_with("s'en va")), "les marchands s'en vont, étal replié")
+	_check(game._objective() != "" and (game.camp.act < 2 or game.camp.friends["nino"]["met"] or "Charles-de-Gaulle" in game._objective()), "objectif : on cherche Nino là où il est")
+	# 2. ça continue sans le joueur : le lendemain, marché rouvert, et il se replie pendant qu'on est à Gares
+	game.minutes = 15.0 * 60.0 + 58.0
+	await _frames(5)
+	p.global_position = Vector3(0.0, 0.05, 3.0)
+	game._update_zone()
+	log0 = q.stage_log.size()
+	Engine.time_scale = 4.0
+	while game.minutes < 16.0 * 60.0 + 30.0:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	var away: Array = q.stage_log.slice(log0)
+	_check(away.has("étal 0 : parti") and away.has("étal 1 : parti"), "joueur à Gares : le marché se replie quand même (%s)" % str(away.slice(0, 4)))
+	# 3. République : on attend le bus, il arrive, on monte, d'autres descendent ; il attend si le joueur est sur la voie
+	p.global_position = Vector3(392.0, 0.05, -7.0)
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("republique") != null, 60)
+	game.minutes = 10.0 * 60.0
+	q._bus_t = 1.0e9                                      # le bus attend que tout le monde soit installé
+	q.bus_state = "away"
+	for i in range(3):
+		var k: String = q._waiters[i]
+		var seats := [Vector3(385.4, 0, -8.8), Vector3(386.6, 0, -8.8), Vector3(383.7, 0, -9.6)]
+		life.set_routine(k, [{"from": q.REP_DOORS[i % 2], "yaw": PI, "from_label": "sort de chez soi", "to": seats[i], "act": "sit" if i < 2 else "gesture:g_phone", "face": 0.0, "dur": 1.0e6, "label": "attend le bus"}])
+	Engine.time_scale = 3.0
+	var seated := await _wait_until(func(): return life.is_seated(q._waiters[0]) and life.is_seated(q._waiters[1]), 1500)
+	q._bus_t = 1.0
+	for k in q._waiters:
+		var ag2 = life.get_agent(k)
+		print("  …  abribus %s : pos %s phase %s tâche %s v %.2f journal %s visible %s" % [k, str(ag2.node.global_position.snapped(Vector3(0.01, 0.01, 0.01))), ag2.phase, str(ag2.task().get("label", "")), ag2.v, str(ag2.log.slice(-5)), ag2.node.visible])
+	var mw = game.world.motion_of.get(q._waiters[0])
+	_check(seated and mw != null and mw.force_state == "sit", "deux personnes attendent assises sous l'abribus")
+	var stopped := await _wait_until(func(): return q.bus_state == "stop", 1500)
+	Engine.time_scale = 1.0
+	_check(stopped and absf(q._bus_x - q.BUS_STOP_X) < 0.15, "le bus s'arrête porte en face de l'abribus (x %.2f)" % q._bus_x)
+	await _frames(2)
+	print("  …  bus à l'arrêt : %s" % str(q._waiters.map(func(k): return [k, life.get_agent(k).phase, str(life.get_agent(k).task().get("label", "")), game.world.motion_of.get(k).force_state])))
+	_check(mw.force_state == "", "à l'arrivée du bus, ils se lèvent")
+	var boarded := await _wait_secs(func(): return q._waiters.all(func(k): return life.is_parked(k)), 25.0)
+	_check(boarded, "ils montent dans le bus")
+	_check(q._riders.any(func(k): return (life.get_agent(k).log as Array).has("descend du bus")) or q.stage_log.has("le bus repart"), "d'autres voyageurs descendent")
+	await _wait_until(func(): return q.bus_state == "leave", 900)
+	p.global_position = Vector3(q._bus_x + 6.0, 0.05, q.BUS_Z)
+	var x0: float = q._bus_x
+	await _frames(60)
+	_check(absf(q._bus_x - x0) < 0.05, "joueur sur la voie : le bus attend")
+	p.global_position = Vector3(392.0, 0.05, -7.0)
+	var gone := await _wait_until(func(): return q.bus_state == "away", 2400)
+	_check(gone and not q.bus.visible, "puis il repart et disparaît au bout du quai")
+	var leaning := 0
+	for k in life.agents:
+		if str(k).begins_with("foule_") and life.get_agent(k).zone == "republique":
+			if (life.get_agent(k).log as Array).any(func(e): return str(e).begins_with("accoudé")):
+				leaning += 1
+	_check(leaning >= 1, "sur les quais, des flâneurs s'accoudent au parapet (%d)" % leaning)
+	# 4. Sainte-Anne : la terrasse se remplit par groupes, puis se vide table par table
+	p.global_position = Vector3(600.0, 0.05, 3.0)
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("sainte_anne") != null, 60)
+	game.minutes = 19.0 * 60.0
+	q._group_t = 0.0
+	await _frames(3)
+	q._group_t = 0.0
+	await _frames(3)
+	_check(q._groups.size() >= 2, "deux groupes arrivent à la terrasse")
+	q._group_t = 1.0e9                                     # plus d'autres arrivées pendant la suite du test
+	Engine.time_scale = 3.0
+	var all_sat := await _wait_secs(func():
+		for g in q._groups:
+			if g["phase"] == "assis":
+				g["t"] = 999.0                            # le premier groupe installé attend l'autre à table (sinon il repart avant)
+		return q._groups.size() >= 2 and q._groups.all(func(g): return g["phase"] == "assis"), 130.0)     # en temps de jeu (un groupe renonce après 120 s)
+	for g in q._groups:
+		g["t"] = 999.0                                    # ils restent à table pendant la suite du test
+	Engine.time_scale = 1.0
+	for g in q._groups:
+		for k in g["members"]:
+			var ag = life.get_agent(k)
+			var tgt: Vector3 = ag.task().get("to", Vector3.ZERO)
+			print("  …  terrasse %s : pos %s cible %s (%.2f m) phase %s tâche %s v %.2f idx %d/%d bloqué %.1f céder %s journal %s" % [k, str(ag.node.global_position.snapped(Vector3(0.01, 0.01, 0.01))), str(tgt.snapped(Vector3(0.01, 0.01, 0.01))), Vector2(tgt.x - ag.node.global_position.x, tgt.z - ag.node.global_position.z).length(), ag.phase, str(ag.task().get("label", "")), ag.v, ag.idx, ag.path.size(), ag.blocked_t, ag.yield_to != null, str(ag.log.slice(-4))])
+	_check(all_sat, "ils s'attablent (chacun sur sa chaise)")
+	var talking := false
+	for i in range(240):
+		await get_tree().process_frame
+		for g in q._groups:
+			for k in g["members"]:
+				var mm = game.world.motion_of.get(k)
+				if mm != null and mm.force_state == "sittalk":
+					talking = true
+	_check(talking, "assis, ils discutent chacun à son tour")
+	if q._groups.size() < 2:
+		_check(false, "deux groupes encore à table (%d)" % q._groups.size())
+		return
+	var g0: Dictionary = q._groups[0]
+	var g1: Dictionary = q._groups[1]
+	g0["t"] = 0.0
+	await _frames(5)
+	_check(g0["phase"] == "part" and g1["phase"] == "assis", "une table se vide, l'autre reste occupée")
+	_check(q._tables[g0["table"]]["free"] and g0["members"].all(func(k): return str(life.get_agent(k).task().get("label", "")) == "quitte la terrasse"), "la table libérée peut accueillir d'autres clients")
+	q._waiter_t = 0.0
+	Engine.time_scale = 3.0
+	var served := await _wait_until(func(): return (life.get_agent("pieton_sa_serveur").log as Array).has("sert une table"), 1500)
+	Engine.time_scale = 1.0
+	_check(served, "le serveur passe servir une table")
+
+
+func _turn_rate(p, seconds: float) -> float:
+	# Vitesse de rotation du regard (rad/s vers la droite), cumulée image par image.
+	var t := 0.0
+	var total := 0.0
+	var last: float = p.rotation.y
+	while t < seconds:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		total += -angle_difference(last, p.rotation.y)
+		last = p.rotation.y
+	return total / maxf(t, 0.001)
+
+
+func _quiet_streets(game: Node) -> void:
+	# Tests de missions et de sauvegarde : la vie de rue est mise de côté pour que la marche du testeur
+	# (qui suit son tracé sans contourner les passants) ne dépende pas du hasard des promenades.
+	game.gares.paused = true
+	game.quartiers.paused = true
+	for k in game.life.agents.keys():
+		if str(k).begins_with("pieton_") or str(k).begins_with("foule_"):
+			game.life.set_routine(k, [{"park": true}])
+
+
+func _shots_quartiers(game: Node) -> void:
+	# Lot 3 : une image par moment de quartier (en fenêtre, --shots-dir).
+	_size_from_args()
+	var life = game.life
+	var q = game.quartiers
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.gares.paused = true
+	var look := func(from: Vector3, at: Vector3) -> void:
+		p.global_position = from
+		var to: Vector3 = at - (from + Vector3(0, 1.6, 0))
+		p.rotation.y = atan2(-to.x, -to.z)
+		p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+		game._update_zone()
+	# Charles-de-Gaulle : le marché se replie (16 h 20), puis la scène et le public (17 h 05)
+	look.call(Vector3(196.0, 0.05, 4.0), Vector3(196.0, 1.0, -8.0))
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	game.minutes = 15.0 * 60.0 + 40.0
+	Engine.time_scale = 4.0
+	while game.minutes < 16.0 * 60.0 + 22.0:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	await _frames(20)
+	await _shot("q1_cdg_marche_se_replie")
+	look.call(Vector3(206.0, 0.05, 6.5), Vector3(210.0, 1.4, -7.0))
+	Engine.time_scale = 4.0
+	while game.minutes < 17.0 * 60.0 + 8.0:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	await _frames(20)
+	await _shot("q2_cdg_public_arrive")
+	# République : bus à l'arrêt, on monte
+	look.call(Vector3(391.0, 0.05, -6.0), Vector3(385.0, 1.0, -10.5))
+	await _wait_until(func(): return game.map_plan("republique") != null, 60)
+	game.minutes = 10.0 * 60.0
+	q._bus_t = 60.0
+	for i in range(3):
+		var k: String = q._waiters[i]
+		var seats := [Vector3(385.4, 0, -8.8), Vector3(386.6, 0, -8.8), Vector3(383.7, 0, -9.6)]
+		life.set_routine(k, [{"from": seats[i] + Vector3(0, 0, -1.5), "yaw": PI, "from_label": "arrive", "to": seats[i], "act": "sit" if i < 2 else "gesture:g_phone", "face": 0.0, "dur": 1.0e6, "label": "attend le bus"}])
+	await _wait_until(func(): return life.is_seated(q._waiters[0]) and life.is_seated(q._waiters[1]), 900)
+	await _frames(30)
+	await _shot("q3_republique_attente")
+	q._bus_t = 0.5
+	await _wait_until(func(): return q.bus_state == "stop", 900)
+	await _frames(70)
+	await _shot("q4_republique_bus")
+	# Sainte-Anne : terrasse
+	look.call(Vector3(597.0, 0.05, 0.5), Vector3(597.0, 0.6, 9.5))
+	await _wait_until(func(): return game.map_plan("sainte_anne") != null, 60)
+	game.minutes = 19.0 * 60.0
+	q._group_t = 0.0
+	await _frames(3)
+	q._group_t = 0.0
+	await _frames(3)
+	q._group_t = 0.0
+	await _frames(3)
+	q._group_t = 1.0e9
+	Engine.time_scale = 3.0
+	await _wait_until(func(): return q._groups.all(func(g): return g["phase"] == "assis"), 2400)
+	Engine.time_scale = 1.0
+	game.minutes = 19.0 * 60.0 + 30.0
+	game.world.set_time(game.minutes)
+	print("  …  tables occupées : %s" % str(q._groups.map(func(g): return [g["table"], g["phase"]])))
+	await _frames(40)
+	await _shot("q5_sainte_anne_terrasse")
+
+
+func _wait_secs(cond: Callable, seconds: float) -> bool:
+	# Comme _wait_until, mais en secondes de jeu (indépendant de la cadence d'images).
+	var t := 0.0
+	while not cond.call() and t < seconds:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	return cond.call()
+
+
+func _test_carnet(game: Node) -> void:
+	# Lot 4 : la page du carnet de Malo. Rattrapée et rapportée, ou ramassée par Malo ; souvenir le lendemain ; une seule fois.
+	var mp = game.malo_page
+	var c = game.camp
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	var malo: Node3D = game.world.actor("malo")
+	var home: Vector3 = malo.global_position
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	# pas avant la première rencontre, pas le jour même
+	game.minutes = 11.0 * 60.0
+	p.global_position = home + Vector3(-3.0, 0.05, -0.5)
+	game._update_zone()
+	await _frames(10)
+	_check(mp.phase == "", "pas de page qui s'envole tant qu'on n'a pas rencontré Malo")
+	c.malo_meet(game.day)
+	await _frames(10)
+	_check(mp.phase == "", "ni le jour de la rencontre")
+	# 1. le lendemain, en fin de matinée : la rafale
+	game.day += 1
+	game.minutes = 11.0 * 60.0
+	await _wait_until(func(): return mp.phase != "", 60)
+	_check(mp.phase == "vol" and mp.page.visible, "le lendemain à 11 h, une rafale arrache une page du carnet")
+	var landed := await _wait_until(func(): return mp.phase == "par_terre", 1200)
+	var pg: Vector3 = mp.page.global_position
+	_check(landed and pg.y < 0.1 and Vector2(pg.x - home.x, pg.z - home.z).length() > 6.0 and mp.log.has("glisse"), "elle virevolte, retombe puis glisse sur le trottoir (%.1f m de Malo)" % Vector2(pg.x - home.x, pg.z - home.z).length())
+	# 2. on la rattrape et on la lit
+	_look_at_point(game, pg + Vector3(0, 0.05, 0), 1.0)
+	await _frames(3)
+	_check(game.interaction_text == "Ramasser la page qui s'envole", "invite : « %s »" % game.interaction_text)
+	_check(game.interact() == "page" and game.dialog_open and "Banc devant la gare : 2/5. Mouillé des deux côtés." in game.ui.dialog_text, "on lit la page : le banc devant la gare, 2/5, mouillé des deux côtés")
+	game._close_dialog()
+	_check(mp.carried() and not mp.page.visible, "la page est dans ta poche")
+	# 3. on la rapporte à Malo
+	_aim(game, "malo")
+	await _frames(3)
+	_check(game.interaction_text == "Rendre la page à Malo", "invite : « %s »" % game.interaction_text)
+	_check(game.interact() == "malo_page" and game.dialog_open and "Tu n'as rien lu" in game.ui.dialog_text, "Malo reprend sa page et tente de garder son sérieux")
+	game.choose_dialog(0)
+	await _frames(3)
+	_check("éclate de rire" in game.ui._toast_text and c.malo["page"]["outcome"] == "rapportee" and c.malo["page"]["state"] == "done", "puis il éclate de rire et referme son carnet")
+	_check(p.controls_enabled, "le joueur reprend la main")
+	# 4. une seule fois, même après rechargement
+	var saved: Dictionary = c.to_dict()
+	mp.phase = ""
+	game._apply_save({"camp": saved, "day": game.day, "minutes": 11.5 * 60.0})
+	c = game.camp
+	p.global_position = home + Vector3(-3.0, 0.05, -0.5)
+	game._update_zone()
+	await _frames(20)
+	_check(mp.phase in ["", "finie"] and not mp.page.visible and c.malo["page"]["outcome"] == "rapportee", "rechargement : la scène ne se rejoue pas, son issue est conservée")
+	# 5. le lendemain, Malo s'en souvient en une phrase (une seule fois)
+	game.day += 1
+	_aim(game, "malo")
+	await _frames(3)
+	_check(game.interact() == "malo_souvenir" and "mouillé des deux côtés" in game.ui._toast_text, "un autre jour : « %s »" % game.ui._toast_text)
+	await _frames(240)
+	game._close_dialog() if game.dialog_open else null
+	_check(game.interact() != "malo_souvenir", "il ne le répète pas")
+	# 6. autre partie : on ne la ramasse pas, Malo va la chercher lui-même
+	c.malo["page"] = {"state": "none", "day": 0, "outcome": "", "recalled": false}
+	mp.phase = ""
+	mp.log.clear()
+	game.minutes = 11.0 * 60.0
+	p.global_position = home + Vector3(-1.5, 0.05, 6.5)
+	game._update_zone()
+	await _wait_until(func(): return mp.phase != "", 60)
+	p.global_position = home + Vector3(-17.0, 0.05, -4.0)                 # on passe son chemin
+	var fetched := await _wait_until(func(): return mp.phase == "finie", 4000)
+	_check(fetched and mp.log.has("Malo va la chercher") and c.malo["page"]["outcome"] == "ramassee_par_malo", "si on passe son chemin, Malo va la ramasser lui-même (%s)" % str(mp.log))
+	await _frames(10)
+	_check(not game.life.has("malo") and Vector2(malo.global_position.x - home.x, malo.global_position.z - home.z).length() < 0.8 and not mp.page.visible, "puis il revient à sa place, la page rangée")
+	game.day += 1
+	_aim(game, "malo")
+	await _frames(3)
+	_check(game.interact() == "malo_souvenir" and "l'autre jour" in game.ui._toast_text, "souvenir : « %s »" % game.ui._toast_text)
+	# 7. gardée jusqu'au soir
+	c.malo["page"] = {"state": "carried", "day": game.day, "outcome": "", "recalled": false}
+	mp.phase = "en_main"
+	game._advance_day()
+	_check(c.malo["page"]["outcome"] == "gardee", "page gardée en poche jusqu'à minuit : Malo s'en souviendra")
+
+
+func _shots_carnet(game: Node) -> void:
+	# Lot 4 : la page qui s'envole, la page lue, la page rendue.
+	_size_from_args()
+	var mp = game.malo_page
+	var p = game.player
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.gares.paused = true
+	var malo: Node3D = game.world.actor("malo")
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	game.camp.malo_meet(game.day)
+	game.day += 1
+	game.minutes = 11.0 * 60.0
+	p.global_position = Vector3(10.2, 0.05, 4.4)
+	var to: Vector3 = malo.global_position + Vector3(-3.0, 1.0, 0.0) - (p.global_position + Vector3(0, 1.6, 0))
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(0.05)
+	game._update_zone()
+	await _wait_until(func(): return mp.phase == "vol", 120)
+	await _frames(70)
+	await _shot("c1_la_page_s_envole")
+	await _wait_until(func(): return mp.phase == "par_terre", 1200)
+	_look_at_point(game, mp.page.global_position + Vector3(0, 0.05, 0), 1.1)
+	await _frames(10)
+	await _shot("c2_la_page_sur_le_trottoir")
+	game.interact()
+	await _frames(10)
+	await _shot("c3_la_page_lue")
+	game._close_dialog()
+	_aim(game, "malo", 1.8)
+	await _frames(5)
+	game.interact()
+	await _frames(20)
+	await _shot("c4_rendue_a_malo")
+	game.choose_dialog(0)
+	await _frames(40)
+	await _shot("c5_malo_rit")
+
+
+func _concert_reset(game: Node, day_add := 1) -> void:
+	var cc = game.concert
+	game.camp.friends["nino"]["concert"] = {"state": "none", "day": 0, "outcome": "", "seen": false, "recalled": false, "nino": false}
+	cc.phase = ""
+	cc.log.clear()
+	cc._over_day = -1
+	cc._near_t = 0.0
+	cc.speaker.visible = true
+	game.day += day_add
+
+
+func _concert_crowd(game: Node, until_m: float) -> void:
+	# on fait avancer la soirée jusqu'à ce que le public soit là
+	var q = game.quartiers
+	game.minutes = until_m - 55.0
+	q._aud_next = 0.0
+	Engine.time_scale = 6.0
+	while game.minutes < until_m:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+
+
+func _concert_label_count(game: Node, label: String) -> int:
+	var n := 0
+	for k in game.concert._audience():
+		var ag = game.life.get_agent(k)
+		if ag != null and str(ag.task().get("label", "")) == label:
+			n += 1
+	return n
+
+
+func _test_concert(game: Node) -> void:
+	# Lot 5 : le concert de Charles-de-Gaulle. La sono se coupe, la foule chante ; aider Nino ou rester ; souvenir le lendemain.
+	var cc = game.concert
+	var c = game.camp
+	var p = game.player
+	var life = game.life
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.gares.paused = true
+	cc.wait_audio()
+	_check(cc.band.stream != null and cc.choir.stream != null and (cc.band.stream as AudioStreamWAV).data.size() > 100000, "le morceau et le chœur de la foule sont prêts (calculés en tâche de fond)")
+	var view := Vector3(211.0, 0.05, 1.5)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	# 0. Nino rencontré aujourd'hui : il invite pour demain soir, rien ce soir
+	game._do("nino_met")
+	_check(c.notifs.any(func(n): return n["id"] == "concert_invite" and "Demain soir" in n["text"]), "Nino envoie l'invitation la veille")
+	await _concert_crowd(game, 20.0 * 60.0 + 20.0)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	await _wait_secs(func(): return cc.phase != "", 12.0)
+	_check(cc.phase == "", "pas de dernière chanson le soir même de la rencontre")
+	_check(cc.band.playing, "le groupe joue son concert ordinaire")
+	# 1. le lendemain soir : la dernière chanson, puis la coupure
+	_concert_reset(game)
+	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	var present: int = cc._audience().filter(func(k): return not life.is_parked(k)).size()
+	_check(present >= 8, "le public est là devant la scène (%d spectateurs)" % present)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	await _wait_secs(func(): return cc.phase == "dernier", 14.0)
+	_check(cc.phase == "dernier" and cc.band.playing, "la chanteuse annonce la dernière chanson")
+	await _wait_secs(func(): return cc.phase == "coupure", 25.0)
+	_check(cc.phase == "coupure" and not cc.band.playing and cc.choir.playing, "la sono se coupe en plein refrain, la foule continue à chanter")
+	await _wait_secs(func(): return cc.log.has("Nino appelle"), 5.0)
+	await _wait_secs(func(): return false, 1.0)
+	var omni: OmniLight3D = game.world.rennes.stage_omni
+	_check(float(omni.get_meta("base")) < 0.6, "la scène est plongée dans le noir")
+	_check(cc.log.has("Nino appelle") and str(life.get_agent("nino").task().get("label", "")) == "t'appelle" and "Nino" in game.ui._toast_text, "Nino appelle le joueur depuis le bord de la scène")
+	# 2. aider : l'enceinte au stand, de l'autre côté de l'esplanade
+	var pts: PackedVector3Array = game.map_plan("cdg").path(p.global_position, cc.STAND + Vector3(0.45, 0, 1.1))
+	var r1: String = await _walk_real(game, pts)
+	_aim_from(game, p.global_position, cc.speaker.global_position + Vector3(0, 0.35, 0))
+	await _frames(3)
+	_check(game.interaction_text == "Prendre l'enceinte de secours", "au stand : « %s » (%s)" % [game.interaction_text, r1])
+	_check(game.interact() == "concert_enceinte" and cc.carrying() and not cc.speaker.visible, "on prend l'enceinte de secours")
+	# on traverse la place : le public s'écarte
+	var plug_from: Vector3 = Vector3(cc.PLUG.x, 0.0, cc.PLUG.z + 1.1)
+	var pts2: PackedVector3Array = game.map_plan("cdg").path(p.global_position, plug_from)
+	var r2: String = await _walk_real(game, pts2, 3000)
+	var gap := Vector2(p.global_position.x - plug_from.x, p.global_position.z - plug_from.z).length()
+	_check(gap < 1.3 and cc.log.has("un passage se libère"), "on traverse le public, qui s'écarte (%s, %.1f m du bord de scène)" % [r2, gap])
+	var aside: int = _concert_label_count(game, "s'écarte pour laisser passer")
+	_check(aside >= 1, "%d spectateur(s) se sont écartés" % aside)
+	_aim_from(game, p.global_position, cc.PLUG)
+	await _frames(3)
+	_check(game.interaction_text == "Brancher l'enceinte", "au bord de la scène : « %s »" % game.interaction_text)
+	_check(game.interact() == "concert_brancher" and cc.phase == "final" and cc.band.playing and cc.choir.playing, "le final repart, groupe et public ensemble")
+	await _frames(20)
+	var turned: int = _concert_label_count(game, "se retourne vers toi")
+	_check(turned >= 5, "les gens se retournent vers toi (%d)" % turned)
+	await _wait_secs(func(): return cc.phase == "fin", 30.0)
+	var st: Dictionary = c.friends["nino"]["concert"]
+	_check(cc.phase == "fin" and st["outcome"] == "aide" and bool(st["seen"]) and not cc.band.playing, "dernier accord, applaudissements : version « aider » enregistrée")
+	_check(p.controls_enabled and not cc.carrying(), "le joueur garde la main tout du long")
+	var claps: Array = game.sounds.log.filter(func(e): return e["id"] == "applaudissements").slice(-5)
+	var front_first: bool = claps.size() == 5
+	for i in range(1, claps.size()):
+		var d0: float = (claps[i - 1]["pos"] as Vector3).distance_to(cc.STAGE)
+		var d1: float = (claps[i]["pos"] as Vector3).distance_to(cc.STAGE)
+		if float(claps[i]["t"]) < float(claps[i - 1]["t"]) or d1 < d0 - 1.0:
+			front_first = false
+	_check(front_first, "les applaudissements partent du premier rang et gagnent le fond de l'esplanade")
+	await _wait_secs(func(): return false, 3.0)
+	_check(not cc.band.playing, "le concert est fini pour ce soir")
+	# 3. une seule fois, même après rechargement
+	var saved: Dictionary = c.to_dict()
+	game._apply_save({"camp": saved, "day": game.day, "minutes": 20.5 * 60.0})
+	c = game.camp
+	cc.phase = ""
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	game._update_zone()
+	await _wait_secs(func(): return cc.phase != "", 12.0)
+	_check(cc.phase == "" and c.friends["nino"]["concert"]["outcome"] == "aide", "rechargement : la scène ne se rejoue pas, son issue est conservée")
+	# 4. le lendemain, un habitant en reparle (une seule fois)
+	game.day += 1
+	game.minutes = 10.0 * 60.0
+	var fl = life.get_agent("pieton_fleuriste")
+	p.global_position = Vector3(2.0, 0.05, 2.0)
+	game._update_zone()
+	await _wait_secs(func(): return not life.is_parked("pieton_fleuriste") and not life.is_hidden("pieton_fleuriste"), 20.0)
+	p.global_position = fl.node.global_position + Vector3(1.6, 0.05, 1.2)
+	await _wait_secs(func(): return bool(c.friends["nino"]["concert"]["recalled"]), 4.0)
+	_check(bool(c.friends["nino"]["concert"]["recalled"]) and "l'enceinte" in game.ui._toast_text, "le lendemain : « %s »" % game.ui._toast_text)
+	_check(cc.recall_for("pieton_fleuriste") == "", "il ne le répète pas")
+	# 5. autre partie : on reste dans le public, la foule finit seule
+	_concert_reset(game)
+	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	game._update_zone()
+	await _wait_secs(func(): return cc.phase == "coupure", 40.0)
+	_check(cc.phase == "coupure", "deuxième soirée : la sono se coupe")
+	await _wait_secs(func(): return cc.phase == "voix", 45.0)
+	_check(cc.phase == "voix" and cc.choir.playing and not cc.band.playing and cc.speaker.visible, "personne ne rapporte l'enceinte : le morceau continue avec les voix du quartier")
+	var moves: int = 0
+	var t0 := 0.0
+	while t0 < 6.0:
+		for k in cc._audience():
+			var mot: NpcMotion = game.world.motion_of.get(k)
+			if mot != null and mot.is_gesturing():
+				moves += 1
+		t0 += get_process_delta_time()
+		await get_tree().process_frame
+	_check(moves > 0, "des bras se lèvent, des téléphones s'allument")
+	await _wait_secs(func(): return cc.phase == "fin", 30.0)
+	st = c.friends["nino"]["concert"]
+	_check(st["outcome"] == "voix" and bool(st["seen"]), "version « rester » enregistrée")
+	game.day += 1
+	await _frames(2)
+	var rec: String = cc.recall_for("pieton_cdg_s0")
+	_check("frissons" in rec and rec.begins_with("Une passante"), "souvenir : « %s »" % rec)
+	# 6. on quitte l'esplanade pendant la coupure : la foule finit sans nous
+	_concert_reset(game)
+	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	game._update_zone()
+	await _wait_secs(func(): return cc.phase == "coupure", 40.0)
+	p.global_position = Vector3(2.0, 0.05, 2.0)
+	game._update_zone()
+	await _wait_secs(func(): return cc.phase == "fin", 30.0)
+	st = c.friends["nino"]["concert"]
+	_check(st["outcome"] == "voix" and not bool(st["seen"]), "parti en pleine coupure : la foule finit sans toi")
+	game.day += 1
+	await _frames(2)
+	_check("raté" in cc.recall_for("pieton_cdg_m1"), "le lendemain, on te raconte ce que tu as raté")
+	Engine.time_scale = 1.0
+
+
+func _turn_smooth(game: Node, target: Vector3, secs := 1.0) -> void:
+	# tourne le regard du joueur vers `target` en douceur (vidéo)
+	var p = game.player
+	var y0: float = p.rotation.y
+	var to: Vector3 = target - p.look_origin()
+	var y1 := y0 + wrapf(atan2(-to.x, -to.z) - y0, -PI, PI)
+	var p0: float = p.pitch
+	var p1 := atan2(to.y, Vector2(to.x, to.z).length())
+	var n := int(secs * 30.0)
+	for i in range(n):
+		var k := float(i + 1) / float(n)
+		k = k * k * (3.0 - 2.0 * k)
+		p.rotation.y = lerpf(y0, y1, k)
+		p.set_pitch(lerpf(p0, p1, k))
+		await get_tree().process_frame
+
+
+func _concert_film_setup(game: Node) -> void:
+	# public déjà en place, Nino au bord de la scène, 18 h 10 (rien de cette préparation n'est à l'image)
+	var q = game.quartiers
+	var life = game.life
+	var cc = game.concert
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.gares.paused = true
+	game.minutes = 20.0 * 60.0 + 10.0
+	game.world.set_time(game.minutes)
+	cc.wait_audio()
+	game.player.global_position = Vector3(211.0, 0.05, 2.0)
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	await _frames(3)
+	var used := []
+	for k in q._audience:
+		var spot: Vector3 = q._spots[used.size() * 37 % q._spots.size()]
+		while used.has(spot):
+			spot = q._spots[(q._spots.find(spot) + 1) % q._spots.size()]
+		used.append(spot)
+		q._spot_of[k] = spot
+		life.set_routine(k, [{"from": spot, "yaw": 0.0, "from_label": "déjà là", "to": spot, "act": "look", "face": randf_range(-0.25, 0.25), "dur": 1.0e6, "label": "regarde le concert"}])
+	await _frames(5)
+	if life.has("nino"):
+		life.get_agent("nino").node.global_position = cc.STAGE_SIDE
+	cc._near_t = cc.PRESENCE - 1.5
+	await _frames(10)
+
+
+func _film_concert(game: Node) -> void:
+	# Vidéo (avec --write-movie, --fixed-fps 30) : la dernière chanson, la coupure, l'enceinte de secours, le final.
+	# --version=voix : on reste dans le public, la foule finit seule.
+	_size_from_args()
+	var voix := OS.get_cmdline_user_args().has("--version=voix")
+	var cc = game.concert
+	var p = game.player
+	await _concert_film_setup(game)
+	if voix:
+		cc.rescue_wait = 9.0
+	_aim_from(game, Vector3(211.0, 0.05, 2.0), Vector3(210.0, 2.2, -8.5))
+	p.controls_enabled = true
+	await _wait_secs(func(): return cc.phase == "coupure", 30.0)
+	await _wait_secs(func(): return cc.log.has("Nino appelle"), 5.0)
+	await _turn_smooth(game, cc.STAGE_SIDE + Vector3(0, 1.6, 0), 1.2)
+	await _wait_secs(func(): return false, 2.5)
+	if voix:
+		# on reste là : un lent regard sur le public qui chante, téléphones allumés
+		await _turn_smooth(game, Vector3(206.0, 1.3, -3.0), 3.0)
+		await _turn_smooth(game, Vector3(216.0, 1.3, -3.0), 6.0)
+		await _turn_smooth(game, Vector3(210.0, 2.2, -8.5), 3.0)
+		await _wait_secs(func(): return cc.phase == "fin", 40.0)
+		await _wait_secs(func(): return false, 5.0)
+		get_tree().quit(0)
+		return
+	await _turn_smooth(game, cc.STAND + Vector3(0.45, 1.0, 0), 1.4)
+	var pts: PackedVector3Array = game.map_plan("cdg").path(p.global_position, cc.STAND + Vector3(0.45, 0, 1.1))
+	await _walk_real(game, pts)
+	await _turn_smooth(game, cc.speaker.global_position + Vector3(0, 0.35, 0), 0.6)
+	game.interact()
+	await _wait_secs(func(): return false, 1.0)
+	await _turn_smooth(game, cc.PLUG + Vector3(0, 0.4, 0), 1.2)
+	var plug_from := Vector3(cc.PLUG.x, 0.0, cc.PLUG.z + 1.1)
+	var pts2: PackedVector3Array = game.map_plan("cdg").path(p.global_position, plug_from)
+	await _walk_real(game, pts2, 3000)
+	await _turn_smooth(game, cc.PLUG, 0.6)
+	game.interact()
+	await _wait_secs(func(): return false, 1.2)
+	await _turn_smooth(game, Vector3(211.0, 1.5, 0.0), 1.6)                # on se retourne : le public aussi
+	await _wait_secs(func(): return false, 4.0)
+	await _turn_smooth(game, Vector3(210.0, 2.6, -8.5), 1.6)
+	await _wait_secs(func(): return cc.phase == "fin", 30.0)
+	await _wait_secs(func(): return false, 4.0)
+	get_tree().quit(0)
+
+
+func _pick_sub(game: Node, sub: String) -> bool:
+	# choisit la réponse qui contient `sub`
+	if not game.dialog_open:
+		return false
+	var labels: Array = game._dialog["choices"].map(func(c): return str(c["label"]))
+	for i in range(labels.size()):
+		if sub in labels[i]:
+			game.choose_dialog(i)
+			return true
+	return false
+
+
+func _chaise_ring(game: Node) -> bool:
+	var ch = game.yanis_chair
+	game.camp.yanis_chair = {"state": "none", "day": 0, "outcome": "", "kind": "", "mtp": false}
+	ch.log.clear()
+	game.day = int(game.camp.rent_due_day)
+	game.minutes = 19.0 * 60.0 + 58.0
+	await _wait_secs(func(): return game.dialog_open, 8.0)
+	return game.dialog_open and game._dialog["speaker"] == "Yanis t'appelle"
+
+
+func _test_chaise(game: Node) -> void:
+	# Lot 6 : l'appel remis à demain. Décrocher, rappeler avant de dormir, oublier (vocal au réveil, puis renouer) ; Montpellier.
+	var ch = game.yanis_chair
+	var c = game.camp
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.debt_end_enabled = false
+	await _frames(5)
+	var f0: int = c.yanis_friendship
+	var called0: int = c.yanis_called_day
+	# 0. pas la veille de la veille, pas avant 20 h
+	game.day = int(c.rent_due_day) - 1
+	game.minutes = 20.5 * 60.0
+	await _wait_secs(func(): return game.dialog_open, 3.0)
+	_check(not game.dialog_open and str(c.yanis_chair["state"]) == "none", "pas d'appel un autre soir que la veille du loyer")
+	game.day = int(c.rent_due_day)
+	game.minutes = 18.0 * 60.0
+	await _wait_secs(func(): return game.dialog_open, 2.0)
+	_check(not game.dialog_open, "ni avant 20 h")
+	# 1. décrocher
+	_check(await _chaise_ring(game), "la veille du loyer, à 20 h, Yanis appelle")
+	_check(game._dialog["choices"].size() == 2 and "loyer" in game.ui.dialog_text, "deux réponses : décrocher, ou « Je te rappelle après »")
+	_check(_pick_sub(game, "Décrocher") and "entendre ta voix" in game.ui.dialog_text, "on décroche : « %s »" % game.ui.dialog_text.left(70))
+	_check(_pick_sub(game, "Ça va aller") and "deuxième chaise" in game.ui.dialog_text, "il retourne le téléphone : la deuxième chaise sur son balcon")
+	_check(_pick_sub(game, "Garde-la-moi") and c.yanis_chair["outcome"] == "decroche" and not game.dialog_open, "l'appel se termine")
+	_check("Va dormir" in game.ui._toast_text, "« %s »" % game.ui._toast_text)
+	_check(c.yanis_friendship == f0 and c.yanis_called_day == called0, "l'amitié et l'appel du jour ne bougent pas (conditions des fins inchangées)")
+	game.minutes = 20.5 * 60.0
+	await _wait_secs(func(): return game.dialog_open, 2.0)
+	_check(not game.dialog_open, "une seule fois")
+	var saved: Dictionary = c.to_dict()
+	game._apply_save({"camp": saved, "day": game.day, "minutes": 20.5 * 60.0})
+	c = game.camp
+	await _wait_secs(func(): return game.dialog_open, 2.0)
+	_check(not game.dialog_open and c.yanis_chair["outcome"] == "decroche", "rechargement : pas de second appel, l'issue est conservée")
+	# 2. « Je te rappelle après », puis rappeler avant de dormir
+	_check(await _chaise_ring(game), "autre partie : Yanis appelle")
+	_check(_pick_sub(game, "Je te rappelle après") and c.yanis_chair["state"] == "later" and "Je te rappelle après" in game.ui._toast_text, "on répond par message")
+	await _frames(5)
+	game.call_yanis()
+	_check(game.dialog_open and "t'as rappelé" in game.ui.dialog_text, "on le rappelle avant de dormir : « %s »" % game.ui.dialog_text.left(50))
+	_check(_pick_sub(game, "Je bouge pas") and "deuxième chaise" in game.ui.dialog_text, "il montre la deuxième chaise")
+	_check(_pick_sub(game, "Je l'adore") and c.yanis_chair["outcome"] == "rappele", "issue « rappelé »")
+	await _frames(3)
+	game.call_yanis()
+	_check(game.dialog_open and game._dialog["speaker"] == "Yanis · appel" and not ("deuxième chaise" in game.ui.dialog_text), "l'appel habituel du jour reste possible")
+	game._close_dialog()
+	game._yc = {}
+	# 3. oublier : le vocal au réveil, puis renouer
+	_check(await _chaise_ring(game), "troisième partie : Yanis appelle")
+	_pick_sub(game, "Je te rappelle après")
+	await _frames(3)
+	game._advance_day()
+	_check(c.yanis_chair["state"] == "vocal" and c.yanis_chair["outcome"] == "oublie" and c.notifs.any(func(n): return str(n["id"]).begins_with("yanis_vocal")), "minuit passé sans rappeler : un vocal attend")
+	_check(c.yanis_friendship == f0, "oublier ne change pas l'amitié non plus")
+	await _wait_secs(func(): return game.dialog_open, 5.0)
+	_check(game.dialog_open and game._dialog["speaker"] == "Message vocal · Yanis" and "Je voulais juste te montrer. Enfin… demain, si t'as le temps." in game.ui.dialog_text and ch.log.has("vocal écouté"),
+		"au réveil, le vocal : la chaise qui racle, puis sa phrase")
+	_check(_pick_sub(game, "Plus tard") and c.yanis_chair["state"] == "vocal_lu", "on peut le laisser pour plus tard")
+	await _frames(3)
+	game.call_yanis()
+	_check(game.dialog_open and "Salut" in game.ui.dialog_text, "puis on le rappelle : « %s »" % game.ui.dialog_text.left(40))
+	_check(_pick_sub(game, "Montre-moi") and "deuxième chaise" in game.ui.dialog_text, "il montre la chaise quand même")
+	_check(_pick_sub(game, "Garde-la-moi") and c.yanis_chair["outcome"] == "oublie_renoue" and "toujours bons" in game.ui._toast_text, "on renoue : « %s »" % game.ui._toast_text)
+	# 4. Montpellier : « Tu la vois mieux, en vrai ? », puis un silence
+	game._epi_meal(3)
+	_check(game.dialog_open and "vert passé" in game.ui.dialog_text, "à la terrasse, Yanis montre son balcon du menton")
+	_pick_sub(game, "Regarder")
+	await _wait_secs(func(): return "Tu la vois mieux" in game.ui._toast_text, 3.0)
+	_check("Tu la vois mieux, en vrai ?" in game.ui._toast_text and game.busy, "« Tu la vois mieux, en vrai ? »")
+	var t0 := 0.0
+	var quiet := true
+	while t0 < 6.0:
+		if game.dialog_open and t0 > 0.2:
+			quiet = t0 > 5.5
+			break
+		t0 += get_process_delta_time()
+		await get_tree().process_frame
+	await _wait_secs(func(): return game.dialog_open, 6.0)
+	_check(quiet and game.dialog_open and "Mon balcon" in game.ui.dialog_text and ch.log.has("silence"), "un vrai silence, puis la conversation reprend")
+	game._close_dialog()
+	game.busy = false
+	game._epi_balcony_scene()
+	_check("coussin rayé" in game.ui.dialog_text, "fin 2 : sur le balcon, la chaise qu'il t'avait montrée")
+	game._close_dialog()
+
+
+func _shots_chaise(game: Node) -> void:
+	# Lot 6 : Montpellier, à la terrasse : « Tu la vois mieux, en vrai ? » (en fenêtre, --shots-dir)
+	_size_from_args()
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.camp.yanis_chair = {"state": "fini", "day": 5, "outcome": "decroche", "kind": "pickup", "mtp": false}
+	game._start_epilogue()
+	await _wait_secs(func(): return game.dialog_open, 10.0)
+	_pick_sub(game, "Le serrer")
+	await _frames(10)
+	var o: Vector3 = Transit.ZONES["montpellier"]["origin"]
+	game.player.global_position = o + Vector3(-5.4, 0.05, 9.2)
+	game.player.rotation.y = 0.0
+	await _frames(30)
+	game._mtp_spot("mtp_terrasse")
+	_pick_sub(game, "Le laisser faire")
+	await _frames(3)
+	_pick_sub(game, "En rire")
+	await _frames(20)
+	await _shot("c1_terrasse_menton")
+	_pick_sub(game, "Regarder")
+	await _wait_secs(func(): return "Tu la vois mieux" in game.ui._toast_text, 4.0)
+	await _frames(20)
+	await _shot("c2_tu_la_vois_mieux")
+	await _wait_secs(func(): return false, 4.6)
+	await _shot("c3_silence")
+	await _wait_secs(func(): return game.dialog_open, 6.0)
+	await _frames(10)
+	await _shot("c4_conversation_reprend")
+
+
+func _film_pick(game: Node, delay := 1.6) -> void:
+	# lit le dialogue un moment, puis choisit la première réponse
+	await _wait_secs(func(): return false, delay)
+	if game.dialog_open:
+		game.choose_dialog(0)
+
+
+func _film_epilogue(game: Node) -> void:
+	# Vidéo (avec --write-movie, --fixed-fps 30) : l'épilogue joué dans le décor. --fin=1|2|3
+	_size_from_args()
+	var fin := 3
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fin="):
+			fin = int(a.get_slice("=", 1))
+	_epi_reset(game, fin, 8)
+	game.camp.departure["ending"] = fin
+	game.camp.departure["state"] = "accepted"
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game._start_epilogue()
+	await _wait_secs(func(): return game.dialog_open, 10.0)
+	await _film_pick(game, 2.0)
+	var st = game.epi_stage
+	var o: Vector3 = Transit.ZONES["montpellier"]["origin"]
+	# on rejoint la terrasse
+	var pts: PackedVector3Array = PackedVector3Array([game.player.global_position, o + Vector3(-9.0, 0.05, 3.5), st.CHAIR_OUT + Vector3(-1.0, 0.05, -1.8)])
+	await _walk_real(game, pts)
+	await st.turn_player(st.TABLE + Vector3(0, 0.9, 0), 0.6)
+	_stand_at_spot(game, "mtp_terrasse", 1.6)
+	await _frames(2)
+	game.interact()
+	await _wait_secs(func(): return game.dialog_open, 25.0)
+	for i in range(3):
+		await _film_pick(game, 2.2)
+		await _frames(3)
+	# la plage : on suit Yanis
+	await _wait_secs(func(): return false, 2.5)
+	var pts2: PackedVector3Array = PackedVector3Array([game.player.global_position, o + Vector3(4.0, 0.05, 2.5), st.TRIPOD + Vector3(-1.4, 0.05, -0.6)])
+	await _walk_real(game, pts2)
+	await _wait_secs(func(): return st.yanis_at_tripod(), 20.0)
+	for n in range(3):
+		_stand_at_spot(game, "mtp_photo", 1.3)
+		await _frames(2)
+		game.interact()
+		await _film_pick(game, 1.4)
+		if n < 2:
+			await _wait_secs(func(): return game.card_open, 25.0)
+			await _wait_secs(func(): return false, 2.5)
+			game._on_card(0)
+			await _wait_secs(func(): return false, 1.5)
+	await _wait_secs(func(): return game.card_open or str(game.epi.get("step", "")) == "car", 60.0)
+	if fin == 3:
+		await _wait_secs(func(): return false, 5.0)
+		_stand_at_spot(game, "mtp_car", 1.3)
+		await _frames(2)
+		game.interact()
+		await _film_pick(game, 1.5)
+	var guard := 0
+	while guard < 8:
+		guard += 1
+		await _wait_secs(func(): return game.card_open, 8.0)
+		await _wait_secs(func(): return false, 3.0)
+		if game.ui.card_buttons.size() >= 2:
+			break
+		game._on_card(0)
+	await _wait_secs(func(): return false, 2.0)
+	get_tree().quit(0)
+
+
+func _count_decisions(c, id: String) -> int:
+	return c.decisions.filter(func(d): return d["id"] == id).size()
+
+
+func _reload(game: Node, minutes: float) -> void:
+	# sauvegarde et rechargement de la campagne, en pleine scène
+	var snap: Dictionary = game.camp.to_dict()
+	game._apply_save({"camp": snap, "day": game.day, "minutes": minutes})
+	await _frames(3)
+
+
+func _test_evenements(game: Node) -> void:
+	# Lot 8 : événements uniques commencés, finis ou ignorés, enregistrés dans la sauvegarde.
+	# Ni rechargement, ni sommeil, ni changement de quartier ne rejoue une scène, ne double une issue ou ne bloque un PNJ.
+	var p = game.player
+	var mp = game.malo_page
+	var cc = game.concert
+	var ch = game.yanis_chair
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	game.debt_end_enabled = false
+	var malo: Node3D = game.world.actor("malo")
+	var home: Vector3 = malo.global_position
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	var f0: int = game.camp.yanis_friendship
+	# ---- 1. la page de Malo, rechargée en plein vol
+	game.camp.malo_meet(game.day)
+	game.day += 1
+	game.minutes = 11.0 * 60.0
+	p.global_position = home + Vector3(-3.0, 0.05, -0.5)
+	game._update_zone()
+	await _wait_until(func(): return mp.phase == "vol", 120)
+	_check(str(game.camp.malo["page"]["state"]) == "flying", "page de Malo : la scène commencée est enregistrée (« flying »)")
+	await _reload(game, game.minutes)
+	var pg: Dictionary = game.camp.malo["page"]
+	_check(pg["state"] == "done" and pg["outcome"] == "ramassee_par_malo" and mp.phase == "finie" and not mp.page.visible,
+		"rechargée en plein vol : Malo l'a ramassée hors champ (%s)" % pg["outcome"])
+	var gusts: int = mp.log.filter(func(e): return e == "rafale").size()
+	await _frames(90)
+	_check(mp.log.filter(func(e): return e == "rafale").size() == gusts and not game.life.has("malo"), "la rafale ne se rejoue pas, Malo reste libre")
+	game.day += 1
+	_aim(game, "malo")
+	await _frames(3)
+	_check(game.interact() == "malo_souvenir", "le lendemain, Malo en reparle : « %s »" % game.ui._toast_text)
+	await _frames(200)
+	if game.dialog_open:
+		game._close_dialog()
+	# ---- 2. la nuit tombe pendant que Malo va la chercher
+	game.camp.malo["page"] = {"state": "none", "day": 0, "outcome": "", "recalled": false}
+	mp.phase = ""
+	mp.log.clear()
+	game.minutes = 11.0 * 60.0
+	p.global_position = home + Vector3(-3.0, 0.05, -0.5)
+	await _wait_until(func(): return mp.phase == "vol", 120)
+	p.global_position = home + Vector3(-17.0, 0.05, -4.0)
+	Engine.time_scale = 3.0
+	await _wait_until(func(): return mp.phase == "malo", 3000)
+	await _frames(20)
+	Engine.time_scale = 1.0
+	var was_adopted: bool = game.life.has("malo")
+	game._advance_day()
+	await _frames(3)
+	pg = game.camp.malo["page"]
+	_check(was_adopted and pg["state"] == "done" and not game.life.has("malo") and Vector2(malo.global_position.x - home.x, malo.global_position.z - home.z).length() < 0.8,
+		"sommeil pendant que Malo va chercher sa page : scène close, Malo revenu à sa place et disponible")
+	# ---- 3. changement de quartier en plein vol, puis retour
+	game.camp.malo["page"] = {"state": "none", "day": 0, "outcome": "", "recalled": false}
+	mp.phase = ""
+	mp.log.clear()
+	game.minutes = 11.0 * 60.0
+	p.global_position = home + Vector3(-3.0, 0.05, -0.5)
+	game._update_zone()
+	await _wait_until(func(): return mp.phase == "vol", 120)
+	p.global_position = Vector3(198.0, 0.05, 6.0)
+	game._update_zone()
+	Engine.time_scale = 3.0
+	await _wait_secs(func(): return false, 30.0)
+	p.global_position = home + Vector3(-17.0, 0.05, -4.0)
+	game._update_zone()
+	var closed := await _wait_until(func(): return mp.phase == "finie", 3000)
+	Engine.time_scale = 1.0
+	await _frames(10)
+	_check(closed and game.camp.malo["page"]["state"] == "done" and not game.life.has("malo") and mp.log.filter(func(e): return e == "rafale").size() == 1,
+		"aller à Charles-de-Gaulle en plein vol, puis revenir : la scène se termine une seule fois (%s)" % str(mp.log))
+	# ---- 4. le concert, rechargé après la coupure
+	cc.wait_audio()
+	var view := Vector3(211.0, 0.05, 1.5)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	_concert_reset(game)
+	game.camp.friends["nino"]["met_day"] = 0
+	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	if game.dialog_open:
+		game._close_dialog()                  # l'appel de Yanis (c'est aussi la veille du loyer) : on le laisse sonner
+	await _wait_secs(func(): return cc.phase == "coupure", 40.0)
+	_check(cc.phase == "coupure" and str(game.camp.friends["nino"]["concert"]["state"]) == "live", "concert : la scène commencée est enregistrée (« live »)")
+	await _reload(game, game.minutes)
+	var st: Dictionary = game.camp.friends["nino"]["concert"]
+	_check(st["state"] == "done" and st["outcome"] == "voix" and not bool(st["seen"]) and cc.phase == "fin" and not cc.band.playing and not cc.choir.playing,
+		"rechargé en pleine coupure : la foule a fini a cappella, sans toi")
+	_check(_count_decisions(game.camp, "concert_voix") == 1 and _count_decisions(game.camp, "concert_aide") == 0, "une seule issue enregistrée")
+	await _wait_secs(func(): return cc.phase == "dernier", 10.0)
+	_check(cc.phase == "fin" and not cc.holds_nino() and cc.over_today(), "le concert ne se rejoue pas ; Nino est rendu à sa soirée, le public peut repartir")
+	await _reload(game, game.minutes)
+	_check(_count_decisions(game.camp, "concert_voix") == 1, "second rechargement : toujours une seule issue")
+	game.day += 1
+	_check(cc.recall_pending(), "le lendemain, un habitant pourra le rappeler")
+	# ---- 5. l'appel de Yanis : coupé au téléphone, puis rechargé
+	ch.enabled = true
+	var rang := await _chaise_ring(game)
+	_check(rang, "la veille du loyer, Yanis appelle")
+	await _reload(game, game.minutes)
+	if game.dialog_open:
+		game._close_dialog()
+	_check(str(game.camp.yanis_chair["state"]) == "none", "rechargé pendant la sonnerie : l'appel n'a pas eu lieu, il reviendra")
+	await _wait_secs(func(): return game.dialog_open, 6.0)
+	_check(game.dialog_open and game._dialog["speaker"] == "Yanis t'appelle", "il rappelle")
+	game.choose_dialog(0)
+	await _frames(3)
+	_check(str(game.camp.yanis_chair["state"]) == "en_appel", "décroché")
+	await _reload(game, game.minutes)
+	if game.dialog_open:
+		game._close_dialog()
+	_check(str(game.camp.yanis_chair["state"]) == "none", "rechargé en plein appel : on revient à avant l'appel (rien n'est compté)")
+	await _wait_secs(func(): return game.dialog_open, 6.0)
+	game.choose_dialog(0)
+	await _frames(3)
+	game.choose_dialog(0)
+	await _frames(3)
+	game.choose_dialog(0)
+	await _frames(3)
+	_check(str(game.camp.yanis_chair["state"]) == "fini" and _count_decisions(game.camp, "yanis_chaise_decroche") == 1, "l'appel va au bout : une seule issue enregistrée")
+	await _reload(game, game.minutes)
+	await _wait_secs(func(): return game.dialog_open, 3.0)
+	_check(not game.dialog_open and str(game.camp.yanis_chair["state"]) == "fini" and _count_decisions(game.camp, "yanis_chaise_decroche") == 1, "rechargé après : pas de nouvel appel, rien de doublé")
+	# ---- 6. « je te rappelle après », oublié : le vocal survit au rechargement, une seule fois
+	game.camp.decisions = game.camp.decisions.filter(func(d): return not str(d["id"]).begins_with("yanis_chaise"))
+	rang = await _chaise_ring(game)
+	game.choose_dialog(1)
+	await _frames(3)
+	await _reload(game, game.minutes)
+	_check(str(game.camp.yanis_chair["state"]) == "later", "rechargé après « je te rappelle après » : la promesse tient toujours")
+	game._advance_day()
+	await _frames(3)
+	_check(str(game.camp.yanis_chair["state"]) == "vocal" and _count_decisions(game.camp, "yanis_chaise_oublie") == 1, "minuit passé : le vocal attend au réveil")
+	await _reload(game, 8.0 * 60.0)                      # comme la sauvegarde du réveil, puis on relance la partie
+	await _wait_secs(func(): return game.dialog_open, 6.0)
+	_check(game.dialog_open and game._dialog["speaker"] == "Message vocal · Yanis", "après rechargement, le vocal arrive bien au réveil")
+	game.choose_dialog(1)
+	await _frames(3)
+	await _reload(game, 8.5 * 60.0)
+	await _wait_secs(func(): return game.dialog_open, 4.0)
+	_check(not game.dialog_open and str(game.camp.yanis_chair["state"]) == "vocal_lu", "vocal écouté : il ne revient pas")
+	game._advance_day()
+	_check(_count_decisions(game.camp, "yanis_chaise_oublie") == 1, "une autre nuit : rien de doublé")
+	_check(game.camp.yanis_friendship == f0, "l'amitié de Yanis n'a pas bougé (conditions des fins inchangées)")
+
+
+func _perf_sample(game: Node, label: String, frames := 300) -> Dictionary:
+	# temps de chaque image (moyenne, 95e centile, pire), appels de rendu, personnes en mouvement à moins de 40 m
+	var times: Array = []
+	var calls := 0
+	var t_prev := Time.get_ticks_usec()
+	for i in range(frames):
+		await get_tree().process_frame
+		var t := Time.get_ticks_usec()
+		times.append(float(t - t_prev) / 1000.0)
+		t_prev = t
+		calls += int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+	times.sort()
+	var sum := 0.0
+	for x in times:
+		sum += float(x)
+	var avg: float = sum / float(times.size())
+	var p95: float = times[int(times.size() * 0.95)]
+	var worst: float = times[times.size() - 1]
+	var near := 0
+	for k in game.life.agents:
+		var ag = game.life.agents[k]
+		if ag.node != null and ag.node.visible and not game.life.is_parked(k) and ag.node.global_position.distance_to(game.player.global_position) < 40.0:
+			near += 1
+	print("  %-26s moyenne %5.1f ms (%5.1f img/s) · 95 %% des images sous %5.1f ms · pire %5.1f ms · %4d appels de rendu · %2d personnes à moins de 40 m" % [label, avg, 1000.0 / avg, p95, worst, calls / frames, near])
+	return {"avg": avg, "p95": p95, "worst": worst, "near": near}
+
+
+func _perf_place(game: Node) -> void:
+	# À lancer en fenêtre : les places les plus fréquentées, au moment où il y a le plus de monde (--quality=0|1|2, 1 = Moyen).
+	_size_from_args()
+	var q := 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--quality="):
+			q = int(a.get_slice("=", 1))
+	GameSettings.set_quality(q)
+	GameSettings.set_vsync(false)
+	GameSettings.set_fps_limit(0)
+	game._spy_cd = 1.0e9
+	game._arrest_cd = 1.0e9
+	var p = game.player
+	print("  machine : %s · %s · fenêtre %s · qualité %s" % [RenderingServer.get_video_adapter_name(), OS.get_processor_name(), get_window().size, GameSettings.quality_params()["name"]])
+	# 1. Gares, sortie du métro, 10 h : la rue du studio en pleine matinée (passants, laverie, fleuriste, départs)
+	await _wait_until(func(): return game.map_plan("gares") != null, 60)
+	game.minutes = 9.0 * 60.0 + 50.0
+	game.world.set_time(game.minutes)
+	_aim_from(game, GaresLife.METRO_TOP + Vector3(-2.0, 0.05, 2.5), Vector3(0.0, 1.4, 4.0))
+	game._update_zone()
+	await _wait_secs(func(): return false, 25.0)
+	var r1 := await _perf_sample(game, "Gares, sortie du métro")
+	if OS.get_cmdline_user_args().has("--detail"):
+		# même vue sans personnages, puis sans ombres : ce qui pèse
+		var shown: Array = []
+		for k in game.world.actor_keys():
+			var an: Node3D = game.world.actor(k)
+			if an != null and an.visible:
+				an.visible = false
+				shown.append(an)
+		await _frames(10)
+		await _perf_sample(game, "  … sans personnages")
+		for an in shown:
+			an.visible = true
+		var sun: DirectionalLight3D = game.world.find_children("*", "DirectionalLight3D", true, false)[0]
+		var sh: bool = sun.shadow_enabled
+		sun.shadow_enabled = false
+		await _frames(10)
+		await _perf_sample(game, "  … sans ombres")
+		sun.shadow_enabled = sh
+	# 2. Charles-de-Gaulle pendant la dernière chanson : public, groupe, lumières, musique
+	game.concert.wait_audio()
+	var view := Vector3(211.0, 0.05, 1.5)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	game._update_zone()
+	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
+	_concert_reset(game)
+	game.camp.friends["nino"]["met_day"] = 0
+	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
+	if game.dialog_open:
+		game._close_dialog()
+	await _wait_secs(func(): return game.concert.phase == "dernier", 20.0)
+	await _wait_secs(func(): return false, 2.0)
+	var r2 := await _perf_sample(game, "Charles-de-Gaulle, concert")
+	# 3. même place, vue de la scène vers la foule (le plus de personnages à l'écran)
+	_aim_from(game, Vector3(211.0, 0.05, -6.0), Vector3(211.0, 1.4, 4.0))
+	await _frames(20)
+	var r3 := await _perf_sample(game, "Charles-de-Gaulle, foule")
+	var worst_avg := maxf(r1["avg"], maxf(r2["avg"], r3["avg"]))
+	print("  place la plus lourde : %.1f ms en moyenne (%.0f images/s)" % [worst_avg, 1000.0 / worst_avg])

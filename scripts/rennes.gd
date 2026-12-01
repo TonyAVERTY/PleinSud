@@ -10,6 +10,10 @@ var roots := {}                 # zone -> Node3D
 var event_day: Node3D           # Charles-de-Gaulle : marché de l'après-midi
 var event_eve: Node3D           # Charles-de-Gaulle : concert du soir
 var crowd_eve: Array = []
+var stage_glow: Array = []        # écran et projecteurs de la scène (la sono coupée les éteint)
+var stage_omni: OmniLight3D
+var stalls: Array = []
+var directed := false           # vrai : la transition marché → concert est menée par quartiers_life.gd          # Charles-de-Gaulle : un nœud par étal (repliés un par un avant le concert)
 var board: Label3D              # panneau des départs (Gares)
 var patrol: Array = []          # {node, a, b, dir, speed}
 var extras := {}                # id -> Node3D (personnages non jouables : patrouille...)
@@ -427,8 +431,13 @@ func _gares_additions() -> void:
 
 
 func set_van(zone: String) -> void:
+	# Le fourgon n'est là que quand la police rôde : caché, il ne doit pas non plus bloquer (on se cognait à un mur
+	# invisible au milieu de la rue de Gares, et il cachait ce qu'on regardait).
 	for z in vans:
-		vans[z].visible = (z == zone)
+		var on: bool = (z == zone)
+		vans[z].visible = on
+		for b in vans[z].find_children("*", "CollisionObject3D", true, false):
+			(b as CollisionObject3D).collision_layer = 1 if on else 0
 
 
 func set_car(zone: String) -> void:
@@ -510,6 +519,8 @@ func update(delta: float, minutes: float) -> void:
 			pair[0].visible = on
 			pair[1].visible = not on
 	for p in patrol:
+		if bool(p.get("life", false)):
+			continue            # rondes confiées au pilote de la vie de rue (street_life.gd)
 		if hostile.has(p["key"]) or bool(p.get("hold", false)):
 			continue            # en colère, ou le joueur est sur son chemin : l'agent s'arrête au lieu de le pousser
 		var n: Node3D = p["node"]
@@ -581,25 +592,36 @@ func _cdg() -> void:
 	var cols := [Color(0.85, 0.3, 0.25), Color(0.25, 0.55, 0.8), Color(0.9, 0.75, 0.2), Color(0.3, 0.65, 0.4), Color(0.8, 0.45, 0.7)]
 	for i in range(5):
 		var sx := ox - 16.0 + i * 4.2
-		w.box(event_day, Vector3(sx, 0.45, -8.0), Vector3(2.6, 0.9, 1.0), Color(0.5, 0.36, 0.22))
-		var aw = w.box(event_day, Vector3(sx, 2.3, -8.3), Vector3(3.0, 0.08, 1.8), cols[i], false)
+		var st := Node3D.new()
+		st.name = "Etal%d" % i
+		event_day.add_child(st)
+		stalls.append(st)
+		w.box(st, Vector3(sx, 0.45, -8.0), Vector3(2.6, 0.9, 1.0), Color(0.5, 0.36, 0.22))
+		var aw = w.box(st, Vector3(sx, 2.3, -8.3), Vector3(3.0, 0.08, 1.8), cols[i], false)
 		aw.rotation.x = -0.2
+		aw.name = "Auvent"
 		for px in [-1.4, 1.4]:
-			w.box(event_day, Vector3(sx + px, 1.15, -8.9), Vector3(0.07, 2.3, 0.07), Color(0.25, 0.25, 0.27), false)
+			w.box(st, Vector3(sx + px, 1.15, -8.9), Vector3(0.07, 2.3, 0.07), Color(0.25, 0.25, 0.27), false).name = "Montant"
+		var goods := Node3D.new()
+		goods.name = "Marchandise"
+		st.add_child(goods)
 		for k in range(4):
-			w.ball(event_day, Vector3(sx - 0.8 + k * 0.5, 1.0, -8.0), 0.17, cols[(i + k) % 5])
+			w.ball(goods, Vector3(sx - 0.8 + k * 0.5, 1.0, -8.0), 0.17, cols[(i + k) % 5])
 	# concert du soir (à partir de 17 h)
 	event_eve = Node3D.new()
 	w.add_child(event_eve)
 	w.box(event_eve, Vector3(ox + 10.0, 0.6, -9.0), Vector3(11.0, 1.2, 5.0), Color(0.12, 0.12, 0.15))
 	w.box(event_eve, Vector3(ox + 10.0, 5.0, -11.2), Vector3(11.0, 6.0, 0.4), Color(0.08, 0.08, 0.12), false)
-	w.box(event_eve, Vector3(ox + 10.0, 5.2, -10.9), Vector3(9.5, 4.2, 0.1), Color(0.5, 0.15, 0.7), false, 1.6)
+	stage_glow.append(w.box(event_eve, Vector3(ox + 10.0, 5.2, -10.9), Vector3(9.5, 4.2, 0.1), Color(0.5, 0.15, 0.7), false, 1.6))
 	for i in range(6):
-		w.cyl(event_eve, Vector3(ox + 5.5 + i * 1.8, 6.2, -8.5), 0.18, 0.3, Color(1.0, 0.9, 0.4) if i % 2 == 0 else Color(0.3, 0.8, 1.0), 2.2)
+		stage_glow.append(w.cyl(event_eve, Vector3(ox + 5.5 + i * 1.8, 6.2, -8.5), 0.18, 0.3, Color(1.0, 0.9, 0.4) if i % 2 == 0 else Color(0.3, 0.8, 1.0), 2.2))
 	w.box(event_eve, Vector3(ox + 3.8, 1.8, -8.8), Vector3(1.0, 1.8, 0.8), Color(0.1, 0.1, 0.12))
 	w.box(event_eve, Vector3(ox + 16.2, 1.8, -8.8), Vector3(1.0, 1.8, 0.8), Color(0.1, 0.1, 0.12))
-	w.omni(Vector3(ox + 10.0, 5.0, -6.0), Color(0.8, 0.4, 1.0), 2.0, 14.0)
+	stage_omni = w.omni(Vector3(ox + 10.0, 5.0, -6.0), Color(0.8, 0.4, 1.0), 2.0, 14.0)
 	_label(event_eve, "CONCERT · ENTRÉE LIBRE", Vector3(ox + 10.0, 7.6, -11.0), 0.01, Color(1.0, 0.9, 0.5))
+	# caisses de matériel à côté de la scène (Nino les y apporte avant le concert)
+	for k in range(4):
+		w.box(event_eve, Vector3(ox + 17.6 + (k % 2) * 0.7, 0.3 + int(k / 2) * 0.55, -5.2), Vector3(0.6, 0.5, 0.5), Color(0.12, 0.12, 0.14), false)
 	# foule : plus nombreuse le soir
 	var pc := [Color(0.7, 0.3, 0.3), Color(0.3, 0.4, 0.7), Color(0.75, 0.7, 0.3), Color(0.35, 0.6, 0.45), Color(0.55, 0.35, 0.6)]
 	for i in range(8):
@@ -617,7 +639,7 @@ func _cdg() -> void:
 
 
 func _update_cdg(minutes: float) -> void:
-	if event_day == null:
+	if event_day == null or directed:
 		return
 	var h := fposmod(minutes, 1440.0) / 60.0
 	event_day.visible = h >= 12.0 and h < 17.0

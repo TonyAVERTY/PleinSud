@@ -66,3 +66,15 @@ Commerces vus de la rue, vélos, arceaux, descentes d'eau : `tools/blender/props
 
 - Source : dépôt officiel Google Fonts, https://github.com/google/fonts (dossiers `ofl/barlowcondensed`, `ofl/atkinsonhyperlegible`, `ofl/ibmplexmono`), téléchargées le 2026-11-27.
 - L'OFL autorise l'inclusion dans un jeu vendu ; seule la vente des polices seules est interdite. Les fichiers de licence sont livrés à côté des polices.
+
+## Sons enregistrés (assets/audio/)
+Sons de Joseph Sardin, BigSoundBank (https://bigsoundbank.com), diffusés en CC0 1.0 d'après la page de licence du site (https://bigsoundbank.com/licenses.html) : usage libre, crédit non obligatoire mais apprécié (« Joseph Sardin – BigSoundBank.com »). Téléchargés le 2026-12-01 au format OGG ; les originaux sont conservés hors du dépôt, dans `Documents/PleinSud_sources/sons_bigsoundbank/`. Chaque fichier du jeu est un extrait, ramené en mono, normalisé, avec un fondu en fin.
+
+| Fichier du jeu | Son d'origine | Extrait | SHA-256 de l'original |
+|---|---|---|---|
+| `rideau.wav` | n° 2475, « Manual roller shutter, closing out. #2 » (https://bigsoundbank.com/manual-roller-shutter-closing-out-2-s2475.html) | 6,6 s → 9,6 s | `d45ac76337d16bbeb483c5edef5dbd37094406d7444cc90ed95883211a5410b0` |
+| `roulettes.wav` (en boucle) | n° 1316, « Devil handling #1 » (https://bigsoundbank.com/detail-1316-devil-handling-1.html) | 8,25 s → 10,5 s | `c2553fabffff58dec39f4f5c3ca43122087082fbc31976c1819a14e06f31f926` |
+| `chaise.wav` | n° 666, « Chair » (https://bigsoundbank.com/chair-s0666.html) | 23,9 s → 24,8 s | `022ae53f70ba68e6c930a96026e4383e9e11a212a1a3f8d068192b6709851529` |
+| `applaudissements.wav` | n° 3518, « Applause from 40 People #2 » (https://bigsoundbank.com/applause-from-40-people-2-s3518.html) | 1,5 s → 7,8 s | `937e57e2df719e4f996321134e6e64e3b06a3227a7177678d3893eecb8dff827` |
+
+Les autres sons du jeu (cagettes, voix des passants, musique et chœur du concert, coupure de la sono, vent, papier, carnet…) sont synthétisés par `scripts/audio_gen.gd`.

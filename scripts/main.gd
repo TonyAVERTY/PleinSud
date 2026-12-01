@@ -270,6 +270,15 @@ var _last_clock_min := -1
 
 var world: Node3D
 var player: CharacterBody3D
+var life: StreetLife                # pilote unique des passants et des patrouilles (scripts/street_life.gd)
+var gares: GaresLife                # scènes de la rue de Gares (scripts/gares_life.gd)
+var quartiers: QuartiersLife        # vie des autres quartiers (scripts/quartiers_life.gd)
+var sounds: WorldSounds              # sons placés dans la rue, à l'endroit de l'action (scripts/world_sounds.gd)
+var epi_stage: EpiStage              # l'épilogue joué dans le décor : repas, retardateur, Malo (scripts/epi_stage.gd)
+var _epi_photo_tex: ImageTexture     # la photo réussie du troisième essai, vraiment prise par le téléphone
+var yanis_chair: YanisChair         # l'appel remis à demain, la deuxième chaise (scripts/yanis_chair.gd)
+var concert: ConcertCdg             # le concert de Charles-de-Gaulle, la sono qui lâche (scripts/concert_cdg.gd)
+var malo_page: MaloPage             # la page du carnet de Malo emportée par le vent (scripts/malo_page.gd)
 var ui: CanvasLayer
 var pause_menu: CanvasLayer
 
@@ -295,6 +304,39 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	add_child(player)
 	player.position = world.spawn
+	life = StreetLife.new()
+	life.name = "VieDeRue"
+	add_child(life)
+	life.setup(self)
+	_adopt_patrols()
+	sounds = WorldSounds.new()
+	sounds.name = "SonsDeRue"
+	add_child(sounds)
+	sounds.setup(self)
+	gares = GaresLife.new()
+	gares.name = "RueDeGares"
+	add_child(gares)
+	gares.setup(self)
+	quartiers = QuartiersLife.new()
+	quartiers.name = "Quartiers"
+	add_child(quartiers)
+	quartiers.setup(self)
+	malo_page = MaloPage.new()
+	malo_page.name = "PageDeMalo"
+	add_child(malo_page)
+	malo_page.setup(self)
+	concert = ConcertCdg.new()
+	concert.name = "ConcertCdg"
+	add_child(concert)
+	concert.setup(self)
+	yanis_chair = YanisChair.new()
+	yanis_chair.name = "ChaiseDeYanis"
+	add_child(yanis_chair)
+	yanis_chair.setup(self)
+	epi_stage = EpiStage.new()
+	epi_stage.name = "MiseEnSceneEpilogue"
+	add_child(epi_stage)
+	epi_stage.setup(self)
 	ui = UIScript.new()
 	add_child(ui)
 	ui.setup(offers)
@@ -445,6 +487,8 @@ func _objective() -> String:
 	if camp.act >= 2 and not bool(camp.friends["ines"]["met"]):
 		return "Acte 2 : va dire bonjour à Inès, sur les quais de République (métro)."
 	if camp.act >= 2 and not bool(camp.friends["nino"]["met"]):
+		if quartiers.nino_zone() == "cdg":
+			return "Acte 2 : retrouve Nino sur l'esplanade Charles-de-Gaulle, il prépare le concert (métro)."
 		return "Acte 2 : retrouve Nino, place Sainte-Anne (métro)."
 	if camp.pending_choices() > 0:
 		return "Une réponse est attendue dans tes messages ([%s])." % tab
@@ -588,6 +632,9 @@ func _apply_save(d: Dictionary) -> void:
 	health = clampf(float(d.get("health", MAX_HEALTH)), 0.0, MAX_HEALTH)
 	if health <= 0.0:
 		health = MAX_HEALTH
+	malo_page.on_load()              # les scènes uniques en cours s'arrêtent ; leur état vient de la sauvegarde
+	concert.on_load()
+	yanis_chair.on_load()
 	day = maxi(1, int(d.get("day", 1)))
 	minutes = fposmod(float(d.get("minutes", START_MINUTES)), 1440.0)
 	camp.ensure_daily(day)
@@ -1048,10 +1095,12 @@ func read_notif(id: String) -> void:
 
 func call_yanis() -> void:
 	# Appel à Yanis, le meilleur ami d'enfance : une vraie conversation à lire, avec des réponses à choisir.
+	if dialog_open or card_open:
+		return
+	if yanis_chair.intercept_call():
+		return                       # le rappel promis la veille du loyer, ou celui qui suit son vocal
 	if camp.yanis_called_day == day:
 		ui.toast("Tu as déjà parlé à Yanis aujourd'hui.", 3.0)
-		return
-	if dialog_open or card_open:
 		return
 	camp.yanis_called_day = day
 	if phone_open:
@@ -1224,6 +1273,8 @@ func _sync_referrals() -> void:
 
 func _advance_day() -> void:
 	# Nouveau jour : échéances (loyer), nouvelles demandes. Jamais appliqué deux fois pour un même jour.
+	malo_page.end_of_day()           # la page encore en poche à minuit est gardée
+	yanis_chair.end_of_day()         # pas rappelé Yanis avant minuit : son vocal attend au réveil
 	day += 1
 	var before := camp.money
 	var ev := camp.new_day(day)
@@ -1471,6 +1522,53 @@ func _zone_clamp(n: Node3D, np: Vector3) -> Vector3:
 
 const DOOR_KEEP_CLEAR := 0.85     # distance au seuil d'une boutique en deçà de laquelle un personnage hostile s'écarte
 var _shop_doors: Array = []
+
+
+# ---------- patrouilles : rondes sur le pilote de la vie de rue ----------
+
+const PATROL_ROUTES := {
+	# trottoir nord de Gares jusqu'au parvis de la gare : arrêts pour regarder autour, demi-tours en pivot
+	"police_1": [[Vector3(-8.0, 0, 1.3), PI / 2.0], [Vector3(2.5, 0, 1.2), -1.0], [Vector3(9.0, 0, 1.5), -PI / 2.0], [Vector3(13.6, 0, 2.6), -PI / 2.0], [Vector3(4.0, 0, 1.4), -1.0]],
+	"police_2": [[Vector3(-6.8, 0, 1.0), PI / 2.0], [Vector3(3.7, 0, 0.9), -1.0], [Vector3(10.2, 0, 1.1), -PI / 2.0], [Vector3(14.2, 0, 3.4), -PI / 2.0], [Vector3(5.2, 0, 1.0), -1.0]],
+}
+
+
+func spawn_pedestrian(key: String, kind: String, pos: Vector3, yaw: float, profile: String, routine: Array, opts := {}) -> Node3D:
+	# Passant piloté par la vie de rue : modèle humain animé, corps qui bloque le joueur (couche 2), routine.
+	var zid := Transit.zone_at(pos)
+	var parent: Node = world.rennes.roots.get(zid, world)
+	var n: Node3D = world.rennes._person(parent, pos, Color(0.5, 0.5, 0.55), yaw, kind, key)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shp := CylinderShape3D.new()
+	shp.radius = 0.28
+	shp.height = 1.75
+	cs.shape = shp
+	cs.position.y = 0.875
+	body.add_child(cs)
+	body.collision_layer = 2
+	body.collision_mask = 0
+	n.add_child(body)
+	world.rennes.extras[key] = n
+	life.adopt(key, n, profile, routine, opts)
+	return n
+
+
+func _adopt_patrols() -> void:
+	for pt in world.rennes.patrol:
+		var k: String = pt["key"]
+		if not PATROL_ROUTES.has(k):
+			continue
+		var r: Array = []
+		for st in PATROL_ROUTES[k]:
+			var task := {"to": st[0], "act": "look", "dur": Vector2(2.0, 4.5), "label": "ronde"}
+			if float(st[1]) != -1.0:
+				task["face"] = float(st[1])
+			else:
+				task["dur"] = Vector2(0.0, 0.6)
+			r.append(task)
+		pt["life"] = true
+		life.adopt(k, pt["node"], "patrouille", r, {"zone": "gares", "start": 1 if k == "police_1" else 2})
 
 
 func _shop_door_near(p: Vector3) -> Vector3:
@@ -2164,12 +2262,22 @@ func interact() -> String:
 			return talk_extra(th["id"])
 	var k: String = th["id"]
 	if k == "malo":
-		camp.malo["met"] = true
+		camp.malo_meet(day)
+		if malo_page.carried() and not npc_ai.has(k):
+			malo_page.give_back()
+			return "malo_page"
 	if k == "malo" and bool(camp.malo["meet_pending"]) and not npc_ai.has(k):
 		_malo_meeting_scene()
 		return "malo_meet"
 	if camp.demands.has(k) and camp.demands[k]["state"] == "accepted":
 		return start_sale(k)
+	if k == "malo" and not npc_ai.has(k):
+		var rec := malo_page.recall_line()
+		if rec != "":
+			_attend("malo", 4.0)
+			ui.toast(rec, 6.0)
+			_malo_gesture("g_notebook", "notebook")
+			return "malo_souvenir"
 	if npc_ai.has(k):
 		ui.toast("Il est furieux : il ne veut rien entendre.", 3.0)
 		return "talk"
@@ -2225,6 +2333,8 @@ func _start_epilogue() -> void:
 	clock_changed.emit(day, minutes)
 	_update_zone()
 	epi = {"step": "arrive", "attempt": 0, "warmth": 0, "music": ""}
+	epi_stage.reset()
+	_epi_photo_tex = null
 	_refresh()
 	await ui.fade_to(0.0, 0.8)
 	busy = false
@@ -2287,12 +2397,12 @@ func confirm_purchase(title: String, label: String, cost: int, on_yes: Callable)
 var _pending_purchase := Callable()
 
 
-func _card(title: String, text: String, photo: String, buttons: Array, cb: Callable) -> void:
+func _card(title: String, text: String, photo: String, buttons: Array, cb: Callable, photo_tex: Texture2D = null) -> void:
 	card_open = true
 	_card_cb = cb
 	player.controls_enabled = false
 	_set_mouse(false)
-	ui.show_card(title, text, photo, buttons)
+	ui.show_card(title, text, photo, buttons, photo_tex)
 
 
 func _on_card(i: int) -> void:
@@ -2317,7 +2427,7 @@ func _play_cards(list: Array, final: Callable, idx := 0) -> void:
 	if c.has("before"):
 		(c["before"] as Callable).call()
 	_card(str(c.get("title", "")), str(c.get("text", "")), str(c.get("photo", "")), [str(c.get("btn", "Continuer"))],
-		func(_i): _play_cards(list, final, idx + 1))
+		func(_i): _play_cards(list, final, idx + 1), c.get("tex", null))
 
 
 func _epi_arrival() -> void:
@@ -2341,12 +2451,9 @@ func _epi_do(step: String, arg: String) -> void:
 				epi["warmth"] = int(epi["warmth"]) + 1
 			_epi_meal(int(arg))
 		"photo_fail":
-			var n := int(arg)
-			var texts := ["Yanis cale son téléphone sur le muret, lance le retardateur et court. Sur la photo : vos genoux, un goéland, et le sommet de la tête de Yanis.",
-				"Deuxième essai. Yanis glisse sur le sable en courant. Photo floue : tu ris, il est par terre, un enfant applaudit."]
-			_card("Photo %d" % n, texts[n - 1], "failed%d" % n, ["On recommence !"], func(_i):
-				epi["attempt"] = n
-				_epi_release())
+			_epi_take(int(arg))
+		"photo_third":
+			_epi_third()
 		"music":
 			_epi_music(arg)
 		"chair":
@@ -2365,10 +2472,13 @@ func _epi_meal(n: int) -> void:
 			open_dialog("La terrasse", "« Tu te souviens de %s ? » Il rit déjà en le disant." % mem,
 				[{"label": "En rire aux larmes.", "do": "epi:meal:3"}, {"label": "« Merci d'avoir attendu. »", "do": "epi:meal:3_warm"}], false)
 		3:
+			if not bool(yanis_chair.state().get("mtp", false)) and yanis_chair.mtp_dialog():
+				return                   # il montre d'abord la chaise qu'il t'avait montrée au téléphone
 			open_dialog("La terrasse", "« Mon balcon : si je sors une chaise, je ne peux plus ouvrir la porte. Mais regarde, avec deux chaises, ça passe, à condition de rentrer le ventre. »",
 				[{"label": "Prendre la chaise de gauche.", "do": "epi:meal:4"}, {"label": "Promettre de ne jamais ouvrir cette porte.", "do": "epi:meal:4"}], false)
 		4:
 			epi["step"] = "beach"
+			epi_stage.meal_end()       # il se lève et part devant, vers le trépied
 			_epi_release()
 			ui.toast("Yanis : « Allez, la mer ! J'ai pris le trépied. » Direction la plage, au bout de la place.", 7.0)
 
@@ -2392,7 +2502,7 @@ func _mtp_spot(id: String) -> String:
 	match id:
 		"mtp_terrasse":
 			if step == "meal":
-				_epi_meal(1)
+				_epi_meal_start()
 				return "terrasse"
 		"mtp_photo":
 			if step == "beach":
@@ -2409,6 +2519,34 @@ func _mtp_spot(id: String) -> String:
 	return ""
 
 
+func _epi_meal_start() -> void:
+	# Yanis tire une chaise pour toi et s'assoit en face, puis la conversation commence
+	if bool(epi.get("seated", false)):
+		_epi_meal(1)
+		return
+	epi["seated"] = true
+	busy = true
+	player.controls_enabled = false
+	await epi_stage.meal_intro()
+	busy = false
+	_epi_meal(1)
+
+
+func _epi_take(n: int) -> void:
+	# essais ratés du retardateur, joués sur la plage ; la carte montre la photo vraiment prise
+	busy = true
+	player.controls_enabled = false
+	var tex: ImageTexture = await epi_stage.photo_take(n)
+	await epi_stage.wait(0.8)
+	busy = false
+	var texts := ["Yanis lance le retardateur et part trop tard. Sur la photo : tes genoux, du sable, et Yanis, flou, à mi-course.",
+		"Deuxième essai. Yanis glisse sur le sable en courant. Sur la photo : tu ris, il est par terre."]
+	_card("Photo %d" % n, texts[n - 1], "failed%d" % n, ["On recommence !"], func(_i):
+		epi["attempt"] = n
+		epi_stage.after_photo()
+		_epi_release(), tex)
+
+
 func _epi_photo() -> void:
 	var a := int(epi["attempt"])
 	if a == 0:
@@ -2416,33 +2554,37 @@ func _epi_photo() -> void:
 	elif a == 1:
 		open_dialog("La plage", "« Celle-là, c'est la bonne, je le sens. Je cours moins vite cette fois. »", [{"label": "Se mettre en place.", "do": "epi:photo_fail:2"}], false)
 	else:
-		_epi_third()
+		open_dialog("La plage", "« Dernier essai. Cette fois, je pars au premier bip. »", [{"label": "Se mettre en place.", "do": "epi:photo_third"}], false)
 
 
 func _epi_third() -> void:
+	# troisième essai, joué sur la plage : la photo réussie… puis, selon la fin, Malo
 	var id := int(camp.departure["ending"])
-	_attend("yanis", 4.0, "g_beckon")
-	var shot: Dictionary = {"title": "Troisième essai", "text": "Yanis compte à voix haute. Trois, deux… Il vient se serrer contre toi. Le flash. Vous riez avant même qu'il ait vérifié l'écran."}
+	busy = true
+	player.controls_enabled = false
+	_epi_photo_tex = await epi_stage.photo_take(3)
+	await epi_stage.wait(1.4)
 	match id:
 		1:
-			_play_cards([shot,
-				{"title": "", "text": "Derrière vous, une voix calme, trop connue : « Je note tout, tu sais. »", "sfx": "nope"},
-				{"title": "", "text": "Tu te retournes. Une écharpe verte. Un carnet qui se ferme. Malo. Tu n'as rien dit à personne, et Yanis n'a rien vu venir.", "before": func(): world.rennes.extras["mtp_malo"].visible = true},
-				{"title": "", "text": "…", "sfx": "hurt", "btn": "…"},
-				{"title": "La photo", "text": "Prise quelques secondes avant.", "photo": "ok"}],
+			await epi_stage.malo_scene(1)
+			busy = false
+			_play_cards([{"title": "", "text": epi_stage.memories_text()},
+				{"title": "La photo", "text": "Prise quelques secondes avant.", "photo": "ok", "tex": _epi_photo_tex}],
 				func(): _show_ending(1))
+			ui.fade_to(0.0, 0.8)           # l'écran noir laisse place aux cartes (fond opaque)
 		2:
-			_play_cards([shot,
-				{"title": "", "text": "Une silhouette descend vers la plage. Une écharpe verte. Un carnet. Tu as déjà tout dit à Yanis : le message, le carnet, l'écharpe.", "before": func(): world.rennes.extras["mtp_malo"].visible = true},
-				{"title": "", "text": "« Le carnet. L'écharpe verte. C'est lui, hein ? » Yanis ne court pas : il avance et se place entre vous. « Malo, pose ça. »", "sfx": "nope"},
-				{"title": "", "text": "…", "sfx": "hurt", "btn": "…"},
-				{"title": "", "text": "Yanis est tombé à ta place, en te tenant la manche. « Pas toi. Pas aujourd'hui. »"}],
+			await epi_stage.malo_scene(2)
+			busy = false
+			_play_cards([{"title": "", "text": "Yanis est tombé à ta place, en te tenant la manche. « Pas toi. Pas aujourd'hui. »"},
+				{"title": "", "text": epi_stage.memories_text()}],
 				func(): _epi_balcony())
+			ui.fade_to(0.0, 0.8)
 		_:
-			_play_cards([shot], func():
-				epi["step"] = "car"
-				_epi_release()
-				ui.toast("Personne n'a regardé la photo. Yanis : « On rentre ? Ma voiture est là-bas. »", 7.0))
+			busy = false
+			epi["step"] = "car"
+			epi_stage.after_photo()
+			_epi_release()
+			ui.toast("Personne n'a regardé la photo. Yanis : « On rentre ? Ma voiture est là-bas. »", 7.0)
 
 
 func _epi_car() -> void:
@@ -2457,13 +2599,13 @@ func _epi_music(kind: String) -> void:
 	var m: String = {"radio": "Une chanson de plage grésille, un animateur annonce vingt-huit degrés. Yanis chante faux.",
 		"playlist": "Dès les premières notes, vous hurlez les paroles. Il y a dix ans dans l'habitacle.", "silence": "Le vent, la mer, un goéland. Personne n'a besoin de parler."}[kind]
 	var photo_text: String = {
-		"high": "Vous êtes de dos, ridicules, heureux. La photo est enfin réussie. Il l'a déjà mise en fond d'écran.",
+		"high": "Vous êtes serrés l'un contre l'autre, ridicules, heureux. La photo est enfin réussie. Il l'a déjà mise en fond d'écran.",
 		"mid": "Vous êtes de profil, un peu flous, mais ensemble. La photo est enfin réussie.",
 		"low": "Vous êtes côte à côte, encore un peu raides, mais vous riez. Le silence d'avant ne tient pas devant la mer. « On va réapprendre », dit Yanis."}[tone]
 	_play_cards([
 		{"title": "Le retour", "text": "Vitres baissées, l'odeur du sel et du goudron chaud. " + m},
 		{"title": "", "text": "Au feu rouge, Yanis te tend son téléphone sans un mot."},
-		{"title": "La photo", "text": photo_text, "photo": "ok"}],
+		{"title": "La photo", "text": photo_text, "photo": "ok", "tex": _epi_photo_tex}],
 		func(): _show_ending(3))
 
 
@@ -2476,11 +2618,13 @@ func _epi_balcony_move() -> void:
 	busy = true
 	await ui.fade_to(1.0, 0.6)
 	world.rennes.extras["mtp_malo"].visible = false
+	world.rennes.extras["yanis"].visible = false        # il n'est plus là
 	var o: Vector3 = Transit.ZONES["montpellier"]["origin"]
 	player.global_position = o + Vector3(-19.0, 0.3, -12.2)
 	player.velocity = Vector3.ZERO
-	player.rotation.y = -PI / 2.0
-	player.set_pitch(0.0)
+	var chair_to: Vector3 = (o + Vector3(-21.0, 0.6, -12.0)) - player.look_origin()     # on arrive face à la chaise vide
+	player.rotation.y = atan2(-chair_to.x, -chair_to.z)
+	player.set_pitch(atan2(chair_to.y, Vector2(chair_to.x, chair_to.z).length()))
 	minutes = 19.0 * 60.0 + 30.0
 	world.set_time(minutes)
 	epi["step"] = "balcony"
@@ -2492,7 +2636,8 @@ func _epi_balcony_move() -> void:
 
 
 func _epi_balcony_scene() -> void:
-	open_dialog("Le balcon", "Deux chaises. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
+	var lead := "Deux chaises. La verte, au coussin rayé, est celle qu'il t'avait montrée au téléphone la veille d'un loyer. Une seule est occupée." if yanis_chair.shown() 		else "Deux chaises. Une seule est occupée."
+	open_dialog("Le balcon", lead + " La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
 		[{"label": "T'asseoir sur ta chaise.", "do": "epi:chair:mine"}, {"label": "Poser la main sur l'autre chaise.", "do": "epi:chair:other"}], false)
 
 
@@ -2634,6 +2779,25 @@ func talk_extra(id: String) -> String:
 		ui.toast(_gull(lines[(camp.police_seen - 1) % lines.size()]), 5.0)
 		GameSettings.play_sfx("click")
 		return "police"
+	if id.begins_with("pieton_"):
+		_attend(id, 3.0)
+		var rec: String = concert.recall_for(id)
+		if rec != "":
+			ui.toast(rec, 7.0)
+			return "concert_souvenir"
+		var said: String = {
+			"pieton_pressee": "Passante : « Pardon, pardon, mon métro est à quai ! »",
+			"pieton_habituee": "Passante : « La 4 essore mal, prenez la 2. »",
+			"pieton_client": "Passant : « Je fais vite, j'ai juste une machine. »",
+			"pieton_claire": "Passante : « Excusez-moi, on discute… »",
+			"pieton_malik": "Passant : « On se connaît ? Ah non. Bonne journée ! »",
+			"pieton_fleuriste": "Fleuriste : « Les tulipes sont arrivées ce matin. Quatre euros la botte. »",
+			"pieton_hesitant": "Passant : « Je cherche quelque chose pour ma mère… je ne sais jamais quoi prendre. »"}.get(id, "Passant : « Excusez-moi, mon train part. »")
+		if life.is_talking(id):
+			said = "Passante : « Une seconde, on discute… »" if id == "pieton_claire" else "Passant : « Une seconde, on discute… »"
+		ui.toast(said, 4.0)
+		GameSettings.play_sfx("click")
+		return "pieton"
 	if id == "yanis":
 		ui.toast({"arrive": "Yanis : « Viens, la terrasse est par là ! »", "meal": "Yanis : « Assieds-toi, j'ai commandé pour deux. »", "beach": "Yanis : « Direction la plage, j'ai pris le trépied. »",
 			"car": "Yanis : « On rentre ? Je te laisse choisir la musique. »"}.get(str(epi.get("step", "")), "Yanis sourit."), 4.0)
@@ -2642,6 +2806,11 @@ func talk_extra(id: String) -> String:
 		_ines_talk()
 		return "ines"
 	if id == "nino":
+		var nl: String = concert.nino_line()
+		if nl != "":
+			_attend("nino", 3.0)
+			ui.toast(nl, 5.0)
+			return "nino_concert"
 		_nino_talk()
 		return "nino"
 	return ""
@@ -2741,6 +2910,8 @@ const GREETERS := ["yanis", "ines", "nino", "nora", "theo", "laverie"]
 
 func _attend(key: String, seconds: float, gesture := "") -> void:
 	# Le PNJ fait face au joueur un moment et, si demandé, joue un geste (ex. policier qui tend la main).
+	if life != null and life.has(key):
+		life.hold(key, seconds)       # il finit son pas et s'arrête avant de se tourner vers toi
 	var mot: NpcMotion = world.motion_of.get(key)
 	if mot == null:
 		return
@@ -2821,11 +2992,12 @@ func _update_speaker_focus() -> void:
 		var m: NpcMotion = world.motion_of[k]
 		var on: bool = (k == who)
 		var attending: bool = float(_attend_until.get(k, 0.0)) > Time.get_ticks_msec() / 1000.0
-		world.talking[k] = on
-		m.talking = on
-		m.face_interest = on or attending
-		m.listening = on or attending
-		m.interest = player if (on or attending) else null
+		var mate: Node3D = life.social_target(k) if life != null and not (on or attending) else null   # passants qui se parlent
+		world.talking[k] = on or mate != null
+		m.talking = on or mate != null
+		m.face_interest = on or attending or mate != null
+		m.listening = on or attending or mate != null
+		m.interest = player if (on or attending) else mate
 
 
 func _face_speaker(speaker: String) -> void:
@@ -2903,6 +3075,8 @@ func _do(action: String) -> void:
 	match a:
 		"close":
 			pass
+		"chair":
+			yanis_chair.do(arg)
 		"sleep_go":
 			_sleep_sequence()
 		"wake_save":
@@ -2937,6 +3111,9 @@ func _do(action: String) -> void:
 			ui.toast("Inès : « Si tu as besoin d'un coup de main, passe me voir. Mais viens quand tu dis que tu viens. »", 6.0)
 		"nino_met":
 			camp.friends["nino"]["met"] = true
+			camp.friends["nino"]["met_day"] = day
+			camp.add_notif("concert_invite", "Nino", "Nino", "Demain soir, concert sur l'esplanade Charles-de-Gaulle. Je tiens le bord de scène. Viens pour la dernière chanson, à partir de 20 h : tu vas entendre le quartier chanter.")
+			ui.notify_message()
 			camp.decide("nino_met", day, "Rencontre avec Nino.")
 			ui.toast("Nino : « Dis oui d'abord, on s'organise après ! C'est ma devise. »", 6.0)
 		"ines_rdv_yes":
@@ -2984,6 +3161,8 @@ func _do(action: String) -> void:
 				cb.call()
 		"buy_cancel":
 			_pending_purchase = Callable()
+		"malo_page_rire":
+			malo_page.laugh()
 		"malo_m":
 			var r2 := camp.malo_meeting(arg, day)
 			ui.toast(str(r2["text"]), 7.0)
@@ -3368,7 +3547,7 @@ func map_plan(z: String) -> MapPlan:
 		# Les personnes qui restent à leur place (Loïc, les clients) comptent comme obstacles : le tracé les contourne.
 		# La patrouille et les passants bougent : ils ne figent pas le plan.
 		for k in world.rennes.extras:
-			if str(k).begins_with("police") or str(k).begins_with("foule_"):
+			if str(k).begins_with("police") or str(k).begins_with("foule_") or str(k).begins_with("pieton_"):
 				for c in (world.rennes.extras[k] as Node).get_children():
 					if c is StaticBody3D:
 						ex.append((c as StaticBody3D).get_rid())
@@ -3765,6 +3944,8 @@ func _malo_gesture(gesture: String, prop_name: String) -> void:
 	await mot.gesture_finished
 	if prop_name != "":
 		mot.show_prop(prop_name, false)
+	if prop_name == "notebook" and player.global_position.distance_to(mot.actor.global_position) < 12.0:
+		GameSettings.play_sfx("carnet")      # le carnet se referme d'un coup sec : on reconnaîtra ce bruit
 
 
 func _malo_meeting_scene() -> void:
@@ -3880,6 +4061,12 @@ func _use_spot(id: String) -> String:
 		ui.toast("Arrêt %s — lignes %s. %s Aucune liaison en bus n'est encore jouable ici." % [Transit.station_name(bz), ", ".join(info.get("lines", [])), info.get("note", "")], 8.0)
 		return "bus"
 	match id:
+		"malo_page":
+			return malo_page.pick_up()
+		"concert_enceinte":
+			return concert.take_speaker()
+		"concert_brancher":
+			return concert.plug()
 		"armoire":
 			return "armoire" if open_stash() else ""
 		"bed":
@@ -4118,6 +4305,12 @@ func _interaction_now() -> Array:
 					return ["interact", "Ouvrir les rideaux" if camp.curtains_closed else "Fermer les rideaux"]
 				"laptop":
 					return ["interact", "Consulter tes comptes"]
+				"malo_page":
+					return ["interact", "Ramasser la page qui s'envole"]
+				"concert_enceinte":
+					return ["interact", "Prendre l'enceinte de secours"]
+				"concert_brancher":
+					return ["interact", "Brancher l'enceinte"]
 				"armoire":
 					return ["interact", "Ouvrir l'armoire"]
 				"graineterie":
@@ -4165,7 +4358,11 @@ func _interaction_now() -> Array:
 			return ["interact", "Parler à Yanis"]
 		if str(th["id"]).begins_with("police"):
 			return ["interact", "Saluer la patrouille"]
+		if str(th["id"]).begins_with("pieton_"):
+			return ["interact", gares.prompt_for(str(th["id"]))]
 		return ["interact", "Parler à %s" % ("Inès" if th["id"] == "ines" else "Nino")]
+	if th["id"] == "malo" and malo_page.carried():
+		return ["interact", "Rendre la page à Malo"]
 	if th["id"] == "malo" and bool(camp.malo["meet_pending"]):
 		return ["interact", "Parler à Malo (rendez-vous)"]
 	var k: String = th["id"]
@@ -4220,8 +4417,8 @@ func _process(delta: float) -> void:
 				ui.toast("Dernière soirée à Rennes. Règle tes promesses, vois qui tu veux, ou prends directement le train (quais de la gare).", 9.0)
 			if zone == "gares":
 				var ann: String = world.rennes.announcement(minutes)
-				if ann != "":
-					ui.toast(ann, 6.0)
+				if ann != "" and not gares.talk_heard():
+					ui.toast(ann, 6.0)        # une conversation entendue de près n'est pas coupée par les haut-parleurs
 	_emit_interaction()
 	ui.process_pad_focus(delta)
 	_update_zone()
@@ -4234,11 +4431,12 @@ func _process(delta: float) -> void:
 		_events_timer = 0.5
 		_check_events()
 	world.follow(player.global_position)
-	for pt in world.rennes.patrol:
-		# la patrouille s'arrête devant le joueur planté sur son chemin (corps statique déplacé = joueur poussé)
-		var pn: Node3D = pt["node"]
-		var tp: Vector3 = player.global_position - pn.global_position
-		pt["hold"] = Vector2(tp.x, tp.z).length() < 1.7 and signf(tp.x) == signf(float(pt["dir"]))
+	gares.update(delta)              # scènes de la rue de Gares (donne les routines, ne déplace personne)
+	quartiers.update(delta)          # marché et concert, bus, terrasse : la vie continue même quand on est ailleurs
+	malo_page.update(delta)          # la page du carnet de Malo (une seule fois par partie)
+	concert.update(delta)            # le concert de Charles-de-Gaulle (une seule fois par partie)
+	yanis_chair.update(delta)        # l'appel de Yanis la veille du loyer (une seule fois par partie)
+	life.update(delta)               # passants et patrouilles : destination, pas, virages, évitement (dont le joueur)
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
 	_update_pursuit(delta)

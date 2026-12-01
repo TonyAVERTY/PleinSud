@@ -1409,7 +1409,7 @@ func _build_card() -> void:
 	center.add_child(card_box)
 
 
-func show_card(title: String, text: String, photo := "", buttons: Array = ["Continuer"]) -> void:
+func show_card(title: String, text: String, photo := "", buttons: Array = ["Continuer"], photo_tex: Texture2D = null) -> void:
 	title = fmt(title)
 	text = fmt(text)
 	buttons = buttons.map(func(b): return fmt(str(b)))
@@ -1427,7 +1427,16 @@ func show_card(title: String, text: String, photo := "", buttons: Array = ["Cont
 		trow.alignment = BoxContainer.ALIGNMENT_CENTER
 		trow.add_child(tl)
 		card_box.add_child(trow)
-	if photo != "":
+	if photo != "" and photo_tex != null:
+		# la vraie photo, prise par le téléphone posé sur le trépied
+		var tr := TextureRect.new()
+		tr.texture = photo_tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(_s(520), _s(341))
+		tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		card_box.add_child(tr)
+	elif photo != "":
 		var ph: Control = PhotoScript.new()
 		ph.set_kind(photo)
 		ph.custom_minimum_size = Vector2(460, 300)
