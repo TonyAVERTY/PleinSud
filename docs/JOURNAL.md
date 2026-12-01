@@ -600,3 +600,9 @@
 - Test `quartiers` (terrasse) : le premier groupe attablé repartait parfois avant que le second s'asseye, d'où un échec intermittent et l'erreur « index 1 sur un tableau » ; le test garde maintenant le premier groupe à table pendant l'attente.
 - Corrigé (antérieur au lot 8) : le son du rechargement d'arme n'était jamais joué. `AudioGen.reload()` appelait en réalité la méthode `reload()` du script, qui renvoie un code d'erreur ; renommée `reload_sound()`.
 - Suite complète : 75 tests sur 75, aucune erreur de script.
+
+## 2026-12-01 — Publication sur GitHub
+- Dérogation écrite par Tony : « Dérogation, push tout ». La branche `feat/vie-de-quartier` (lots 1 à 8) est fusionnée dans `main` et publiée avant la recette. Restent à vérifier sur ton PC : rendu sonore réel, photo de l'épilogue, 60 images/s sur la GTX 1050, pose assise de Yanis, enceinte portée en vue extérieure.
+- Dépôt public : https://github.com/TonyAVERTY/PleinSud (remote `github`). Forgejo reste le remote `origin`.
+- Historique de `main` et de la branche réécrit avant publication (fichier de descriptions d'images retiré, mentions d'outils reformulées). Sauvegarde de l'état d'avant : `Documents/GameProject_avant_nettoyage_2026-12-01.bundle`. Les autres branches locales et les branches `tmp/lot-*` de Forgejo gardent l'ancien historique et ne sont pas publiées.
+- Image `assets/textures/enseigne_ker_ecume.jpg` publiée telle quelle, avec ses métadonnées d'origine.
