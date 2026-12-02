@@ -758,7 +758,7 @@ func upcoming_events(day: int) -> Array:
 	var pg: Dictionary = malo["page"]
 	if str(pg["state"]) == "none" and bool(malo["met"]):
 		out.append({"id": "malo_page", "day_from": maxi(day, int(malo.get("met_day", 0)) + 1), "day_to": 9999, "from_h": B.PAGE_FROM_H, "to_h": B.PAGE_TO_H,
-			"zone": "gares", "where": "le parvis de la gare", "title": "Malo au parvis de la gare", "who": "Malo",
+			"zone": "gares", "where": "le parvis de la gare", "title": "La tournée de Malo", "who": "Malo",
 			"msg": "Demain je fais ma tournée de fin de matinée sur le parvis de la gare. Si tu passes, on se parle."})
 	var cc: Dictionary = friends["nino"]["concert"]
 	if str(cc["state"]) == "none" and bool(friends["nino"]["met"]):

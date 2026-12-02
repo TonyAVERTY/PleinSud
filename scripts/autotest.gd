@@ -2513,6 +2513,8 @@ func _sim_production(seed_val: int) -> Array:
 				c.shop_buy(item)
 		if day == 12:
 			c.hire_courier("ines", day)
+		if day == 14:
+			c.police["suspicion"] = 1           # une patrouille l'a vu vendre : la police le connaît (jalon de l'acte 3)
 		var ev: Array = []
 		c.couriers_deliver(day, now + 60.0, ev)
 		weed += maxi(0, c.money - m0)
@@ -4243,9 +4245,11 @@ func _test_acte3(game: Node) -> void:
 	a.rent_paid_count = 1
 	a.rent_due_day = 999
 	a.new_day(19)
-	_check(a.act == 2, "jour 19 : toujours l'acte 2")
+	_check(a.act == 2, "jour 19 : toujours l'acte 2 tant que les jalons ne sont pas atteints")
+	a.grow["placard"] = true                  # jalons de l'acte 3 : on produit plus, et la police te connaît
+	a.police["suspicion"] = 1
 	a.new_day(20)
-	_check(a.act == 3 and a.notifs.any(func(n): return n["id"] == "acte3_loic"), "jour 20 : acte 3 « Ça commence à faire du bruit »")
+	_check(a.act == 3 and a.notifs.any(func(n): return n["id"] == "acte3_loic"), "jalons atteints : acte 3 « Ça commence à faire du bruit »")
 	_check(a.demands.has("nora") and a.demands.has("theo") and int(a.demands["nora"]["qty"]) > 3 and int(a.demands["theo"]["qty"]) > 3 and int(a.demands["nora"]["unit"]) == Variants.PRICE_CLASSIC, "le réseau s'étend : Nora et Théo, quantités en hausse (prix de liste inchangé)")
 	# ---- achats
 	_check(a.can_buy("car"), "voiture : achat possible même avec un petit solde (le découvert est la limite, pas le solde)")
@@ -9736,7 +9740,7 @@ func _test_concert(game: Node) -> void:
 	_check(cc.band.playing, "le groupe joue son concert ordinaire")
 	# 1. le lendemain soir : la dernière chanson, puis la coupure
 	_concert_reset(game)
-	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	await _concert_crowd(game, game.concert.FROM_M + 10.0)
 	var present: int = cc._audience().filter(func(k): return not life.is_parked(k)).size()
 	_check(present >= 8, "le public est là devant la scène (%d spectateurs)" % present)
 	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
@@ -9807,7 +9811,7 @@ func _test_concert(game: Node) -> void:
 	_check(cc.recall_for("pieton_fleuriste") == "", "il ne le répète pas")
 	# 5. autre partie : on reste dans le public, la foule finit seule
 	_concert_reset(game)
-	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	await _concert_crowd(game, game.concert.FROM_M + 10.0)
 	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
 	game._update_zone()
 	await _wait_secs(func(): return cc.phase == "coupure", 40.0)
@@ -9833,7 +9837,7 @@ func _test_concert(game: Node) -> void:
 	_check("frissons" in rec and rec.begins_with("Une passante"), "souvenir : « %s »" % rec)
 	# 6. on quitte l'esplanade pendant la coupure : la foule finit sans nous
 	_concert_reset(game)
-	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	await _concert_crowd(game, game.concert.FROM_M + 10.0)
 	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
 	game._update_zone()
 	await _wait_secs(func(): return cc.phase == "coupure", 40.0)
@@ -9973,11 +9977,11 @@ func _test_chaise(game: Node) -> void:
 	await _frames(5)
 	var f0: int = c.yanis_friendship
 	var called0: int = c.yanis_called_day
-	# 0. pas la veille de la veille, pas avant 20 h
-	game.day = int(c.rent_due_day) - 1
+	# 0. pas l'avant-veille du loyer, pas avant 20 h (la veille et le soir même sont permis)
+	game.day = int(c.rent_due_day) - 2
 	game.minutes = 20.5 * 60.0
 	await _wait_secs(func(): return game.dialog_open, 3.0)
-	_check(not game.dialog_open and str(c.yanis_chair["state"]) == "none", "pas d'appel un autre soir que la veille du loyer")
+	_check(not game.dialog_open and str(c.yanis_chair["state"]) == "none", "pas d'appel l'avant-veille du loyer")
 	game.day = int(c.rent_due_day)
 	game.minutes = 18.0 * 60.0
 	await _wait_secs(func(): return game.dialog_open, 2.0)
@@ -10242,7 +10246,7 @@ func _test_evenements(game: Node) -> void:
 	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
 	_concert_reset(game)
 	game.camp.friends["nino"]["met_day"] = 0
-	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	await _concert_crowd(game, game.concert.FROM_M + 10.0)
 	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
 	if game.dialog_open:
 		game._close_dialog()                  # l'appel de Yanis (c'est aussi la veille du loyer) : on le laisse sonner
@@ -10385,7 +10389,7 @@ func _perf_place(game: Node) -> void:
 	await _wait_until(func(): return game.map_plan("cdg") != null, 60)
 	_concert_reset(game)
 	game.camp.friends["nino"]["met_day"] = 0
-	await _concert_crowd(game, 20.0 * 60.0 + 10.0)
+	await _concert_crowd(game, game.concert.FROM_M + 10.0)
 	_aim_from(game, view, Vector3(211.0, 1.6, -8.0))
 	if game.dialog_open:
 		game._close_dialog()
