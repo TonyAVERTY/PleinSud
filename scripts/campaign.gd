@@ -122,6 +122,7 @@ var contracts: Dictionary = _contract_defaults()   # contrats de quartier : offr
 var missions: Dictionary = {}          # missions de découverte : id -> {"state": "active" | "done", "step", "day", "done_day"}
 var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
+var grow: Dictionary = _grow_defaults()   # production : bacs, placard, appartement, matériel, livreurs
 var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
 var opening := {"loic": false, "outside": false}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
 
@@ -197,7 +198,7 @@ func pending_choices() -> int:
 	var c := 0
 	for n in notifs:
 		# une offre de contrat est facultative : elle n'attend pas de réponse, elle expire
-		if not n.get("answered", true) and not n.get("choices", []).is_empty() and not str(n["id"]).begins_with("contrat_"):
+		if not n.get("answered", true) and not n.get("choices", []).is_empty() and not str(n["id"]).begins_with("contrat_") and not str(n["id"]).begins_with("livreur_"):
 			c += 1
 	return c
 
@@ -490,6 +491,236 @@ func skip_opening(day: int) -> void:
 	if demands.is_empty():
 		_make_demands(day)
 		build_daily(day)
+
+
+# ---------- montée en production (lot 4) ----------
+
+static func _grow_defaults() -> Dictionary:
+	return {"bacs": 1, "placard": false, "appart": false, "gear": {"lampe": false, "engrais": false, "arrosage": false},
+		"slots": {"studio": [], "placard": [], "appart": []}, "power_day": 0, "power_cut": false, "rent_day": 0,
+		"couriers": {}, "log": []}
+
+
+func slot_count(loc: String) -> int:
+	match loc:
+		"studio":
+			return int(grow["bacs"]) - 1          # le bac principal reste `pot`
+		"placard":
+			return B.PLACARD_SLOTS if bool(grow["placard"]) else 0
+		"appart":
+			return B.APPART_SLOTS if bool(grow["appart"]) else 0
+	return 0
+
+
+func slots(loc: String) -> Array:
+	var a: Array = grow["slots"][loc]
+	while a.size() < slot_count(loc):
+		a.append({"state": "empty", "ready_at": 0.0, "yield": 0, "quality": 0})
+	while a.size() > slot_count(loc):
+		a.pop_back()
+	return a
+
+
+func slot_yield(loc: String) -> int:
+	var y: int = int(B.GROW_BASE[loc])
+	if loc in ["studio", "placard"] and bool(grow["gear"]["lampe"]):
+		y += B.LAMP_BONUS
+	return y
+
+
+func slot_quality() -> int:
+	var q: int = B.QUALITY_BASE
+	if bool(grow["gear"]["engrais"]):
+		q += B.QUALITY_ENGRAIS
+	if bool(grow["gear"]["arrosage"]):
+		q += B.QUALITY_ARROSAGE
+	return mini(q, 100)
+
+
+func plant_all(loc: String, now: float) -> int:
+	# Plante une graine classique dans chaque emplacement vide (une graine par plant).
+	var n := 0
+	for s in slots(loc):
+		if s["state"] == "empty" and classic_seeds > 0:
+			classic_seeds -= 1
+			s["state"] = "growing"
+			s["ready_at"] = now + B.GROW_MINUTES
+			s["yield"] = slot_yield(loc)
+			s["quality"] = slot_quality()
+			n += 1
+	return n
+
+
+func ready_count(loc: String, now: float) -> int:
+	return slots(loc).filter(func(s): return s["state"] == "growing" and now >= float(s["ready_at"])).size()
+
+
+func growing_count(loc: String) -> int:
+	var n := slots(loc).filter(func(s): return s["state"] == "growing").size()
+	if loc == "studio" and pot["state"] != "empty":
+		n += 1
+	return n
+
+
+func harvest_all(loc: String, now: float, day: int, room := 1 << 30) -> int:
+	# Récolte ce qui est prêt et tient dans le sac (room) : un lot par plant ; le reste attend sur pied.
+	var total := 0
+	for s in slots(loc):
+		if s["state"] == "growing" and now >= float(s["ready_at"]) and total + int(s["yield"]) <= room:
+			add_lot([], int(s["quality"]), int(s["yield"]), day)
+			total += int(s["yield"])
+			s["state"] = "empty"
+	return total
+
+
+func total_slots() -> int:
+	return 1 + slot_count("studio") + slot_count("placard") + slot_count("appart")
+
+
+func shop_can_buy(item: String) -> String:
+	# « » si l'achat est possible, sinon la raison.
+	if not B.SHOP.has(item):
+		return "Article inconnu."
+	var have := int(grow["bacs"]) - 1 if item == "bac" else (1 if (item == "placard" and bool(grow["placard"])) or (grow["gear"].has(item) and bool(grow["gear"][item])) else 0)
+	if have >= int(B.SHOP[item]["max"]):
+		return "Déjà équipé."
+	if not can_pay(int(B.SHOP[item]["price"])):
+		return "Pas assez d'argent."
+	return ""
+
+
+func shop_buy(item: String) -> bool:
+	if shop_can_buy(item) != "":
+		return false
+	money -= int(B.SHOP[item]["price"])
+	match item:
+		"bac":
+			grow["bacs"] = int(grow["bacs"]) + 1
+		"placard":
+			grow["placard"] = true
+		_:
+			grow["gear"][item] = true
+	if int(grow["power_day"]) == 0 and power_cost() > 0:
+		grow["power_day"] = 1                 # la facture arrive à la fin de la semaine en cours
+	return true
+
+
+func unlock_appart(day: int) -> void:
+	grow["appart"] = true
+	grow["rent_day"] = day + B.POWER_PERIOD
+	add_notif("appart_%d" % day, "Dylan", "Appartement de République",
+		"Les clés sont sous le paillasson, rue Saint-Malo, à République. Quatre plants, lampes comprises. Le loyer, c'est %d € par semaine, et je passe le prendre moi-même." % B.APPART_RENT)
+
+
+func power_cost() -> int:
+	var c := 0
+	if bool(grow["gear"]["lampe"]):
+		c += B.POWER_LAMP
+	if bool(grow["placard"]):
+		c += B.POWER_PLACARD
+	if bool(grow["appart"]):
+		c += B.POWER_APPART
+	return c
+
+
+func hire_courier(id: String, day: int) -> bool:
+	if not B.COURIERS.has(id) or grow["couriers"].has(id):
+		return false
+	grow["couriers"][id] = {"since": day, "away_until": 0, "sales": 0}
+	return true
+
+
+func _production_day(day: int, ev: Array) -> void:
+	# Chaque nuit : électricité, loyer de l'appartement, croissance en panne, perquisitions, vols, puis les livreurs.
+	var r := RandomNumberGenerator.new()
+	r.seed = day * 7919 + int(money_c % 1000)
+	# électricité : facture chaque semaine ; impayée, le courant est coupé (placard et appartement ne poussent plus)
+	var pc := power_cost()
+	if pc > 0 and int(grow["power_day"]) > 0 and day % B.POWER_PERIOD == 0:
+		if money_c - pc * 100 >= B.OVERDRAFT_LIMIT_CENTS:
+			money -= pc
+			grow["power_cut"] = false
+			ev.append("Électricité : %s prélevés." % fmt(pc))
+		else:
+			grow["power_cut"] = true
+			ev.append("Facture d'électricité impayée : courant coupé au placard et à l'appartement.")
+			add_notif("courant_%d" % day, "Fournisseur d'énergie", "Coupure", "Facture impayée (%s). Le courant est coupé jusqu'au prochain paiement." % fmt(pc))
+	if bool(grow["power_cut"]):
+		for loc in ["placard", "appart"]:
+			for s in slots(loc):
+				if s["state"] == "growing":
+					s["ready_at"] = float(s["ready_at"]) + 1440.0          # sans lumière, ça ne pousse plus
+	# loyer de l'appartement
+	if bool(grow["appart"]) and day >= int(grow["rent_day"]):
+		if money_c - B.APPART_RENT * 100 >= B.OVERDRAFT_LIMIT_CENTS:
+			money -= B.APPART_RENT
+			grow["rent_day"] = day + B.POWER_PERIOD
+			ev.append("Appartement de République : %s de loyer." % fmt(B.APPART_RENT))
+		else:
+			grow["appart"] = false
+			grow["slots"]["appart"] = []
+			ev.append("Loyer de l'appartement impayé : Dylan a récupéré les clés (et les plants).")
+	# perquisitions : là où ça pousse et où le quartier est chaud
+	for spot in [["studio", "gares"], ["appart", "republique"]]:
+		var h := heat_of(spot[1])
+		if h >= B.RAID_HEAT and growing_count(spot[0]) > 0 and r.randf() < float(h - 50) / 100.0:
+			_raid(spot[0], spot[1], day, ev)
+	# vol par un rival quand tu deviens trop gros
+	if total_slots() >= B.THEFT_MIN_SLOTS and total_qty() > 0 and r.randf() < B.THEFT_CHANCE:
+		var stolen := int(total_qty() / 2)
+		take(stolen, -1)
+		ev.append("Cambriolage : %d unité(s) volée(s) dans ta réserve." % stolen)
+		add_notif("vol_%d" % day, "Numéro masqué", "Numéro masqué", "Belle récolte. Elle est à nous, maintenant. Tu grossis trop vite.")
+		decide("vol_%d" % day, day, "Un rival t'a volé %d unités." % stolen)
+
+
+func _raid(loc: String, zone: String, day: int, ev: Array) -> void:
+	for s in slots(loc):
+		s["state"] = "empty"
+	if loc == "studio":
+		pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+		grow["gear"]["lampe"] = false            # saisie
+	money -= B.RAID_FINE
+	heat[zone] = maxi(0, int(heat.get(zone, 0)) - 30)
+	police["arrests"] = int(police["arrests"]) + 1
+	var where := "ton studio" if loc == "studio" else "l'appartement de République"
+	ev.append("Perquisition à %s : plants saisis, amende de %s." % [where, fmt(B.RAID_FINE)])
+	add_notif("perquisition_%s_%d" % [loc, day], "Commissariat", "Perquisition", "Une perquisition a eu lieu à %s ce matin. Plants et matériel saisis. Amende : %s." % [where, fmt(B.RAID_FINE)])
+	decide("perquisition_%s_%d" % [loc, day], day, "Perquisition à %s." % where)
+
+
+func couriers_deliver(day: int, now: float, ev: Array) -> void:
+	# Les livreurs servent les commandes du jour avec ton stock, et gardent leur commission.
+	var r := RandomNumberGenerator.new()
+	r.seed = day * 104729
+	for id in grow["couriers"]:
+		var c: Dictionary = grow["couriers"][id]
+		var cfg: Dictionary = B.COURIERS[id]
+		if day < int(c["away_until"]):
+			continue
+		var done := 0
+		for k in demands.keys():
+			if done >= int(cfg["per_day"]):
+				break
+			var dm: Dictionary = demands[k]
+			if dm["state"] != "new" or str(dm.get("special", "")) != "" or int(dm["unit"]) <= 0 or total_qty() < int(dm["qty"]):
+				continue
+			if r.randf() < float(cfg["risk"]):
+				take(int(dm["qty"]), -1)
+				dm["state"] = "done"
+				c["away_until"] = day + B.COURIER_AWAY_DAYS
+				add_heat("gares", 10)
+				ev.append("%s s'est fait arrêter en livrant : %d unité(s) saisie(s), absent %d jours." % [cfg["name"], int(dm["qty"]), B.COURIER_AWAY_DAYS])
+				break
+			accept(k, now)
+			var res := complete(k, now + 30.0, day)
+			if res.is_empty():
+				continue
+			var fee := int(round(float(res["gain"]) * float(cfg["rate"])))
+			money -= fee
+			c["sales"] = int(c["sales"]) + 1
+			done += 1
+			ev.append("%s a livré %s : +%s (−%s de commission)." % [cfg["name"], B.CUSTOMERS[k]["name"], fmt(int(res["gain"])), fmt(fee)])
 
 
 func add_heat(zone: String, n: int) -> int:
@@ -924,6 +1155,12 @@ func _malo_tick(day: int) -> void:
 func new_day(day: int) -> Array:
 	var ev := settle(day)
 	opening["loic"] = true            # volets jamais ouverts le jour 1 : les commandes reprennent normalement
+	_production_day(day, ev)
+	for fid in ["ines", "nino"]:
+		if act >= 2 and bool(friends[fid]["met"]) and not grow["couriers"].has(fid) and notif("livreur_%s" % fid).is_empty():
+			var nm: String = B.COURIERS[fid]["name"]
+			add_notif("livreur_%s" % fid, nm, nm, ("Je peux livrer tes commandes, si tu veux. Je prends %d %%, et je ne fais pas de bêtises." if fid == "ines" else "Yo ! Je livre pour toi ? Je prends %d %%, je suis rapide. Enfin… presque toujours.") % int(round(float(B.COURIERS[fid]["rate"]) * 100.0)),
+				[{"label": "D'accord, livre pour moi", "do": "hire:%s" % fid}, {"label": "Pas maintenant", "do": "close"}])
 	for z in heat.keys():
 		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY)
 		if int(heat[z]) == 0:
@@ -1047,16 +1284,29 @@ func contract_pick(day: int) -> String:
 		return ""
 	var best := ""
 	var best_last := 0
+	var action: Array = []
 	for id in K.ORDER:
 		var d: Dictionary = K.DEFS[id]
 		if act < int(d["act"]) or day < int(d["min_day"]) or _contract_offered(id):
 			continue
+		if bool(d.get("once", false)) and contracts["last"].has(id) and (id != "appart" or bool(grow["appart"])) and (id != "recrue" or grow["couriers"].has("kev")):
+			continue                                 # contrat unique, déjà obtenu
 		var last := int(contracts["last"].get(id, -100))
 		if day - last < 3:
 			continue
 		if best == "" or last < best_last or (last == best_last and K.danger_of(id) > K.danger_of(best)):
 			best = id
 			best_last = last
+		if K.danger_of(id) >= 1:
+			action.append(id)
+	# un contrat d'action (risque, poursuite, mission compliquée) revient au moins tous les 2 à 3 jours
+	if day - int(contracts.get("last_action", 0)) >= 2 and not action.is_empty() and K.danger_of(best) < 1:
+		best = action[0]
+		for id in action:
+			if int(contracts["last"].get(id, -100)) < int(contracts["last"].get(best, -100)):
+				best = id
+	if best != "" and K.danger_of(best) >= 1:
+		contracts["last_action"] = day
 	return best
 
 
@@ -1147,6 +1397,11 @@ func contract_complete() -> int:
 	var a: Dictionary = contracts["active"]
 	var pay := int(a["pay"])
 	money += pay
+	match str(a["id"]):
+		"appart":
+			unlock_appart(int(a.get("accepted_day", 1)))
+		"recrue":
+			hire_courier("kev", int(a.get("accepted_day", 1)))
 	contracts["done"] = int(contracts["done"]) + 1
 	contracts["earned"] = int(contracts["earned"]) + pay
 	contracts["active"] = {}
@@ -1790,7 +2045,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -1870,6 +2125,8 @@ func from_dict(d: Dictionary) -> void:
 	# partie neuve (état vide) : le début de partie reste à jouer ; ancienne sauvegarde : il est derrière
 	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
 	_merge(opening, d.get("opening", {}))
+	grow = _grow_defaults()
+	_merge(grow, d.get("grow", {}))
 	heat = {}
 	var hd: Variant = d.get("heat", {})
 	if typeof(hd) == TYPE_DICTIONARY:

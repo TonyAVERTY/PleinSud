@@ -120,6 +120,39 @@ const CONFIDE_FRIENDSHIP := 4          # amitié minimale pour oser se confier �
 const LAST_EVENING_HOUR := 18          # la dernière soirée commence à cette heure la veille du départ
 const EPILOGUE_MINUTES := 14 * 60      # heure fixe de l'épilogue à Montpellier
 
+# ---------- montée en production (lot 4) ----------
+# matériel : prix, effet ; le local de République se débloque par un contrat
+const SHOP := {
+	"bac": {"name": "Bac supplémentaire (tente + pot)", "price": 140, "max": 2, "note": "Un plant de plus dans le studio (visible de la fenêtre)."},
+	"lampe": {"name": "Lampe de croissance LED", "price": 260, "max": 1, "note": "+6 unités par plant au studio. Consomme de l'électricité."},
+	"engrais": {"name": "Engrais bio", "price": 150, "max": 1, "note": "Meilleure qualité de toutes les récoltes."},
+	"arrosage": {"name": "Arrosage automatique", "price": 220, "max": 1, "note": "Les plants supplémentaires se soignent seuls (qualité comme bien arrosés)."},
+	"placard": {"name": "Placard de culture ventilé", "price": 650, "max": 1, "note": "2 plants invisibles de la rue, rendement plus haut. Électricité."},
+}
+const GROW_BASE := {"studio": 16, "placard": 20, "appart": 22}
+const LAMP_BONUS := 6
+const QUALITY_BASE := 60
+const QUALITY_ENGRAIS := 15
+const QUALITY_ARROSAGE := 10
+const APPART_SLOTS := 4
+const PLACARD_SLOTS := 2
+const APPART_RENT := 250                # loyer de l'appartement de République, chaque semaine
+const POWER_PERIOD := 7                 # facture d'électricité chaque semaine
+const POWER_LAMP := 25
+const POWER_PLACARD := 35
+const POWER_APPART := 70
+const RAID_HEAT := 60                   # au-delà, une perquisition est possible là où ça pousse
+const RAID_FINE := 300
+const THEFT_MIN_SLOTS := 5              # un rival ne s'intéresse à toi qu'au-delà de 5 plants
+const THEFT_CHANCE := 0.08
+# livreurs : commission prise sur chaque vente, fiabilité (risque d'arrestation par livraison)
+const COURIERS := {
+	"ines": {"name": "Inès", "rate": 0.15, "risk": 0.02, "per_day": 2},
+	"nino": {"name": "Nino", "rate": 0.20, "risk": 0.05, "per_day": 3},
+	"kev": {"name": "Kev", "rate": 0.25, "risk": 0.08, "per_day": 4},
+}
+const COURIER_AWAY_DAYS := 3
+
 # ---------- chaleur policière par quartier (lot 3) ----------
 const HEAT_DECAY := 15                # la chaleur d'un quartier baisse chaque nuit
 const HEAT_SEEN_WEED := 15            # une patrouille t'a vu avec de la weed en main

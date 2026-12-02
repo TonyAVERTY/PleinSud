@@ -474,6 +474,8 @@ func _save_state() -> Dictionary:
 
 func _sync_world() -> void:
 	world.set_door(bool(camp.door["open"]))
+	world.grow_visuals(int(camp.grow["bacs"]), bool(camp.grow["placard"]))
+	_setup_appart()
 	world.rennes.set_car(camp.car_zone if camp.owns_car else "")
 	_update_cue()
 	world.set_shutters(camp.shutters_open)
@@ -1317,6 +1319,10 @@ func _advance_day() -> void:
 	day += 1
 	var before := camp.money
 	var ev := camp.new_day(day)
+	if not camp.grow["couriers"].is_empty():
+		camp.reconcile(inventory.count("brume"), day)
+		camp.couriers_deliver(day, Campaign.abs_time(day, 480.0), ev)     # les livreurs passent le matin
+		_sync_stock()
 	_sync_referrals()
 	mission_sync()
 	_contracts_new_day()
@@ -2161,7 +2167,7 @@ func _update_police_rings() -> void:
 	#  - sinon : 2,5 m seulement (il ne remarque que ce qui est tout près), ambre.
 	# Devant les fenêtres du studio, une zone rouge apparaît quand le plant est visible de la rue.
 	var danger: bool = player.held_id == "brume" and inventory.count("brume") > 0
-	var exposed: bool = camp.shutters_open and not camp.curtains_closed and camp.pot["state"] != "empty" and not epilogue
+	var exposed: bool = camp.shutters_open and not camp.curtains_closed and camp.growing_count("studio") > 0 and not epilogue
 	for z in _window_zones:
 		z.visible = exposed and zone == "gares"
 	var target_r := ARREST_SIGHT if danger else NEAR_AWARE
@@ -2239,7 +2245,7 @@ func vision_covers(key: String, point: Vector3) -> bool:
 func _check_window_spy(delta: float) -> void:
 	# Un agent qui longe la façade voit le plant à travers une fenêtre dégagée (volets ouverts ET rideaux ouverts).
 	_spy_cd = maxf(0.0, _spy_cd - delta)
-	if epilogue or not _can_act() or _spy_cd > 0.0 or camp.pot["state"] == "empty":
+	if epilogue or not _can_act() or _spy_cd > 0.0 or camp.growing_count("studio") == 0:
 		_spy_t = 0.0
 		return
 	if not camp.shutters_open or camp.curtains_closed:
@@ -3543,6 +3549,13 @@ func _do(action: String) -> void:
 			_arrest_sequence()
 		"contract":
 			_contract_do(arg, int(arg2))
+		"pc":
+			_laptop_do(arg, arg2)
+		"hire":
+			if camp.hire_courier(arg, day):
+				ui.toast("%s livrera désormais tes commandes, chaque matin, avec ton stock (%d %% par vente)." % [Balance.COURIERS[arg]["name"], int(round(float(Balance.COURIERS[arg]["rate"]) * 100.0))], 6.0)
+		"grow":
+			_grow_do(arg)
 		"first_sale":
 			_first_sale_seen = true
 			try_sell_for("laverie")
@@ -4168,6 +4181,115 @@ func _check_first_outing() -> void:
 
 const CONTRACT_ZONES := ["gares", "cdg", "republique", "sainte_anne"]
 const CONTRACT_SPOT_POI := {"laverie_gerante": "laverie"}   # point d'interaction -> lieu de la carte
+
+
+# ---------- montée en production : ordinateur, matériel, plants, livreurs ----------
+
+const GROW_NAMES := {"studio": "Bacs du studio", "placard": "Placard de culture", "appart": "Appartement de République"}
+
+
+func _setup_appart() -> void:
+	# Porte de l'appartement de culture à République : à côté d'une devanture du quartier (repère inscrit une fois loué).
+	if not world.spots.has("appart_rep"):
+		for sf in world.storefronts:
+			if sf["zone"] == "republique":
+				var d: Vector3 = sf["door"]
+				var p: Vector3 = sf["point"]
+				world.spots["appart_rep"] = {"point": p + Vector3(1.4, 0.0, 0.0), "dot": 0.85}
+				_appart_door = d + Vector3(1.4, 0.0, 0.0)
+				break
+	if bool(camp.grow["appart"]) and _appart_door != Vector3.INF:
+		world.add_poi("appart_rep", "republique", "Appartement de culture", "Ton appartement de culture · 4 plants", "home", _appart_door)
+
+
+var _appart_door := Vector3.INF
+
+
+func _laptop_menu() -> void:
+	var now := Campaign.abs_time(day, minutes)
+	var lines: Array = ["Solde : %s." % Campaign.fmt(camp.money)]
+	lines.append("Plants : %d emplacement(s) au total." % camp.total_slots())
+	if camp.power_cost() > 0:
+		lines.append("Électricité : %s par semaine%s." % [Campaign.fmt(camp.power_cost()), " (courant coupé : facture impayée)" if bool(camp.grow["power_cut"]) else ""])
+	if not camp.grow["couriers"].is_empty():
+		lines.append("Livreurs : %s." % ", ".join(camp.grow["couriers"].keys().map(func(k): return str(Balance.COURIERS[k]["name"]))))
+	open_dialog("Ordinateur", "\n".join(lines), [{"label": "Boutique en ligne (matériel)", "do": "pc:shop"}, {"label": "Production", "do": "pc:prod"},
+		{"label": "Comptes", "do": "pc:bank"}, {"label": "Fermer", "do": "close"}])
+
+
+func _laptop_do(what: String, item: String) -> void:
+	match what:
+		"bank":
+			open_phone_tab("bank")
+		"shop":
+			var ch: Array = []
+			for id in Balance.SHOP:
+				var it: Dictionary = Balance.SHOP[id]
+				var why := camp.shop_can_buy(id)
+				ch.append({"label": "%s : %s%s" % [it["name"], Campaign.fmt(int(it["price"])), "" if why == "" else " (%s)" % why], "do": "pc:buy:%s" % id})
+			ch.append({"label": "Retour", "do": "pc:menu"})
+			open_dialog("Boutique en ligne", "Livraison discrète au studio, le lendemain matin. Le gros matériel et les locaux, eux, ne s'achètent pas en ligne : il faut des contacts.", ch)
+		"buy":
+			var why := camp.shop_can_buy(item)
+			if why != "":
+				ui.toast(why, 3.0)
+				GameSettings.play_sfx("nope")
+				_laptop_do("shop", "")
+				return
+			var before := camp.money
+			camp.shop_buy(item)
+			_money_event(before)
+			_sync_world()
+			ui.toast("Commandé : %s. %s" % [Balance.SHOP[item]["name"], Balance.SHOP[item]["note"]], 6.0)
+			GameSettings.play_sfx("sale")
+			_laptop_do("shop", "")
+		"prod":
+			var now := Campaign.abs_time(day, minutes)
+			var lines: Array = ["Bac principal : %s." % ("vide" if camp.pot["state"] == "empty" else ("prêt" if camp.pot_ready(now) else "en croissance"))]
+			for loc in ["studio", "placard", "appart"]:
+				if camp.slot_count(loc) > 0:
+					lines.append("%s : %d plant(s), %d en croissance, %d prêt(s), %d unités chacun." % [GROW_NAMES[loc], camp.slot_count(loc), camp.growing_count(loc) - (1 if loc == "studio" and camp.pot["state"] != "empty" else 0), camp.ready_count(loc, now), camp.slot_yield(loc)])
+			lines.append("Qualité des récoltes : %d/100." % camp.slot_quality())
+			open_dialog("Production", "\n".join(lines), [{"label": "Retour", "do": "pc:menu"}])
+		"menu":
+			_laptop_menu()
+
+
+func _grow_menu(loc: String) -> bool:
+	if camp.slot_count(loc) <= 0:
+		return false
+	_grow_loc = loc
+	var now := Campaign.abs_time(day, minutes)
+	var empty := camp.slot_count(loc) - (camp.growing_count(loc) - (1 if loc == "studio" and camp.pot["state"] != "empty" else 0))
+	var txt := "%d plant(s) : %d prêt(s) à récolter, %d emplacement(s) vide(s). %d graine(s) classique(s) en poche." % [camp.slot_count(loc), camp.ready_count(loc, now), empty, camp.classic_seeds]
+	if bool(camp.grow["power_cut"]) and loc != "studio":
+		txt += "\nCourant coupé : rien ne pousse tant que la facture n'est pas payée."
+	open_dialog(GROW_NAMES[loc], txt, [{"label": "Récolter ce qui est prêt", "do": "grow:harvest"}, {"label": "Planter les emplacements vides", "do": "grow:plant"}, {"label": "Fermer", "do": "close"}])
+	return true
+
+
+var _grow_loc := "studio"
+
+
+func _grow_do(what: String) -> void:
+	var now := Campaign.abs_time(day, minutes)
+	match what:
+		"harvest":
+			camp.reconcile(inventory.count("brume"), day)
+			var got := camp.harvest_all(_grow_loc, now, day, inventory.room("brume"))
+			_sync_stock()
+			if got > 0:
+				ui.toast("Récolte : %d unités, rangées dans ton sac." % got, 5.0)
+				GameSettings.play_sfx("click")
+			elif camp.ready_count(_grow_loc, now) > 0:
+				ui.toast("Sac plein : range de la weed dans l'armoire avant de récolter.", 4.0)
+			else:
+				ui.toast("Rien n'est prêt.", 3.0)
+		"plant":
+			var n := camp.plant_all(_grow_loc, now)
+			ui.toast("%d plant(s) lancé(s) : prêts dans deux jours." % n if n > 0 else ("Plus de graines classiques : passe à la graineterie." if camp.classic_seeds <= 0 else "Tout est déjà planté."), 4.0)
+	_sync_world()
+	_refresh()
 
 
 func _nearest_cop() -> String:
@@ -4835,6 +4957,12 @@ func _use_spot(id: String) -> String:
 			return concert.plug()
 		"armoire":
 			return "armoire" if open_stash() else ""
+		"bacs_studio":
+			return "grow" if _grow_menu("studio") else ""
+		"placard":
+			return "grow" if _grow_menu("placard") else ""
+		"appart_rep":
+			return "grow" if _grow_menu("appart") else ""
 		"bed":
 			return ask_sleep()
 		"shutters", "shutters_f1", "shutters_f2":
@@ -4863,7 +4991,7 @@ func _use_spot(id: String) -> String:
 			_refresh()
 			return "curtains"
 		"laptop":
-			open_phone_tab("bank")
+			_laptop_menu()
 			return "laptop"
 		"graineterie":
 			_seed_shop()
@@ -5088,7 +5216,13 @@ func _interaction_now() -> Array:
 				"curtains", "curtains_f1", "curtains_f2":
 					return ["interact", "Ouvrir les rideaux" if camp.curtains_closed else "Fermer les rideaux"]
 				"laptop":
-					return ["interact", "Consulter tes comptes"]
+					return ["interact", "Ordinateur : comptes, boutique, production"]
+				"bacs_studio":
+					return ["interact", "Bacs supplémentaires"] if camp.slot_count("studio") > 0 else ["", ""]
+				"placard":
+					return ["interact", "Placard de culture"] if bool(camp.grow["placard"]) else ["", ""]
+				"appart_rep":
+					return ["interact", "Appartement de culture"] if bool(camp.grow["appart"]) else ["", ""]
 				"malo_page":
 					return ["interact", "Ramasser la page qui s'envole"]
 				"concert_enceinte":
