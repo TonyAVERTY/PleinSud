@@ -82,6 +82,7 @@ func run(game: Node, mode: String) -> void:
 		game._spy_cd = 1.0e9
 	game.debt_end_enabled = mode == "decouvert"
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
+	game.client_smoke_enabled = mode == "degustation"       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
 		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
 		if not bool(game.camp.opening["loic"]):
@@ -291,6 +292,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_ko(game)
 		"production":
 			await _test_production(game)
+		"degustation":
+			await _test_degustation(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -2121,7 +2124,7 @@ const NARRATION_OK := [
 	"Il ne note plus : il menace.",                      # journal de l'histoire avec Malo
 	"Yanis t'appelle",                                   # titre du dialogue (l'appel entrant)
 ]
-const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd"]
+const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd"]   # high.gd : pensées intérieures quand on plane, pas des gestes racontés
 
 
 func _test_narration(_game: Node) -> void:
@@ -2289,6 +2292,84 @@ func _test_production(game: Node) -> void:
 	var res: Array = _sim_production(11)
 	print("  production : ", res[2])
 	_check(int(res[0]) > int(res[1]), "revenu de la weed (%s) supérieur aux contrats (%s) sur 60 jours" % [Campaign.fmt(int(res[0])), Campaign.fmt(int(res[1]))])
+
+
+func _test_degustation(game: Node) -> void:
+	# Goûter sa weed : effets selon la variété (image, son, déplacement, comportement), bonus et revers, yeux rouges ;
+	# les clients fument souvent sur place et donnent leur avis après.
+	await _frames(5)
+	game.debt_end_enabled = false
+	var H := preload("res://scripts/high.gd")
+	var c = game.camp
+	var p = game.player
+	game.player.global_position = Vector3(0.0, 0.05, 4.0)          # dans la rue, rien devant
+	game.player.rotation.y = PI / 2.0
+	game.player.set_pitch(0.4)
+	c.lots = []
+	c.add_lot(["comete"], 70, 2, game.day)
+	c.add_lot([], 60, 3, game.day)
+	game._sync_stock()
+	game.inventory.select(game.inventory.slots.find(game.inventory.slots.filter(func(sl): return sl.get("id", "") == "brume")[0]))
+	game._refresh()
+	await _frames(3)
+	_check(game.player.held_id == "brume" and game._can_smoke(), "weed en main : on peut la goûter")
+	_check(game._interaction_now()[1] == "Goûter ta weed", "invite : « Goûter ta weed »")
+	c.selected_lot = int(c.lots[0]["id"])
+	var q0: int = c.total_qty()
+	_check(game.interact() == "smoke" and c.total_qty() == q0 - 1, "une unité consommée")
+	_check(game.high.is_high() and game.high.active == "comete", "Purple Haze : ses effets à elle")
+	_check(game.high.has_red_eyes(p), "yeux rouges sur le personnage (en fumant)")
+	_check(is_equal_approx(p.jump_mult, 1.8) and game.voice_pitch > 1.2, "on saute très haut, les voix montent dans les aigus")
+	_check(game.high._overlay.visible and float(game.high._mat.get_shader_parameter("tint").x) < 1.0, "l'image se teinte et ondule")
+	_check(game.camp.fx_active("comete", Campaign.abs_time(game.day, game.minutes)), "traînée d'étoiles")
+	_check(game.high.has_revers("parano") and game.police_sight_factor() > 1.0, "revers : parano, la police te repère de plus loin")
+	await get_tree().create_timer(4.5).timeout
+	_check(game.high.last_thought != "", "pensées loufoques à l'écran (« %s »)" % game.high.last_thought)
+	# nature : calme (moins de fouilles) mais fringale, qu'on calme à la boulangerie
+	game.high.stop()
+	c.selected_lot = int(c.lots[-1]["id"])
+	game.high.start(H.strain_of([]))
+	_check(game.high.has_bonus("calme") and game.smoke_search_factor() < 1.0 and game.high.munchies, "nature : calme face à la police, mais fringale")
+	var food := ""
+	for sf in game.world.storefronts:
+		if sf["type"] in ["boulangerie", "epicerie", "cafe"]:
+			food = sf["id"]
+			break
+	var m0: int = c.money
+	c.money = maxi(c.money, 20)
+	m0 = c.money
+	_check(food != "" and game._snack_at(food) and not game.high.munchies and c.money == m0 - H.SNACK_PRICE, "un pain au chocolat : fringale calmée (%d €)" % H.SNACK_PRICE)
+	# yeux rouges sans bonus « calme » : plus de fouilles
+	game.high.stop()
+	game.high.start("orage")
+	_check(game.smoke_search_factor() > 1.0 and is_equal_approx(p.speed_mult, 1.3), "Sour Diesel : on court plus vite, mais les yeux rouges attirent les fouilles")
+	game.high.start("mouette")
+	_check(game.high.has_bonus("charisme") and p.speed_mult < 1.0, "Blue Dream : charisme, mais tout au ralenti")
+	game.high.start("phare")
+	_check(game.high.has_bonus("discret") and game.police_sight_factor() < 1.0, "Northern Lights : la police te repère de moins loin")
+	# fin de l'effet : tout redevient normal
+	game.high.remaining = 0.05
+	await get_tree().create_timer(0.3).timeout
+	_check(not game.high.is_high() and is_equal_approx(p.speed_mult, 1.0) and is_equal_approx(p.jump_mult, 1.0) and not game.high._overlay.visible, "l'effet retombe : tout redevient normal")
+	game.high.set_red_eyes(p, false)
+	_check(not game.high.has_red_eyes(p), "les yeux redeviennent normaux")
+	# un client fume sur place : yeux rouges, et l'avis arrive APRÈS
+	c.skip_opening(game.day)
+	c.lots = []
+	c.add_lot([], 60, 10, game.day)
+	game._sync_stock()
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	_aim(game, "laverie")
+	await _frames(3)
+	game.debug_rolls = [true]
+	game.ui.toast("-", 1.0)
+	_check(game.try_sell(), "vente à Loïc")
+	_check(game.client_smoking == "laverie" and not game.ui._toast_text.contains("Vente conclue"), "Loïc allume d'abord : pas encore d'avis")
+	await get_tree().create_timer(5.0).timeout
+	_check(game.high.has_red_eyes(game.world.actor("laverie")), "Loïc a les yeux rouges")
+	_check(game.client_smoking == "" and game.ui._toast_text.contains("Vente conclue"), "puis il donne son avis")
 
 
 func _sim_production(seed_val: int) -> Array:
@@ -3111,7 +3192,7 @@ func _test_sale(game: Node, key: String) -> void:
 	game.player.global_position = Vector3(0, 0.05, -3.4)
 	await _frames(2)
 	_check(not game.try_sell(), "vente refusée trop loin du PNJ")
-	_check(game.interaction_text == "", "HUD : indication disparue quand rien n'est à portée")
+	_check(game.interaction_text in ["", "Goûter ta weed"], "HUD : plus d'indication de vente quand rien n'est à portée (%s)" % game.interaction_text)
 	_aim(game, other)
 	_check(not game.try_sell(), "vente refusée près du mauvais PNJ")
 	_aim(game, key)
@@ -3898,7 +3979,9 @@ func _test_acte2_game(game: Node) -> void:
 	var res_gain: int = c.money - m0
 	_check(res_gain == 2 * Variants.unit_price(["comete", "mouette"]) and res_gain > 2 * Variants.PRICE_CLASSIC, "le lot « %s » rapporte plus que la nature (+%d €)" % [V.name_of(["comete", "mouette"]), res_gain])
 	var now: float = Campaign.abs_time(game.day, game.minutes)
-	_check(c.fx_active("comete", now) and c.fx_active("mouette", now), "effets audiovisuels activés (étoiles, mouette)")
+	_check(not c.fx_active("comete", now), "vendre ne fait plus planer le vendeur")
+	game.high.start("comete", ["comete", "mouette"])                # goûter ce croisement
+	_check(c.fx_active("comete", now) and c.fx_active("mouette", now), "goûter le croisement : effets audiovisuels (étoiles, mouette)")
 	game._update_fx()
 	_check(game._fx_trail.emitting, "traînée d'étoiles derrière le joueur")
 	_check("mouette invisible" in game._gull("Test") or "mouette invisible" in game._gull("Test"), "une mouette invisible répond")

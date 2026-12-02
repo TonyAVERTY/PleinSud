@@ -19,6 +19,7 @@ const Missions := preload("res://scripts/missions.gd")
 const Contracts := preload("res://scripts/contracts.gd")
 const Voices := preload("res://scripts/voices.gd")
 const Stage := preload("res://scripts/stage.gd")
+const High := preload("res://scripts/high.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
 var hero_name := "Alex"        # prénom choisi à la création
@@ -285,6 +286,8 @@ var life: StreetLife                # pilote unique des passants et des patrouil
 var gares: GaresLife                # scènes de la rue de Gares (scripts/gares_life.gd)
 var quartiers: QuartiersLife        # vie des autres quartiers (scripts/quartiers_life.gd)
 var sounds: WorldSounds              # sons placés dans la rue, à l'endroit de l'action (scripts/world_sounds.gd)
+var high: Node                      # weed goûtée : effets, bonus, revers, yeux rouges
+var voice_pitch := 1.0
 var stage: Node                     # mise en scène : les personnages agissent, les dialogues ne gardent que la parole
 var epi_stage: EpiStage              # l'épilogue joué dans le décor : repas, retardateur, Malo (scripts/epi_stage.gd)
 var _epi_photo_tex: ImageTexture     # la photo réussie du troisième essai, vraiment prise par le téléphone
@@ -345,6 +348,10 @@ func _ready() -> void:
 	yanis_chair.name = "ChaiseDeYanis"
 	add_child(yanis_chair)
 	yanis_chair.setup(self)
+	high = High.new()
+	high.name = "Degustation"
+	add_child(high)
+	high.setup(self)
 	stage = Stage.new()
 	stage.name = "MiseEnScene"
 	add_child(stage)
@@ -1526,7 +1533,7 @@ func attack() -> String:
 
 func search_chance() -> float:
 	# Plus le quartier est chaud, plus un agent à qui tu parles avec de la weed sur toi te fouille.
-	return lerpf(Balance.SEARCH_CHANCE_MIN, Balance.SEARCH_CHANCE_MAX, camp.heat_of(zone) / 100.0)
+	return clampf(lerpf(Balance.SEARCH_CHANCE_MIN, Balance.SEARCH_CHANCE_MAX, camp.heat_of(zone) / 100.0) * smoke_search_factor(), 0.0, 0.95)
 
 
 func koable(k: String) -> bool:
@@ -2052,7 +2059,7 @@ func _check_arrest(delta: float) -> void:
 		var a: Node3D = world.actor(key)
 		if a == null or npc_ai.has(key) or not a.is_visible_in_tree():
 			continue
-		if police_can_see(key, player.global_position, ARREST_SIGHT):
+		if police_can_see(key, player.global_position, ARREST_SIGHT * police_sight_factor()):
 			seen = true
 	if seen:
 		_sight_t += delta
@@ -2563,7 +2570,7 @@ func interact() -> String:
 		return "carry" if carry(kn) else ""
 	var th := _look_thing()
 	if th.is_empty():
-		return ""
+		return "smoke" if _can_smoke() and smoke() else ""
 	player.gesture("ual_interact")             # vue extérieure : le personnage tend la main
 	match th["type"]:
 		"pickup":
@@ -3080,6 +3087,9 @@ func _gull(text: String) -> String:
 
 
 func talk_extra(id: String) -> String:
+	if high.is_high() and (id.begins_with("foule_") or id.begins_with("pieton_")):
+		ui.toast(HIGH_PASSERBY[randi() % HIGH_PASSERBY.size()], 5.0)          # quand tu planes, la rue te répond bizarrement
+		return "talk"
 	if id.begins_with("police"):
 		camp.police_seen += 1
 		var greet := "Bonjour" if minutes < 18.0 * 60.0 and minutes >= 6.0 * 60.0 else "Bonsoir"
@@ -3366,6 +3376,7 @@ func _play_voice(voice: String, text: String) -> void:
 	Voices.capture(voice_key, voice, said)
 	var st := Voices.stream(voice_key)
 	if st != null:
+		_voice_player.pitch_scale = voice_pitch
 		_voice_player.stream = st
 		_voice_player.play()
 
@@ -4292,6 +4303,120 @@ func _grow_do(what: String) -> void:
 	_refresh()
 
 
+# ---------- goûter sa weed ----------
+
+const CLIENT_SMOKE_CHANCE := 0.65     # souvent, le client goûte sur place avant de donner son avis
+var client_smoking := ""
+var client_smoke_enabled := true      # tests : désactivable (l'avis arrive alors tout de suite)
+const HIGH_PASSERBY := ["Passant : « Toi… t'as vu les nuages ? Ils nous jugent. »", "Passante : « Tu brilles un peu, non ? C'est joli. »", "Passant : « Mec. Mec. Le bitume, il respire. »", "Passante : « T'as les yeux tout rouges. Tu pleures ? Moi aussi, des fois. »", "Passant : « Si t'es un pigeon, cligne deux fois. »"]
+
+
+func _client_smoke(k: String, review: String) -> void:
+	var a: Node3D = world.actor(k)
+	client_smoking = k
+	stage.face_player(k, 7.0)
+	await get_tree().create_timer(0.8).timeout
+	if not is_instance_valid(a):
+		return
+	_smoke_puff(a.global_position + Vector3(0, 1.75, 0))
+	high.set_red_eyes(a, true, 60.0)
+	await get_tree().create_timer(2.2).timeout
+	var mot: NpcMotion = world.motion_of.get(k)
+	if mot != null:
+		mot.nod()
+	await get_tree().create_timer(1.5).timeout
+	client_smoking = ""
+	ui.toast(_gull(review), 8.0)
+
+
+func _can_smoke() -> bool:
+	return player.held_id == "brume" and inventory.count("brume") > 0 and not epilogue and carried_body == ""
+
+
+func smoke() -> bool:
+	# Une unité du lot choisi : ses effets dépendent de la variété.
+	if not _can_smoke():
+		return false
+	camp.reconcile(inventory.count("brume"), day)
+	var parts: Array = camp.take(1, camp.selected_lot)
+	_sync_stock()
+	var ings: Array = parts[0]["ings"] if not parts.is_empty() else []
+	var strain := High.strain_of(ings)
+	high.start(strain, ings)
+	player.gesture("ual_interact")
+	_smoke_puff(player.global_position + Vector3(0, 1.7, 0))
+	var p: Dictionary = High.PROFILES[strain]
+	ui.toast("Tu goûtes ta %s.\n+ %s\n− %s" % [p["name"], p["bonus_txt"], p["revers_txt"]], 7.0)
+	GameSettings.play_sfx("click")
+	return true
+
+
+func _smoke_puff(at: Vector3) -> void:
+	var fx := CPUParticles3D.new()
+	fx.one_shot = true
+	fx.amount = 18
+	fx.lifetime = 2.2
+	fx.explosiveness = 0.6
+	fx.direction = Vector3(0, 1, 0)
+	fx.spread = 25.0
+	fx.initial_velocity_min = 0.2
+	fx.initial_velocity_max = 0.5
+	fx.gravity = Vector3(0, 0.15, 0)
+	fx.scale_amount_min = 0.15
+	fx.scale_amount_max = 0.35
+	var m := SphereMesh.new()
+	m.radius = 0.1
+	m.height = 0.2
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.92, 0.92, 0.95, 0.35)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.material = mat
+	fx.mesh = m
+	world.add_child(fx)
+	fx.global_position = at
+	fx.emitting = true
+	get_tree().create_timer(3.0).timeout.connect(fx.queue_free)
+
+
+func _food_store(id: String) -> bool:
+	var sf := _storefront(id)
+	return not sf.is_empty() and str(sf["type"]) in ["boulangerie", "epicerie", "cafe"]
+
+
+func _snack_at(id: String) -> bool:
+	if not high.munchies or not _food_store(id):
+		return false
+	if not camp.can_pay(High.SNACK_PRICE):
+		ui.toast("Pas de quoi te payer un en-cas.", 3.0)
+		return false
+	var before := camp.money
+	camp.money -= High.SNACK_PRICE
+	_money_event(before)
+	high.eat_snack()
+	ui.toast("Tu dévores un pain au chocolat. Le meilleur de ta vie. Fringale calmée.", 5.0)
+	GameSettings.play_sfx("sale")
+	return true
+
+
+func smoke_search_factor() -> float:
+	# yeux rouges : un agent se méfie davantage ; « calme » compense, « parano » aggrave
+	if not high.is_high():
+		return 1.0
+	var f := 1.5
+	if high.has_bonus("calme"):
+		f *= 0.4
+	return f
+
+
+func police_sight_factor() -> float:
+	if high.has_bonus("discret"):
+		return 0.7
+	if high.has_revers("parano"):
+		return 1.3
+	return 1.0
+
+
 func _nearest_cop() -> String:
 	var best := "police_1"
 	var bd := INF
@@ -4923,7 +5048,7 @@ func _use_spot(id: String) -> String:
 	if ch != "":
 		return ch
 	if id.begins_with("vitrine_"):
-		return ""
+		return "snack" if _snack_at(id) else ""
 	var mh := _mission_spot(id)
 	if mh != "":
 		return mh
@@ -5170,19 +5295,23 @@ func try_sell() -> bool:
 
 func _deliver_effects(k: String, res: Dictionary, announce: bool) -> void:
 	var o: Dictionary = offers[k]
-	var now := Campaign.abs_time(day, minutes)
-	for i in res["ings"]:
-		var dur := {"comete": 20.0, "mouette": 30.0, "orage": 15.0, "phare": 40.0}
-		camp.add_fx(i, now + float(dur.get(i, 15.0)))
 	var stars := "★".repeat(int(res["stars"])) + "☆".repeat(5 - int(res["stars"]))
 	camp.add_notif("rep_%s_%d_%d" % [k, day, int(minutes)], o["name"], o["name"], "%s  %s" % [stars, res["review"]])
-	var t := "Vente conclue : +%s. %s : « %s »" % [Campaign.fmt(int(res["gain"])), o["name"], res["review"]]
+	var gain := int(res["gain"])
+	if high.has_bonus("charisme") and gain > 0:
+		var extra := int(round(gain * 0.15))
+		camp.money += extra
+		gain += extra
+	var t := "Vente conclue : +%s. %s : « %s »" % [Campaign.fmt(gain), o["name"], res["review"]]
 	# Les gestes de Malo (carnet, coche) sont joués à l'écran : plus de texte qui les décrit.
 	if str(res.get("malo", "")) != "":
 		_malo_gesture("g_notebook", "notebook")
 	if announce:
-		ui.toast(_gull(t), 8.0)
 		GameSettings.play_sfx("sale")
+		if k != "malo" and client_smoke_enabled and world.actor(k) != null and _roll(CLIENT_SMOKE_CHANCE):
+			_client_smoke(k, t)                    # il fume d'abord, il donne son avis après
+		else:
+			ui.toast(_gull(t), 8.0)
 	if res.get("ask", false):
 		ui.notify_message()
 
@@ -5196,6 +5325,8 @@ func _interaction_now() -> Array:
 		return ["interact", "Déposer le corps"]
 	if ko_near() != "":
 		return ["interact", "Porter (inconscient)"]
+	if _look_thing().is_empty() and _can_smoke():
+		return ["interact", "Goûter ta weed"]
 	var th := _look_thing()
 	if th.is_empty():
 		return ["", ""]
@@ -5207,7 +5338,7 @@ func _interaction_now() -> Array:
 			if cverb != "":
 				return ["interact", cverb]
 			if str(th["id"]).begins_with("vitrine_"):
-				return ["", ""]
+				return ["interact", "Grignoter quelque chose (%d €)" % High.SNACK_PRICE] if high.munchies and _food_store(str(th["id"])) else ["", ""]
 			match th["id"]:
 				"bed":
 					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Se reposer (attendre)"]
