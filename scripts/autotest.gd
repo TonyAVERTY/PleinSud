@@ -294,6 +294,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_production(game)
 		"degustation":
 			await _test_degustation(game)
+		"pnj_voix":
+			await _test_npc_voices(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -1947,7 +1949,7 @@ func _test_contracts(game: Node) -> void:
 	# 10. économie : c'est le danger qui finance le départ
 	var res: Array = _sim_contract_run(7)
 	print("  avec contrats : ", res[1], " | départ réuni au jour ", res[0])
-	_check(int(res[0]) >= B.ACT3_DAY and int(res[0]) <= 55, "en prenant des risques : %s réunis entre le jour %d et le jour 55 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, int(res[0])])
+	_check(int(res[0]) == 0 or int(res[0]) >= 60, "sans réinvestir dans la production, les contrats seuls ne suffisent pas vite : départ au jour %d (0 = pas avant le jour 90)" % int(res[0]))
 
 
 func _test_cinematic(game: Node) -> void:
@@ -1977,6 +1979,13 @@ func _test_cinematic(game: Node) -> void:
 	game.choose_dialog(0)
 	await get_tree().create_timer(0.7).timeout
 	_check(not game.ui.cinematic() and game.ui.hud_root.visible and game.player.cam.current, "fin du dialogue : retour au jeu, caméra du joueur")
+	# une vraie réplique de Yanis : sa voix générée est jouée
+	var first: String = YC.scene(0, 0, 0, [])["steps"][0]["y"]
+	game.open_dialog("Yanis · appel", "« %s »" % first, [{"label": "Continuer", "do": "close"}], false)
+	await _frames(3)
+	_check(ResourceLoader.exists(Vo.path(game.voice_key)) and game.voice_playing(), "premier appel de Yanis : sa voix est jouée (%s)" % game.voice_key)
+	game.choose_dialog(0)
+	await _frames(3)
 	# 3. dialogue ordinaire : pas de cinématique
 	game.open_dialog("Bac de culture", "Le bac est vide.", [{"label": "OK", "do": "close"}])
 	await _frames(3)
@@ -2124,7 +2133,7 @@ const NARRATION_OK := [
 	"Il ne note plus : il menace.",                      # journal de l'histoire avec Malo
 	"Yanis t'appelle",                                   # titre du dialogue (l'appel entrant)
 ]
-const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd"]   # high.gd : pensées intérieures quand on plane, pas des gestes racontés
+const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd", "npc_talk.gd"]   # high.gd : pensées intérieures ; npc_talk.gd : uniquement des répliques
 
 
 func _test_narration(_game: Node) -> void:
@@ -2292,6 +2301,7 @@ func _test_production(game: Node) -> void:
 	var res: Array = _sim_production(11)
 	print("  production : ", res[2])
 	_check(int(res[0]) > int(res[1]), "revenu de la weed (%s) supérieur aux contrats (%s) sur 60 jours" % [Campaign.fmt(int(res[0])), Campaign.fmt(int(res[1]))])
+	_check(int(res[3]) >= 28 and int(res[3]) <= 50, "bien équipé : %s réunis vers le jour %d" % [Campaign.fmt(B.DEPARTURE_GOAL), int(res[3])])
 
 
 func _test_degustation(game: Node) -> void:
@@ -2372,6 +2382,40 @@ func _test_degustation(game: Node) -> void:
 	_check(game.client_smoking == "" and game.ui._toast_text.contains("Vente conclue"), "puis il donne son avis")
 
 
+func _test_npc_voices(game: Node) -> void:
+	# Chaque PNJ a sa voix et 5 répliques qui tournent ; avec --voice-capture, recense toutes ces répliques.
+	await _frames(5)
+	var NT := preload("res://scripts/npc_talk.gd")
+	var Vo := preload("res://scripts/voices.gd")
+	var ids: Array = NT.NPCS.keys()
+	for k in game.world.actor_keys():
+		if str(k).begins_with("foule_"):
+			ids.append(str(k))
+	var voices := {}
+	var n := 0
+	for id in ids:
+		var e: Dictionary = NT.entry(id)
+		if e["lines"].size() != 5:
+			_check(false, "%s : 5 répliques" % id)
+		voices[e["voice"]] = true
+		for l in e["lines"]:
+			Vo.capture(Vo.key(str(e["voice"]), str(l)), str(e["voice"]), str(l))
+			n += 1
+	var named: Array = NT.NPCS.values().map(func(e): return str(e["voice"]))
+	var uniq := {}
+	for v in named:
+		uniq[v] = true
+	_check(uniq.size() == named.size(), "chaque PNJ nommé a sa propre voix (%d voix pour %d PNJ)" % [uniq.size(), named.size()])
+	print("  PNJ : %d, répliques : %d, voix : %d" % [ids.size(), n, voices.size()])
+	# en jeu : les répliques tournent, la voix du PNJ est cherchée
+	var a: String = game.npc_next_line("pieton_fleuriste")
+	var b: String = game.npc_next_line("pieton_fleuriste")
+	_check(a != b and a == NT.NPCS["pieton_fleuriste"]["lines"][0], "on reparle à la fleuriste : une autre réplique")
+	_check(game.npc_say("police_2") and game.voice_key.begins_with("pnj_police_2_"), "l'agente parle avec sa voix (%s)" % game.voice_key)
+	var f: Dictionary = NT.entry("foule_3")
+	_check(f["label"] == "Passante" and str(f["voice"]).begins_with("foule_f"), "passante de la foule : voix de femme")
+
+
 func _sim_production(seed_val: int) -> Array:
 	# Joueur qui réinvestit : bacs, lampe, placard, livreurs ; il prend aussi chaque contrat proposé.
 	var K := preload("res://scripts/contracts.gd")
@@ -2380,6 +2424,7 @@ func _sim_production(seed_val: int) -> Array:
 	var c = Campaign.new()
 	var weed := 0
 	var jobs := 0
+	var reached := 0
 	var log: Array = []
 	for day in range(1, 61):
 		var m0: int = c.money
@@ -2410,8 +2455,10 @@ func _sim_production(seed_val: int) -> Array:
 		jobs += maxi(0, c.money - mj)
 		if day % 10 == 0:
 			log.append("j%d:%s/%d plants" % [day, Campaign.fmt(c.money), c.total_slots()])
+		if reached == 0 and c.money >= Campaign.B.DEPARTURE_GOAL:
+			reached = day
 		c.new_day(day + 1)
-	return [weed, jobs, " ".join(log)]
+	return [weed, jobs, " ".join(log), reached]
 
 
 func _maybe_shot(name: String) -> void:

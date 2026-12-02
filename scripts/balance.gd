@@ -4,7 +4,7 @@ extends RefCounted
 const START_MONEY := -50              # solde bancaire au réveil (en euros)
 const OVERDRAFT_LIMIT_CENTS := -20000   # découvert maximal : -200,00 € inclus ; strictement dessous = fin de partie
 const GOAL_MONEY := 1000000           # le rêve affiché (jamais exigé pour partir)
-const DEPARTURE_GOAL := 8000          # de quoi partir : Yanis propose une date dès que ce montant est réuni (acte 3, loyer à jour)
+const DEPARTURE_GOAL := 15000         # de quoi partir : Yanis propose une date dès que ce montant est réuni (acte 3, loyer à jour)
 const RENT := 430                     # loyer mensuel
 const RENT_FIRST_DAY := 5             # premier prélèvement : fin du jour 5
 const RENT_PERIOD := 30               # puis tous les 30 jours

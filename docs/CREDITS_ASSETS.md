@@ -78,3 +78,6 @@ Sons de Joseph Sardin, BigSoundBank (https://bigsoundbank.com), diffusés en CC0
 | `applaudissements.wav` | n° 3518, « Applause from 40 People #2 » (https://bigsoundbank.com/applause-from-40-people-2-s3518.html) | 1,5 s → 7,8 s | `937e57e2df719e4f996321134e6e64e3b06a3227a7177678d3893eecb8dff827` |
 
 Les autres sons du jeu (cagettes, voix des passants, musique et chœur du concert, coupure de la sono, vent, papier, carnet…) sont synthétisés par `scripts/audio_gen.gd`.
+
+## Voix des personnages
+- `assets/voices/*.mp3` : voix françaises générées avec ElevenLabs (modèle eleven_v3, voix de la bibliothèque dont certaines premium, abonnement Creator, usage commercial autorisé), à partir des répliques du jeu (`tools/voices/manifest.json`) et de la distribution `tools/voices/voices.json`.

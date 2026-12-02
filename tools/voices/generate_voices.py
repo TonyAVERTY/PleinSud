@@ -17,6 +17,7 @@ Clé d'API : variable d'environnement ELEVENLABS_API_KEY (jamais dans le dépôt
     python3 tools/voices/generate_voices.py --only yanis --max-chars 2000
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -62,6 +63,7 @@ def main():
     ap.add_argument("--only", help="voix du jeu à générer (ex. yanis,malo)")
     ap.add_argument("--max-chars", type=int, default=0, help="s'arrêter avant de dépasser ce nombre de caractères")
     ap.add_argument("--dry-run", action="store_true", help="lister sans rien générer")
+    ap.add_argument("--force", action="store_true", help="régénérer aussi les répliques qui ont déjà un fichier")
     args = ap.parse_args()
 
     cfg = load_json(args.config)
@@ -72,12 +74,12 @@ def main():
         voice = line["voice"]
         if only and voice not in only:
             continue
-        if os.path.exists(os.path.join(args.out, key + ".mp3")):
+        if os.path.exists(os.path.join(args.out, key + ".mp3")) and not args.force:
             continue
         if voice not in cfg["voices"]:
             print("  pas de voix ElevenLabs pour « %s » : %s ignorée" % (voice, key))
             continue
-        todo.append((key, voice, line["text"]))
+        todo.append((key, voice, line.get("say", line["text"])))   # « say » : texte avec indications d'émotion (eleven_v3)
     total = sum(len(t) for _, _, t in todo)
     print("%d réplique(s) à générer, %d caractères" % (len(todo), total))
     if args.dry_run or not todo:
@@ -94,7 +96,9 @@ def main():
         v = cfg["voices"][voice]
         settings = dict(cfg.get("defaults", {}))
         settings.update(v.get("settings", {}))
-        audio = synthesize(api_key, v["voice_id"], text, cfg, settings)
+        # « pool » : plusieurs voix humaines, une tirée pour chaque réplique (stable : même réplique, même voix)
+        vid = v["pool"][int(hashlib.md5(key.encode()).hexdigest(), 16) % len(v["pool"])] if "pool" in v else v["voice_id"]
+        audio = synthesize(api_key, vid, text, cfg, settings)
         with open(os.path.join(args.out, key + ".mp3"), "wb") as f:
             f.write(audio)
         spent += len(text)
