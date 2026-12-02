@@ -20,9 +20,7 @@ const REPLANT_COST := 0               # la graine est le seul coût d'une cultur
 const SEED_SHOP_ZONE := "republique"   # quartier de la boutique de graines (le message au pot en tient compte)
 const START_CLASSIC_SEEDS := 2        # graines classiques en poche au départ (deux cultures)
 const GROW_MINUTES := 2.0 * 1440.0    # 2 jours de jeu
-const HARVEST_YIELD := 16             # rendement de la première culture lancée
-const YIELD_PER_CROP := 6             # chaque culture lancée améliore la suivante (la technique progresse)
-const HARVEST_YIELD_MAX := 64         # rendement maximal d'un bac
+const HARVEST_YIELD := 16             # rendement fixe d'un bac : la weed paie le quotidien, pas le départ
 
 # demandes quotidiennes de la rue : client -> quantité, prix unitaire
 const CLIENTS := {

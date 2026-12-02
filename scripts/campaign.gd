@@ -85,7 +85,6 @@ var shutters_open := false
 var curtains_closed := false
 var windows_broken: Array = []     # abscisses (x) des fenêtres du studio brisées par des tirs
 var pot := {}
-var crops := 0                        # cultures lancées depuis le début : chaque culture améliore le rendement de la suivante
 var demands := {}                     # client -> {qty, unit, state, accepted_at, special, deadline, min_quality}
 var notifs: Array = []                # {id, from, title, text, read, choices, answered}
 var yanis_debt := 0
@@ -1076,14 +1075,8 @@ func plant(now: float, ings: Array = []) -> bool:
 		classic_seeds -= 1
 	for i in ings:
 		ingredients[i] = int(ingredients[i]) - 1
-	pot = {"state": "growing", "yield": next_yield(), "ready_at": now + B.GROW_MINUTES, "ingredients": ings.duplicate(), "care": 0, "care_day": 0}
-	crops += 1
+	pot = {"state": "growing", "yield": B.HARVEST_YIELD, "ready_at": now + B.GROW_MINUTES, "ingredients": ings.duplicate(), "care": 0, "care_day": 0}
 	return true
-
-
-func next_yield() -> int:
-	# Rendement de la prochaine culture : la technique progresse à chaque culture lancée, jusqu'au plafond du bac.
-	return mini(B.HARVEST_YIELD + B.YIELD_PER_CROP * crops, B.HARVEST_YIELD_MAX)
 
 
 func water(day: int) -> bool:
@@ -1609,7 +1602,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "crops": crops, "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -1694,7 +1687,6 @@ func from_dict(d: Dictionary) -> void:
 			"ingredients": Array(p.get("ingredients", [])), "care": int(p.get("care", 0)), "care_day": int(p.get("care_day", 0))}
 	else:
 		pot = {"state": "ready", "yield": B.FIRST_HARVEST, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
-	crops = maxi(0, int(d.get("crops", 0)))
 	demands = {}
 	var dm: Variant = d.get("demands", null)
 	if typeof(dm) == TYPE_DICTIONARY:

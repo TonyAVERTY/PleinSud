@@ -3922,10 +3922,7 @@ func _plant_go(csv: String) -> void:
 			ings.append(x)
 	var now := Campaign.abs_time(day, minutes)
 	if camp.plant(now, ings):
-		var grow := ""
-		if camp.crops > 1:
-			grow = " Ta technique progresse : environ %d unités à la récolte." % int(camp.pot["yield"])
-		ui.toast("Tu plantes %s. %s%s" % [Variants.name_of(ings), Variants.describe(ings), grow], 8.0)
+		ui.toast("Tu plantes %s. %s" % [Variants.name_of(ings), Variants.describe(ings)], 7.0)
 		GameSettings.play_sfx("click")
 		_sync_world()
 	else:

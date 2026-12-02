@@ -1709,49 +1709,38 @@ func _test_depart(game: Node) -> void:
 	await _frames(5)
 	var B := Campaign.B
 	game.debt_end_enabled = false
-	# rendement : la technique progresse à chaque culture lancée, jusqu'au plafond
+	# rendement fixe : la weed paie le quotidien, elle ne fait pas exploser le compte
 	var y = Campaign.new()
-	_check(y.crops == 0 and y.next_yield() == B.HARVEST_YIELD, "première culture : %d unités" % B.HARVEST_YIELD)
 	y.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
 	y.plant(0.0, [])
-	_check(y.crops == 1 and int(y.pot["yield"]) == B.HARVEST_YIELD and y.next_yield() == B.HARVEST_YIELD + B.YIELD_PER_CROP, "chaque culture lancée améliore la suivante")
-	y.crops = 100
-	_check(y.next_yield() == B.HARVEST_YIELD_MAX, "rendement plafonné à %d unités" % B.HARVEST_YIELD_MAX)
-	var ys = Campaign.new()
-	ys.from_dict(y.to_dict())
-	_check(ys.crops == 100, "nombre de cultures conservé dans la sauvegarde")
-	var yo = Campaign.new()
-	yo.from_dict({"money": 50})
-	_check(yo.crops == 0, "ancienne sauvegarde : aucune culture comptée")
-	# simulation longue : jour où la somme est réunie, puis proposition de Yanis
+	_check(int(y.pot["yield"]) == B.HARVEST_YIELD, "un bac rend toujours %d unités" % B.HARVEST_YIELD)
+	y.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	y.plant(0.0, [])
+	_check(int(y.pot["yield"]) == B.HARVEST_YIELD, "pas de rendement qui gonfle culture après culture")
+	# simulation longue : la weed seule couvre le loyer et la vie, pas le départ
 	var c = Campaign.new()
-	var reached := 0
-	var offered := 0
 	var log: Array = []
-	for day in range(1, 91):
+	for day in range(1, 61):
 		_sim_long_day(c, day)
-		if reached == 0 and c.money >= B.DEPARTURE_GOAL:
-			reached = day
 		if day % 10 == 0:
 			log.append("j%d:%s" % [day, Campaign.fmt(c.money)])
 		c.new_day(day + 1)
-		if offered == 0 and c.departure["state"] == "offered":
-			offered = day + 1
-	print("  simulation longue : ", " ".join(log), " | somme réunie au jour ", reached, ", proposition au jour ", offered)
-	_check(reached >= B.ACT3_DAY and reached <= 45, "joueur appliqué : %s réunis entre le jour %d et le jour 45 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, reached])
-	# un prélèvement de loyer juste après peut repasser le solde sous la somme : la proposition suit de quelques jours
-	_check(offered > 0 and offered <= reached + 5, "Yanis propose une date peu après (jour %d)" % offered)
-	_check(c.money < B.GOAL_MONEY, "le million n'est pas exigé pour partir")
+	print("  weed seule : ", " ".join(log))
+	_check(c.money > 0 and c.money < B.DEPARTURE_GOAL, "weed seule : on vit, mais pas de quoi partir au jour 60 (%s)" % Campaign.fmt(c.money))
+	# la somme réunie à l'acte 3 : Yanis propose une date sans exiger le million
+	var o = Campaign.new()
+	o.act = 3
+	o.money = B.DEPARTURE_GOAL
+	o.offer_departure(30)
+	_check(o.money < B.GOAL_MONEY and o.departure["state"] == "offered", "le million n'est pas exigé pour partir")
 	var msg := ""
-	for n in c.notifs:
+	var labels: Array = []
+	for n in o.notifs:
 		if str(n["id"]).begins_with("yanis_depart"):
 			msg = str(n["text"])
-	_check("Pas le million" in msg and "Je te propose de venir" in msg, "le message de Yanis assume de partir sans le million")
-	var labels: Array = []
-	for n in c.notifs:
-		if str(n["id"]).begins_with("yanis_depart"):
 			for ch in n["choices"]:
 				labels.append(str(ch["label"]))
+	_check("Pas le million" in msg and "Je te propose de venir" in msg, "le message de Yanis assume de partir sans le million")
 	_check(labels.has("Je viens, c'est décidé") and labels.any(func(l): return "dernier coup" in l), "choix : partir ou tenter un dernier coup")
 	# HUD : départ tant que la somme n'est pas réunie, puis le million
 	game.camp.money = B.DEPARTURE_GOAL - 1
