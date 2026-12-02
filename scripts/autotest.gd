@@ -271,6 +271,12 @@ func run(game: Node, mode: String) -> void:
 			await _test_seeds(game)
 		"economie":
 			await _test_economy(game)
+		"depart":
+			await _test_depart(game)
+		"contrats":
+			await _test_contracts(game)
+		"cinematique":
+			await _test_cinematic(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -1683,6 +1689,324 @@ func _test_economy(game: Node) -> void:
 	_check(game._state()["customers"].has("lena"), "après le contact : Léna dans la liste des clients")
 
 
+func _sim_long_day(c, day: int) -> void:
+	# Joueur appliqué sur la durée : récolte, rachète une graine classique si besoin, replante, livre ce que le stock permet.
+	var now := Campaign.abs_time(day, 480.0)
+	if c.pot_ready(now):
+		var h: Dictionary = c.harvest(now)
+		if not h.is_empty():
+			c.add_lot(h["ings"], int(h["quality"]), int(h["qty"]), day)
+	if c.pot["state"] == "empty":
+		if c.classic_seeds < 1:
+			c.buy_seed(Variants.CLASSIC_ID)
+		c.plant(now, [])
+	for k in c.demands.keys():
+		var dm: Dictionary = c.demands[k]
+		if dm["state"] != "new" or int(dm["unit"]) <= 0 or c.total_qty() < int(dm["qty"]):
+			continue
+		c.accept(k, now)
+		c.complete(k, now + 60.0, day)
+
+
+func _test_depart(game: Node) -> void:
+	# Lot « fin atteignable » : la somme pour partir est réunie en quelques dizaines de jours, plus en milliers.
+	await _frames(5)
+	var B := Campaign.B
+	game.debt_end_enabled = false
+	# rendement fixe : la weed paie le quotidien, elle ne fait pas exploser le compte
+	var y = Campaign.new()
+	y.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	y.plant(0.0, [])
+	_check(int(y.pot["yield"]) == B.HARVEST_YIELD, "un bac rend toujours %d unités" % B.HARVEST_YIELD)
+	y.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	y.plant(0.0, [])
+	_check(int(y.pot["yield"]) == B.HARVEST_YIELD, "pas de rendement qui gonfle culture après culture")
+	# simulation longue : la weed seule couvre le loyer et la vie, pas le départ
+	var c = Campaign.new()
+	var log: Array = []
+	for day in range(1, 61):
+		_sim_long_day(c, day)
+		if day % 10 == 0:
+			log.append("j%d:%s" % [day, Campaign.fmt(c.money)])
+		c.new_day(day + 1)
+	print("  weed seule : ", " ".join(log))
+	_check(c.money > 0 and c.money < B.DEPARTURE_GOAL, "weed seule : on vit, mais pas de quoi partir au jour 60 (%s)" % Campaign.fmt(c.money))
+	# la somme réunie à l'acte 3 : Yanis propose une date sans exiger le million
+	var o = Campaign.new()
+	o.act = 3
+	o.money = B.DEPARTURE_GOAL
+	o.offer_departure(30)
+	_check(o.money < B.GOAL_MONEY and o.departure["state"] == "offered", "le million n'est pas exigé pour partir")
+	var msg := ""
+	var labels: Array = []
+	for n in o.notifs:
+		if str(n["id"]).begins_with("yanis_depart"):
+			msg = str(n["text"])
+			for ch in n["choices"]:
+				labels.append(str(ch["label"]))
+	_check("Pas le million" in msg and "Je te propose de venir" in msg, "le message de Yanis assume de partir sans le million")
+	_check(labels.has("Je viens, c'est décidé") and labels.any(func(l): return "dernier coup" in l), "choix : partir ou tenter un dernier coup")
+	# HUD : départ tant que la somme n'est pas réunie, puis le million
+	game.camp.money = B.DEPARTURE_GOAL - 1
+	_check(game._goal_line().begins_with("Départ") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : objectif de départ (%s)" % game._goal_line())
+	game.camp.money = B.DEPARTURE_GOAL
+	_check(game._goal_line().begins_with("Million") and game.goal_target() == B.GOAL_MONEY, "HUD : somme réunie, le million redevient le rêve affiché")
+
+
+func _place_at_storefront(game: Node, sf: Dictionary) -> void:
+	# devant la vitrine, côté rue, le regard sur la devanture
+	var p = game.player
+	var door: Vector3 = sf["door"]
+	p.global_position = Vector3(door.x, 0.05, door.z)
+	var to: Vector3 = (sf["point"] as Vector3) - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _sim_contract_run(seed_val: int) -> Array:
+	# Joueur qui cultive et prend chaque contrat proposé ; les braquages échouent parfois (amende, rien gagné).
+	var K := preload("res://scripts/contracts.gd")
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_val
+	var c = Campaign.new()
+	var reached := 0
+	var log: Array = []
+	for day in range(1, 91):
+		_sim_long_day(c, day)
+		var id: String = c.contract_pick(day)
+		if id != "":
+			c.contract_offer(id, day, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+			var o: Dictionary = c.contracts["offers"][-1]
+			c.contract_accept(int(o["oid"]), day)
+			var dg: int = K.danger_of(id)
+			if r.randf() < [1.0, 0.85, 0.7, 0.55][dg]:
+				c.contract_complete()
+			else:
+				c.contract_fail()
+				c.money -= ([0, 150, 150 + K.ROB_FINE, 150 + K.ROB_FINE][dg])
+		if reached == 0 and c.money >= Campaign.B.DEPARTURE_GOAL:
+			reached = day
+		if day % 10 == 0:
+			log.append("j%d:%s" % [day, Campaign.fmt(c.money)])
+		c.new_day(day + 1)
+	return [reached, " ".join(log), c]
+
+
+func _test_contracts(game: Node) -> void:
+	# Contrats de quartier : la paie suit le danger ; aider, livrer, braquer ; fuite, arrestation, sauvegarde.
+	await _frames(5)
+	var K := preload("res://scripts/contracts.gd")
+	var B := Campaign.B
+	var c = game.camp
+	game.debt_end_enabled = false
+	_check(Variants.unit_price([]) == 10, "un sachet de weed classique se vend toujours 10 €")
+	# 1. la paie monte avec le danger
+	var prev := -1
+	var ordered := true
+	for id in K.ORDER:
+		var p: Array = K.DEFS[id]["pay"]
+		if K.danger_of(id) > 0 and int(p[0]) <= prev:
+			ordered = false
+		prev = maxi(prev, int(p[1]))
+	_check(ordered, "plus le contrat est dangereux, plus il paie (fourchettes croissantes)")
+	_check(K.danger_text("braquage_pharmacie").contains("●●●") and K.danger_text("courses").contains("○○○"), "danger affiché : %s" % K.danger_text("colis"))
+	# 2. devantures du quartier : cibles possibles
+	var sfs: Array = game.world.storefronts
+	var types := {}
+	for sf in sfs:
+		types[sf["type"]] = true
+		if not game.world.spots.has(sf["id"]):
+			_check(false, "devanture sans point d'interaction : %s" % sf["id"])
+	_check(sfs.size() >= 6 and types.has("epicerie") and types.has("pharmacie"), "%d devantures, dont épiceries et pharmacies" % sfs.size())
+	# 3. calendrier des offres
+	var fresh = Campaign.new()
+	_check(fresh.contract_pick(1) == "", "pas de contrat le premier jour")
+	_check(fresh.contract_pick(2) == "courses", "jour 2 : Maryse demande un coup de main")
+	fresh.act = 1
+	_check(fresh.contract_pick(10) != "braquage_epicerie", "pas de braquage avant l'acte 2")
+	# 4. aider Maryse : offre -> acceptation -> deux étapes -> paie
+	c.contracts = Campaign._contract_defaults()
+	game.day = 2
+	game._contracts_new_day()
+	var off: Dictionary = c.contracts["offers"][-1] if not c.contracts["offers"].is_empty() else {}
+	_check(not off.is_empty() and off["id"] == "courses", "offre reçue par message : %s" % str(off.get("id", "-")))
+	var n: Dictionary = c.notif(str(off.get("nid", "")))
+	_check(not n.is_empty() and n["choices"].size() == 2 and str(n["text"]).contains("Danger"), "message avec danger, accepter / refuser")
+	game.answer_choice(str(off["nid"]), 0)
+	await _frames(2)
+	_check(c.contract_id() == "courses" and c.map_target == str(off["targets"][0]), "contrat accepté, la carte vise %s" % c.map_target)
+	for nn in c.notifs:
+		nn["read"] = true
+		if not nn.get("choices", []).is_empty():
+			nn["answered"] = true
+	var cards: Array = game._missions_view().filter(func(m): return m["id"] == "contrat")
+	_check(cards.size() == 1 and str(cards[0]["caption"]).contains("Danger") and bool(cards[0]["followed"]), "téléphone : fiche du contrat (%s)" % (str(cards[0]["caption"]) if not cards.is_empty() else "-"))
+	var sf0: Dictionary = game._storefront(str(off["targets"][0]))
+	_place_at_storefront(game, sf0)
+	await _frames(3)
+	var it: Array = game._interaction_now()
+	_check(it[1] == "Récupérer la commande de Maryse", "devant %s : « %s »" % [sf0["name"], it[1]])
+	game.interact()
+	await _frames(2)
+	_check(int(c.contracts["active"].get("step", 0)) == 1, "commande récupérée, étape suivante")
+	var m0: int = c.money
+	_look_at_point(game, game.world.spots["laverie_gerante"]["point"], 1.0)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	_check(c.contracts["active"].is_empty() and c.money == m0 + int(off["pay"]) and int(c.contracts["done"]) == 1, "courses livrées : +%d €" % int(off["pay"]))
+	_check(int(off["pay"]) >= 20 and int(off["pay"]) <= 30, "aider rapporte peu (%d €)" % int(off["pay"]))
+	# 5. braquage : dialogue, caisse, alarme, fuite, butin
+	c.act = 2
+	game.day = 8
+	var tg: Array = game._contract_targets("braquage_epicerie")
+	c.contract_offer("braquage_epicerie", 8, tg[0], tg[1], tg[2])
+	var ro: Dictionary = c.contracts["offers"][-1]
+	game._contract_do("accept", int(ro["oid"]))
+	var sf1: Dictionary = game._storefront(str(ro["targets"][0]))
+	_place_at_storefront(game, sf1)
+	await _frames(3)
+	_check(game._interaction_now()[1] == "Braquer l'épicerie", "devant l'épicerie : braquer")
+	game.interact()
+	await _frames(2)
+	_check(game.dialog_open and game.ui.dialog_text.contains("alarme"), "on prévient avant de lancer le braquage")
+	game.choose_dialog(0)
+	await _frames(2)
+	_check(str(c.contracts["active"]["phase"]) == "hold" and not game._rob.is_empty(), "braquage lancé : il faut tenir devant la caisse")
+	var susp0: int = int(c.police["suspicion"])
+	game._rob["t"] = 0.05
+	await _frames(6)
+	_check(str(c.contracts["active"]["phase"]) == "escape", "caisse vidée : l'alarme part, il faut fuir")
+	_check(game.npc_ai.has("police_1") or game.npc_ai.has("police_2"), "la police donne la chasse")
+	var m1: int = c.money
+	_check(c.money == m1 and int(c.police["suspicion"]) >= susp0, "pas un euro tant que tu n'as pas semé la police")
+	game._calm_all()
+	c.contracts["active"]["origin"] = [game.player.global_position.x + 200.0, game.player.global_position.z]
+	await _frames(6)
+	_check(c.contracts["active"].is_empty() and c.money == m1 + int(ro["pay"]), "police semée, loin du magasin : butin de %d €" % int(ro["pay"]))
+	_check(int(ro["pay"]) >= 300, "un braquage rapporte gros (%d €)" % int(ro["pay"]))
+	# 6. arrêté pendant la fuite : butin perdu, amende alourdie
+	tg = game._contract_targets("braquage_epicerie")
+	c.contract_offer("braquage_epicerie", 9, tg[0], tg[1], tg[2])
+	game._contract_do("accept", int(c.contracts["offers"][-1]["oid"]))
+	c.contracts["active"]["phase"] = "escape"
+	c.contracts["active"]["origin"] = [game.player.global_position.x, game.player.global_position.z]
+	game._anger("police_1", false, false, true)
+	await _frames(2)
+	var m2: int = c.money
+	game._arrest()
+	_check(game.dialog_open and game.ui.dialog_text.contains("braquage"), "arrestation : le braquage est reconnu")
+	game.choose_dialog(0)
+	await get_tree().create_timer(2.5).timeout
+	_check(c.contracts["active"].is_empty() and int(c.contracts["failed"]) == 1, "contrat perdu")
+	_check(c.money == m2 - game.ARREST_FINE - K.ROB_FINE, "amende : %s (garde à vue + braquage)" % Campaign.fmt(m2 - c.money))
+	# 7. colis : la police s'y intéresse une fois en main
+	tg = game._contract_targets("colis")
+	_check(tg[2][0] != tg[2][1], "colis : prise et dépôt dans deux quartiers différents (%s → %s)" % [tg[2][0], tg[2][1]])
+	c.contract_offer("colis", 10, tg[0], tg[1], tg[2])
+	c.contract_accept(int(c.contracts["offers"][-1]["oid"]), 10)
+	_check(not c.contract_hot(), "colis pas encore pris : rien à craindre")
+	c.contract_advance()
+	_check(c.contract_hot(), "colis en main : une patrouille peut t'arrêter")
+	# 8. sauvegarde
+	var sv = Campaign.new()
+	sv.from_dict(c.to_dict())
+	_check(sv.contract_id() == "colis" and int(sv.contracts["active"]["step"]) == 1 and sv.contract_hot(), "contrat en cours conservé dans la sauvegarde")
+	var old = Campaign.new()
+	old.from_dict({"money": 50})
+	_check(old.contracts["active"].is_empty() and old.contracts["offers"].is_empty(), "ancienne sauvegarde : aucun contrat")
+	c.contract_fail()
+	game.contract_sync()
+	var left_pois: Array = game.world.map_pois.filter(func(p): return str(p["id"]).begins_with("vitrine_"))
+	_check(left_pois.is_empty(), "plus de contrat : les devantures quittent la carte")
+	# 9. offre périmée : plus de bouton
+	var e = Campaign.new()
+	e.act = 1
+	e.contract_offer("courses", 3, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+	e.contract_pick(3 + K.OFFER_DAYS)
+	_check(e.contracts["offers"].is_empty() and bool(e.notif("contrat_1")["answered"]), "offre non acceptée : elle expire")
+	# 10. économie : c'est le danger qui finance le départ
+	var res: Array = _sim_contract_run(7)
+	print("  avec contrats : ", res[1], " | départ réuni au jour ", res[0])
+	_check(int(res[0]) >= B.ACT3_DAY and int(res[0]) <= 55, "en prenant des risques : %s réunis entre le jour %d et le jour 55 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, int(res[0])])
+
+
+func _test_cinematic(game: Node) -> void:
+	# Dialogues de l'histoire : bandes noires, HUD effacé, plan sur celui qui parle, voix si le fichier existe.
+	# Avec --voice-capture=<fichier>, exporte aussi toutes les répliques des appels de Yanis (deux genres).
+	await _frames(5)
+	var Vo := preload("res://scripts/voices.gd")
+	var YC := preload("res://scripts/yanis_calls.gd")
+	game.debt_end_enabled = false
+	# 1. texte prononcé : prénom retiré, accords selon le héros, répliques du joueur et mouette ignorées
+	_check(Vo.spoken("Eh, {prenom}, tu m'entends ?", "h") == "Eh, tu m'entends ?", "prénom du joueur retiré de la voix")
+	_check(Vo.spoken("C'est toi, {mon vieux|ma vieille} !", "f") == "C'est toi, ma vieille !", "accord au féminin")
+	_check(Vo.spoken("Toi : « Promis. »\n\nYanis : « Parfait. »", "h") == "Parfait.", "la réplique du joueur n'est pas lue")
+	_check(Vo.spoken("« Salut. »  (Une mouette invisible répond : « Couiiic ! »)", "h") == "Salut.", "la mouette n'est pas lue")
+	_check(Vo.spoken("Le policier te plaque contre le mur. « Vous nous suivez. »", "h") == "Vous nous suivez.", "narration : seule la parole est lue")
+	_check(Vo.spoken("Yanis : « Ça veut dire « oui » chez toi. »", "h") == "Ça veut dire « oui » chez toi.", "guillemets imbriqués : réplique entière")
+	_check(Vo.voice_of("Yanis · appel") == "yanis" and Vo.voice_of("Message vocal · Yanis") == "yanis" and Vo.voice_of("Malo") == "malo", "voix par personnage")
+	_check(not Vo.is_story("Bac de culture") and not Vo.is_story("Laverie Ker Écume") and Vo.is_story("Braquage"), "seuls les moments de l'histoire passent en cinématique")
+	var k1: String = Vo.key("yanis", "Bonjour.")
+	_check(k1 == Vo.key("yanis", "Bonjour.") and k1.begins_with("yanis_") and k1 != Vo.key("malo", "Bonjour."), "clé de voix stable (%s)" % k1)
+	# 2. cinématique : un appel de Yanis
+	game.open_dialog("Yanis · appel", "« Eh, {prenom}, tu m'entends ? »", [{"label": "Continuer", "do": "close"}], false)
+	await get_tree().create_timer(0.6).timeout
+	_check(game.ui.cinematic() and not game.ui.hud_root.visible, "appel de Yanis : bandes noires, HUD effacé")
+	_check(game.voice_key == Vo.key("yanis", "Eh, tu m'entends ?"), "la réplique cherche sa voix (%s)" % game.voice_key)
+	_check(game.voice_playing() == ResourceLoader.exists(Vo.path(game.voice_key)), "voix jouée si et seulement si le fichier existe")
+	game.choose_dialog(0)
+	await get_tree().create_timer(0.7).timeout
+	_check(not game.ui.cinematic() and game.ui.hud_root.visible and game.player.cam.current, "fin du dialogue : retour au jeu, caméra du joueur")
+	# 3. dialogue ordinaire : pas de cinématique
+	game.open_dialog("Bac de culture", "Le bac est vide.", [{"label": "OK", "do": "close"}])
+	await _frames(3)
+	_check(not game.ui.cinematic(), "dialogue ordinaire : pas de cinématique")
+	game.choose_dialog(0)
+	await _frames(3)
+	# 4. personnage présent : plan serré sur son visage
+	var key := ""
+	for k in game.world.npc_tag:
+		if game.world.actor(k) != null and is_instance_valid(game.world.npc_tag[k]):
+			key = k
+			break
+	if key != "":
+		var n: Node3D = game.world.actor(key)
+		var who: String = str(game.world.npc_tag[key].text)
+		game.player.global_position = n.global_position + Vector3(0, 0, 2.0)
+		await _frames(2)
+		game._cine_shot(who)
+		await _frames(3)
+		_check(game._cine_cam != null and game._cine_cam.current and not game.player.viewmodel.visible, "%s à 2 m : plan sur son visage" % who)
+		var to_face: Vector3 = (n.global_position + Vector3(0, 1.56, 0)) - game._cine_cam.global_position
+		_check((-game._cine_cam.global_transform.basis.z).dot(to_face.normalized()) > 0.98, "la caméra regarde le visage")
+		game._cine_end()
+		await _frames(2)
+		_check(game.player.cam.current, "caméra rendue au joueur")
+	# 5. export des répliques des appels de Yanis (deux genres)
+	var n_lines := 0
+	var chars := 0
+	var seen := {}
+	for kind in ["h", "f"]:
+		for i in range(4):
+			var sc: Dictionary = YC.scene(i, 0, 0, [])
+			for st in sc["steps"]:
+				var lines: Array = ["« %s »" % st["y"]]
+				for c in st["choices"]:
+					lines.append("Toi : « %s »\n\nYanis : « %s »" % [c["label"], c["reply"]])
+				for l in lines:
+					var said: String = Vo.spoken(l, kind)
+					var kk: String = Vo.key("yanis", said)
+					if seen.has(kk):
+						continue
+					seen[kk] = true
+					Vo.capture(kk, "yanis", said)
+					n_lines += 1
+					chars += said.length()
+	print("  appels scénarisés de Yanis : %d répliques, %d caractères" % [n_lines, chars])
+	_check(n_lines > 40, "répliques des appels de Yanis recensées (%d)" % n_lines)
+
+
 func _test_seeds(game: Node) -> void:
 	# Prix centralisés, graines (classique + variétés), boutique de République, parcours graine → plant → lot → vente.
 	await _frames(5)
@@ -2373,7 +2697,7 @@ func _test_intro(game: Node) -> void:
 	_check(c.notifs.size() == 2 and c.unread() == 2, "deux notifications non lues")
 	_check("−50,00 €" in str(c.notifs[0]["text"]) and "430 €" in str(c.notifs[0]["text"]), "notification bancaire conforme")
 	_check("balcon" in str(c.notifs[1]["text"]), "message de Yanis conforme")
-	_check(game.ui._goal_text.contains("1 000 000"), "HUD : objectif principal du million affiché")
+	_check(game.ui._goal_text.begins_with("Départ") and game.ui._goal_text.contains(Campaign.fmt(Balance.DEPARTURE_GOAL)) and game.ui._goal_target == Balance.DEPARTURE_GOAL, "HUD : la somme pour partir est l'objectif affiché (%s)" % game.ui._goal_text)
 	_check("notifications" in game.ui._objective, "objectif : regarder les notifications")
 	_check(not c.shutters_open and game.world.shutters.visible, "volets fermés au réveil")
 	_check(game.inventory.count("brume") == 0, "mains vides au départ")
@@ -3831,13 +4155,18 @@ func _test_fins(game: Node) -> void:
 	a.act = 3
 	a.rent_paid_count = 1
 	a.rent_due_day = 999
-	a.money = 999999
-	_check(not a.departure_ready(40), "999 999 € : pas encore")
-	a.money = 1000000
+	a.money = B.DEPARTURE_GOAL - 1
+	_check(not a.departure_ready(40), "%s : pas encore" % C.fmt(B.DEPARTURE_GOAL - 1))
+	a.money = B.DEPARTURE_GOAL
 	a.rent_status = "late"
-	_check(not a.departure_ready(40), "un million mais loyer en retard : Yanis ne propose rien")
+	_check(not a.departure_ready(40), "de quoi partir mais loyer en retard : Yanis ne propose rien")
 	a.rent_status = "pending"
-	_check(a.departure_ready(40), "un million et logement à jour : proposition possible")
+	_check(a.departure_ready(40), "%s et logement à jour : proposition possible, sans le million" % C.fmt(B.DEPARTURE_GOAL))
+	var a2 := C.new()
+	a2.act = 2
+	a2.rent_paid_count = 1
+	a2.money = B.DEPARTURE_GOAL * 3
+	_check(not a2.departure_ready(19), "avant l'acte 3, même riche : pas de proposition")
 	a.new_day(40)
 	_check(a.act == 4 and a.departure["state"] == "offered" and a.notifs.any(func(n): return str(n["id"]).begins_with("yanis_depart") and n["choices"].size() == 2), "acte 4 : Yanis propose une date (accepter ou rester)")
 	a.decline_departure(40)
@@ -4365,8 +4694,26 @@ func _test_violence(game: Node) -> void:
 	game._check_window_spy(3.0)
 	_check(not game.npc_ai.has("police_1"), "volets fermés : le policier ne voit rien")
 	c.shutters_open = true
+	c.police["spy_warned_day"] = 0
+	var warn0: int = game.spy_warnings
 	game._check_window_spy(3.0)
-	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and not game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "fenêtre dégagée : il voit le plant, dégaine et va tirer")
+	_check(not game.npc_ai.has("police_1") and game.spy_warnings == warn0 + 1 and int(c.police["spy_warned_day"]) == game.day, "fenêtre dégagée, première fois : l'agent regarde sans intervenir")
+	_check("rideaux" in game.ui._toast_text, "l'avertissement dit quoi faire (« %s »)" % game.ui._toast_text.left(70))
+	game._spy_cd = 0.0
+	game._check_window_spy(3.0)
+	_check(not game.npc_ai.has("police_1") and game.spy_warnings == warn0 + 2, "le même jour : toujours un simple avertissement")
+	var spy_day: int = game.day
+	game.day = spy_day + 1           # le lendemain de l'avertissement
+	game._spy_cd = 0.0
+	game._check_window_spy(3.0)
+	game.day = spy_day
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and not game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "revu un autre jour après l'avertissement : il dégaine et va tirer")
+	var sv = c.get_script().new()
+	sv.from_dict(c.to_dict())
+	_check(int(sv.police["spy_warned_day"]) == spy_day, "avertissement du guet conservé dans la sauvegarde")
+	var old = c.get_script().new()
+	old.from_dict({"money": 10, "police": {"level": 1}})
+	_check(int(old.police["spy_warned_day"]) == 0, "ancienne sauvegarde : aucun avertissement compté")
 	# la suite vérifie la poursuite pour arrestation (weed en main / plant) : on repart d'un agent en mode arrestation
 	game._calm_all()
 	game._anger("police_1", false, false, true, true)
@@ -4411,11 +4758,13 @@ func _test_jump(game: Node) -> void:
 	_check(absf(game.player.global_position.y - y1) < 0.05, "pas de saut avec le téléphone ouvert")
 	game.toggle_phone()
 	await _frames(20)
-	_check(game.ui.fps_text().contains("FPS"), "HUD : FPS affichés (%s)" % game.ui.fps_text())
+	_check(not game.ui._fps_panel.visible, "FPS masqués par défaut")
+	GameSettings.set_show_fps(true)
+	await get_tree().create_timer(0.3).timeout   # le libellé se rafraîchit toutes les 0,25 s
+	_check(game.ui._fps_panel.visible and game.ui.fps_text().contains("FPS"), "HUD : FPS affichés à la demande (%s)" % game.ui.fps_text())
 	GameSettings.set_show_fps(false)
 	await _frames(2)
 	_check(not game.ui._fps_panel.visible, "FPS masquables dans les paramètres")
-	GameSettings.set_show_fps(true)
 
 
 func _test_pause(game: Node) -> void:

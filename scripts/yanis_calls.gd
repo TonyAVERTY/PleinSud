@@ -3,6 +3,8 @@ extends RefCounted
 # souvenirs communs, vie dans le Sud, balcon aux deux chaises, et ce qu'il attend du joueur.
 # Chaque étape : ce que dit Yanis, puis des réponses du joueur ({label, reply, f = effet sur l'amitié}).
 
+const B := preload("res://scripts/balance.gd")
+
 
 static func scene(index: int, money: int, friendship: int, memories: Array) -> Dictionary:
 	match index:
@@ -72,12 +74,12 @@ static func _generic(index: int, money: int, friendship: int, memories: Array) -
 	var tier := "Tu as commencé, c'est déjà beaucoup. Chaque euro, c'est une marche vers la mer."
 	if money >= 1000000:
 		tier = "Tu as le million ?! Dis-moi que ce n'est pas une blague. Dis-moi que tu viens."
-	elif money >= 500000:
+	elif money >= B.DEPARTURE_GOAL:
+		tier = "Tu as de quoi venir. Le million, c'était un chiffre pour se donner du courage. Moi, je préfère t'avoir maintenant."
+	elif money >= B.DEPARTURE_GOAL / 2:
 		tier = "La moitié du chemin. J'ai regardé les trains : il y en a un tous les matins à 7 h 12."
-	elif money >= 100000:
-		tier = "Cent mille ! Je ne sais pas si je dois être fier ou inquiet. Les deux, sans doute."
-	elif money >= 10000:
-		tier = "Dix mille, déjà. Tu te rappelles quand on comptait nos pièces dans la boîte de gâteaux ?"
+	elif money >= 3000:
+		tier = "Trois mille, déjà. Tu te rappelles quand on comptait nos pièces dans la boîte de gâteaux ?"
 	elif money >= 1000:
 		tier = "Mille euros ! Au collège, on aurait cru à une fortune. Garde ça, ne le claque pas."
 	var intros := [

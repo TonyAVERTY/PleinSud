@@ -3,7 +3,8 @@ extends RefCounted
 
 const START_MONEY := -50              # solde bancaire au réveil (en euros)
 const OVERDRAFT_LIMIT_CENTS := -20000   # découvert maximal : -200,00 € inclus ; strictement dessous = fin de partie
-const GOAL_MONEY := 1000000           # objectif final : partir dans le Sud
+const GOAL_MONEY := 1000000           # le rêve affiché (jamais exigé pour partir)
+const DEPARTURE_GOAL := 8000          # de quoi partir : Yanis propose une date dès que ce montant est réuni (acte 3, loyer à jour)
 const RENT := 430                     # loyer mensuel
 const RENT_FIRST_DAY := 5             # premier prélèvement : fin du jour 5
 const RENT_PERIOD := 30               # puis tous les 30 jours
@@ -19,7 +20,7 @@ const REPLANT_COST := 0               # la graine est le seul coût d'une cultur
 const SEED_SHOP_ZONE := "republique"   # quartier de la boutique de graines (le message au pot en tient compte)
 const START_CLASSIC_SEEDS := 2        # graines classiques en poche au départ (deux cultures)
 const GROW_MINUTES := 2.0 * 1440.0    # 2 jours de jeu
-const HARVEST_YIELD := 16
+const HARVEST_YIELD := 16             # rendement fixe d'un bac : la weed paie le quotidien, pas le départ
 
 # demandes quotidiennes de la rue : client -> quantité, prix unitaire
 const CLIENTS := {

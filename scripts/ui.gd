@@ -137,6 +137,7 @@ var _opened := {}              # notifications dépliées dans le téléphone
 # valeurs mises en cache (le HUD peut être reconstruit si la taille change)
 var _objective := ""
 var _goal_text := ""
+var _goal_target := 1000000      # montant visé par la barre d'objectif (départ, puis million)
 var _money := 0
 var _stock := 0
 var _prompt_action_id := ""
@@ -313,7 +314,7 @@ func _build_hud() -> void:
 	sep.custom_minimum_size = Vector2(0, 1)
 	ov.add_child(sep)
 	var gr := HBoxContainer.new()
-	_goal_cap = Style.caption("Million")
+	_goal_cap = Style.caption("Départ")
 	_goal_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gr.add_child(_goal_cap)
 	_goal_label = Style.mono("", _s(Style.FS_CAPTION), Style.TEXT_2)
@@ -684,7 +685,7 @@ func _refresh_hud_values() -> void:
 	_hearts.set_value(_health)
 	_obj_label.text = _objective.to_upper() if _objective.length() <= 56 else _objective
 	var gp := _goal_text.split(" : ")
-	_goal_cap.text = gp[0].to_upper() if gp.size() > 1 else "MILLION"
+	_goal_cap.text = gp[0].to_upper() if gp.size() > 1 else "DÉPART"
 	_goal_label.text = gp[1] if gp.size() > 1 else _goal_text
 	_paint_money()
 	_update_hotbar()
@@ -706,7 +707,7 @@ func prompt_key_text() -> String:
 
 
 func _apply_visibility() -> void:
-	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible) 		and not (stash_panel != null and stash_panel.visible)      # armoire : le sac est dans le panneau, le HUD s'efface
+	hud_root.visible = not _pause_open and not _ended and not _cine and not (fitting_panel != null and fitting_panel.visible) 		and not (stash_panel != null and stash_panel.visible)      # armoire : le sac est dans le panneau, le HUD s'efface
 	_money_panel.visible = not _phone_open
 	_notice_panel.visible = _notice_time > 0.0 and not _phone_open
 	_toast_panel.visible = _toast_text != "" and not _phone_open
@@ -1101,7 +1102,7 @@ func set_target_name(n: String) -> void:
 
 
 func _paint_money() -> void:
-	# solde : sodium au positif, rouge sous zéro (avec la jauge de découvert) ; barre « million » proportionnelle
+	# solde : sodium au positif, rouge sous zéro (avec la jauge de découvert) ; barre d'objectif proportionnelle (départ, puis million)
 	var neg := _money < 0
 	var col: Color = Style.ALERT if neg else Style.ACCENT
 	_money_label.text = Campaign.fmt(_money)
@@ -1110,7 +1111,7 @@ func _paint_money() -> void:
 	_debt_row.visible = neg
 	_debt_fill.anchor_right = clampf(float(-_money) / 200.0, 0.0, 1.0)
 	_goal_fill.color = col
-	_goal_fill.anchor_right = maxf(clampf(float(_money) / 1000000.0, 0.0, 1.0), 0.004)
+	_goal_fill.anchor_right = maxf(clampf(float(_money) / float(maxi(_goal_target, 1)), 0.0, 1.0), 0.004)
 	_goal_label.add_theme_color_override("font_color", Style.TEXT_2)
 
 
@@ -1193,6 +1194,7 @@ func refresh(st: Dictionary) -> void:
 	_last_state = st
 	_objective = str(st["objective"])
 	_goal_text = str(st["goal_line"])
+	_goal_target = int(st.get("goal_target", 1000000))
 	_money = int(st["money"])
 	_stock = int(st["stock"])
 	if _obj_label != null:
@@ -1374,6 +1376,7 @@ func hide_stash() -> void:
 
 
 func _build_dialog() -> void:
+	_build_letterbox()
 	dialog_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
 	dialog_panel.theme = Style.theme()
 	add_child(dialog_panel)
@@ -1612,6 +1615,51 @@ func hide_fitting() -> void:
 		fitting_panel.visible = false
 	_phone_open = false
 	_apply_visibility()
+
+
+# ---------- mode cinématique : bandes noires, HUD effacé (dialogues qui font avancer l'histoire) ----------
+
+const CINE_BAR := 0.11           # hauteur de chaque bande, en part de l'écran
+var _cine := false
+var _bars: Array = []
+var _cine_tw: Tween
+
+
+func _build_letterbox() -> void:
+	for i in range(2):
+		var r := ColorRect.new()
+		r.color = Color.BLACK
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.set_anchors_preset(Control.PRESET_TOP_WIDE if i == 0 else Control.PRESET_BOTTOM_WIDE)
+		r.offset_top = 0.0
+		r.offset_bottom = 0.0
+		r.visible = false
+		add_child(r)
+		_bars.append(r)
+
+
+func cinematic() -> bool:
+	return _cine
+
+
+func set_cinematic(on: bool) -> void:
+	if on == _cine or _bars.is_empty():
+		return
+	_cine = on
+	_apply_visibility()
+	var h: float = get_viewport().get_visible_rect().size.y * CINE_BAR
+	if _cine_tw != null and _cine_tw.is_valid():
+		_cine_tw.kill()
+	for r in _bars:
+		r.visible = true
+	_cine_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_cine_tw.tween_property(_bars[0], "offset_bottom", h if on else 0.0, 0.45)
+	_cine_tw.tween_property(_bars[1], "offset_top", -h if on else 0.0, 0.45)
+	if not on:
+		_cine_tw.chain().tween_callback(func():
+			if not _cine:
+				for r in _bars:
+					r.visible = false)
 
 
 func hide_dialog() -> void:
@@ -1996,7 +2044,7 @@ func _daily_view(st: Dictionary) -> void:
 		var ch := HBoxContainer.new()
 		ch.add_theme_constant_override("separation", 6)
 		ch.add_child(Style.icon("map-pin", Style.FS_SMALL, Style.ACCENT))
-		ch.add_child(Style.caption("Mission · étape %d/%d" % [int(m["step"]) + 1, int(m["steps"])], Style.ACCENT))
+		ch.add_child(Style.caption(str(m.get("caption", "Mission · étape %d/%d" % [int(m["step"]) + 1, int(m["steps"])])), Style.ACCENT))
 		cv.add_child(ch)
 		cv.add_child(Style.bold(str(m["title"]), Style.FS_BODY, Style.TEXT))
 		cv.add_child(Style.wrap_label(str(m["text"]), Style.FS_CAPTION, Style.TEXT, 280))
@@ -2271,7 +2319,7 @@ func _bank_view(st: Dictionary) -> void:
 		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), Style.FS_CAPTION, Style.TEXT_2))
 	card.add_child(v)
 	phone_body.add_child(card)
-	phone_body.add_child(Style.wrap_label("Objectif de fond : %s pour partir plein Sud." % Campaign.fmt(Campaign.B.GOAL_MONEY), Style.FS_CAPTION, Style.TEXT_2, 300))
+	phone_body.add_child(Style.wrap_label("Pour partir plein Sud : %s de côté, loyer à jour, et Yanis te propose une date (à partir de l'acte 3). Le million, c'est le rêve : personne ne t'oblige à l'attendre." % Campaign.fmt(Campaign.B.DEPARTURE_GOAL), Style.FS_CAPTION, Style.TEXT_2, 300))
 	if int(st["act"]) >= 3:
 		phone_body.add_child(Style.caption("Achats"))
 		var bc := Button.new()
