@@ -1947,7 +1947,7 @@ func _test_contracts(game: Node) -> void:
 	# 10. économie : c'est le danger qui finance le départ
 	var res: Array = _sim_contract_run(7)
 	print("  avec contrats : ", res[1], " | départ réuni au jour ", res[0])
-	_check(int(res[0]) >= B.ACT3_DAY and int(res[0]) <= 55, "en prenant des risques : %s réunis entre le jour %d et le jour 55 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, int(res[0])])
+	_check(int(res[0]) == 0 or int(res[0]) >= 60, "sans réinvestir dans la production, les contrats seuls ne suffisent pas vite : départ au jour %d (0 = pas avant le jour 90)" % int(res[0]))
 
 
 func _test_cinematic(game: Node) -> void:
@@ -2292,6 +2292,7 @@ func _test_production(game: Node) -> void:
 	var res: Array = _sim_production(11)
 	print("  production : ", res[2])
 	_check(int(res[0]) > int(res[1]), "revenu de la weed (%s) supérieur aux contrats (%s) sur 60 jours" % [Campaign.fmt(int(res[0])), Campaign.fmt(int(res[1]))])
+	_check(int(res[3]) >= 28 and int(res[3]) <= 50, "bien équipé : %s réunis vers le jour %d" % [Campaign.fmt(B.DEPARTURE_GOAL), int(res[3])])
 
 
 func _test_degustation(game: Node) -> void:
@@ -2380,6 +2381,7 @@ func _sim_production(seed_val: int) -> Array:
 	var c = Campaign.new()
 	var weed := 0
 	var jobs := 0
+	var reached := 0
 	var log: Array = []
 	for day in range(1, 61):
 		var m0: int = c.money
@@ -2410,8 +2412,10 @@ func _sim_production(seed_val: int) -> Array:
 		jobs += maxi(0, c.money - mj)
 		if day % 10 == 0:
 			log.append("j%d:%s/%d plants" % [day, Campaign.fmt(c.money), c.total_slots()])
+		if reached == 0 and c.money >= Campaign.B.DEPARTURE_GOAL:
+			reached = day
 		c.new_day(day + 1)
-	return [weed, jobs, " ".join(log)]
+	return [weed, jobs, " ".join(log), reached]
 
 
 func _maybe_shot(name: String) -> void:
