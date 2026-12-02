@@ -1,10 +1,38 @@
 {
+	"homme_25d68a62f9ed": {
+		"text": "Mais ça va pas ?",
+		"voice": "homme"
+	},
+	"homme_b789b725e00b": {
+		"text": "Aïe… ma tête…",
+		"voice": "homme"
+	},
+	"homme_f113fd8e9888": {
+		"text": "C'est pour Maryse ? Dites-lui bonjour.",
+		"voice": "homme"
+	},
+	"ines_0e4ed6a113ef": {
+		"text": "Tu veux vraiment qu'on en parle ?!",
+		"voice": "ines"
+	},
+	"ines_10531c72f238": {
+		"text": "Livré, à l'heure, sans histoire.",
+		"voice": "ines"
+	},
+	"ines_2b9c5584199c": {
+		"text": "Si tu as besoin d'un coup de main, passe me voir. Mais viens quand tu dis que tu viens.",
+		"voice": "ines"
+	},
 	"ines_6c4031bb627f": {
 		"text": "Alors, ça avance ?",
 		"voice": "ines"
 	},
 	"ines_6dd0c46cc9c8": {
 		"text": "Je t'ai attendu l'autre jour. Laisse-moi quelques jours.",
+		"voice": "ines"
+	},
+	"ines_a624fe062396": {
+		"text": "Sérieusement ?!",
 		"voice": "ines"
 	},
 	"ines_b96e1565e0d1": {
@@ -15,32 +43,108 @@
 		"text": "Tu es venu ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent.",
 		"voice": "ines"
 	},
+	"loic_5cad75e45776": {
+		"text": "Je fais ce que je peux, hein.",
+		"voice": "loic"
+	},
 	"loic_7ed31f58da90": {
 		"text": "Attends…",
+		"voice": "loic"
+	},
+	"loic_8bb8faf80092": {
+		"text": "Ça suffit, je vais t'apprendre à vivre !",
 		"voice": "loic"
 	},
 	"loic_e96cf3faefe0": {
 		"text": "Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis.",
 		"voice": "loic"
 	},
-	"malo_b61c5d1f5ba4": {
-		"text": "Tu as de plus en plus à perdre, tu sais. Alors réglons ça.",
+	"malo_0d217ae6309d": {
+		"text": "Non… pas celle-là.",
+		"voice": "malo"
+	},
+	"malo_259a83b96d59": {
+		"text": "Je note tout, tu sais.",
+		"voice": "malo"
+	},
+	"malo_31601abf129a": {
+		"text": "Je connais ton quartier, ta voiture, ton téléphone. Tu as de plus en plus à perdre, tu sais. Alors réglons ça.",
+		"voice": "malo"
+	},
+	"malo_43dc9212fa12": {
+		"text": "Merci pour la page, l'autre jour. Ah non, c'est vrai : tu as regardé.",
+		"voice": "malo"
+	},
+	"malo_9f35a909b79b": {
+		"text": "D'accord. Je note ça.",
+		"voice": "malo"
+	},
+	"malo_cb3453633395": {
+		"text": "Bon. J'y vais moi-même.",
 		"voice": "malo"
 	},
 	"malo_eaddf19aa942": {
 		"text": "Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres.",
 		"voice": "malo"
 	},
+	"maryse_30f8c88a9380": {
+		"text": "T'es un ange. Tiens, pour ta peine.",
+		"voice": "maryse"
+	},
+	"nino_26c802d38165": {
+		"text": "Livré pile à l'heure. Le client a laissé un pourboire pour toi, et je t'ai pris un sachet de Northern Lights. Tu vois ? Je gère !",
+		"voice": "nino"
+	},
+	"nino_cb54674b1d90": {
+		"text": "Pas besoin de sono. Ce quartier, c'est une chorale.",
+		"voice": "nino"
+	},
+	"nino_ced0aa8478ba": {
+		"text": "Applaudissez qui vous savez !",
+		"voice": "nino"
+	},
+	"nino_d0d4834d812a": {
+		"text": "Dis oui d'abord, on s'organise après ! C'est ma devise.",
+		"voice": "nino"
+	},
 	"nino_ef4d78567133": {
 		"text": "Alors, on fait quoi ?",
+		"voice": "nino"
+	},
+	"nino_f10b4bc21d20": {
+		"text": "Hé ! L'enceinte de secours, au stand de l'asso, de l'autre côté ! Vite !",
 		"voice": "nino"
 	},
 	"nino_f61f3fbbbda1": {
 		"text": "Yo ! Nino. Je connais tout le monde ici. Un besoin ? Dis, je gère. Toujours. Enfin… presque toujours.",
 		"voice": "nino"
 	},
+	"police_182ed02a3114": {
+		"text": "Hé ! Qu'est-ce que vous lui avez fait ?!",
+		"voice": "police"
+	},
 	"police_3349fa1e1f84": {
 		"text": "Contrôle d'identité. Vous avez quelque chose sur vous ?",
+		"voice": "police"
+	},
+	"police_3c5e8c025a0f": {
+		"text": "Vous êtes le jeune de l'autre jour, près du parvis. On se reverra sûrement.",
+		"voice": "police"
+	},
+	"police_42787bed0e66": {
+		"text": "Je vous tiens !",
+		"voice": "police"
+	},
+	"police_4a3d0d77b758": {
+		"text": "Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas !",
+		"voice": "police"
+	},
+	"police_8e57ecc8cd6b": {
+		"text": "Le braquage, c'était vous. On a tout vu. Vous nous suivez.",
+		"voice": "police"
+	},
+	"police_90f155c49012": {
+		"text": "C'est quoi ça, chez vous ?! Plus un geste !",
 		"voice": "police"
 	},
 	"police_a24eff307702": {
@@ -55,9 +159,13 @@
 		"text": "Contrôle. Videz vos poches.",
 		"voice": "police"
 	},
-	"yanis_040ef26b73e9": {
-		"text": "Fais-moi confiance.",
-		"voice": "yanis"
+	"police_ea0de98135f4": {
+		"text": "Plus un geste !",
+		"voice": "police"
+	},
+	"police_ef759907afd7": {
+		"text": "Bonjour. Vous avez l'air nerveux. Qu'est-ce que vous transportez ?",
+		"voice": "police"
 	},
 	"yanis_0417d69e4946": {
 		"text": "Merci de ne pas me cacher ça. Écoute : ne fais rien toute seule. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?",
@@ -67,12 +175,28 @@
 		"text": "Rappelle-moi dans trois jours, hein ? Promis ? Même si tu n'as rien à raconter. Surtout si tu n'as rien à raconter.",
 		"voice": "yanis"
 	},
+	"yanis_0bc7b77ffc4e": {
+		"text": "Je commande pour nous deux. Fais-moi confiance.",
+		"voice": "yanis"
+	},
 	"yanis_10325173b3f2": {
 		"text": "Bon, j'ai un client qui m'attend. Appelle-moi demain, et mange un vrai repas, pas des pâtes à la lueur de ton frigo.",
 		"voice": "yanis"
 	},
 	"yanis_109d33b26cf2": {
 		"text": "Mon balcon : si je sors une chaise, je ne peux plus ouvrir la porte. Mais regarde, avec deux chaises, ça passe, à condition de rentrer le ventre.",
+		"voice": "yanis"
+	},
+	"yanis_11dfc759f31e": {
+		"text": "Allez, la mer ! J'ai pris le trépied.",
+		"voice": "yanis"
+	},
+	"yanis_1508567ed171": {
+		"text": "Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
+		"voice": "yanis"
+	},
+	"yanis_1fe2a0a0487b": {
+		"text": "Regarde, au bout de la place. Mon balcon : la table bistro, la guirlande. Et deux chaises. La deuxième, c'est la tienne.",
 		"voice": "yanis"
 	},
 	"yanis_2517ae28495c": {
@@ -91,6 +215,10 @@
 		"text": "Parfait. Je mets un rappel sur mon téléphone, avec un cœur. Ne te moque pas.",
 		"voice": "yanis"
 	},
+	"yanis_3a33130de1ac": {
+		"text": "Celle-là, c'est la bonne. Je cours moins vite.",
+		"voice": "yanis"
+	},
 	"yanis_3b0904be312d": {
 		"text": "Je pensais à toi en rentrant. Tu sais, la nuit où ton père était à l'hôpital, tu m'as dit que tu n'avais pas besoin de moi. J'ai dormi sur ton canapé quand même.",
 		"voice": "yanis"
@@ -101,10 +229,6 @@
 	},
 	"yanis_3cf3c4e31397": {
 		"text": "Tu te souviens de le premier soir où vous avez parlé de partir dans le Sud ?",
-		"voice": "yanis"
-	},
-	"yanis_3e7060ada387": {
-		"text": "Attends, je retourne le téléphone. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"voice": "yanis"
 	},
 	"yanis_49feefd6a672": {
@@ -123,6 +247,10 @@
 		"text": "Tu m'aurais fait pareil. C'est ça, être amis depuis toujours : on ne demande pas la permission pour être là.",
 		"voice": "yanis"
 	},
+	"yanis_58dd64f02439": {
+		"text": "On est bons. On est toujours bons.",
+		"voice": "yanis"
+	},
 	"yanis_5a7d09346e53": {
 		"text": "Ce jour-là va arriver. J'ai accroché ta photo de classe sur mon frigo, avec un aimant en forme de crabe. Tu es à côté du directeur, tu fais une tête affreuse.",
 		"voice": "yanis"
@@ -135,12 +263,24 @@
 		"text": "Tu te rappelles la nuit où on a parlé du Sud pour la première fois ? On avait quinze ans, sur le muret du port. Tu avais dit : « Un jour, on y vivra, et personne ne nous demandera rien. »",
 		"voice": "yanis"
 	},
+	"yanis_6caa16f6b80b": {
+		"text": "Hé ! Pas aujourd'hui, s'il te plaît.",
+		"voice": "yanis"
+	},
 	"yanis_6d982f6b884f": {
 		"text": "Eh, tu m'entends ? Allô ? C'est toi, ma vieille ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
 		"voice": "yanis"
 	},
+	"yanis_72bd716b8161": {
+		"text": "Dernier essai. Après, je porte plainte contre le sable.",
+		"voice": "yanis"
+	},
 	"yanis_742e324b2eeb": {
 		"text": "Retardateur, dix secondes. Place-toi à gauche. Non, l'autre gauche.",
+		"voice": "yanis"
+	},
+	"yanis_7503acfb43fa": {
+		"text": "Merci d'avoir rappelé. Allez, file.",
 		"voice": "yanis"
 	},
 	"yanis_75a25547f65f": {
@@ -149,6 +289,10 @@
 	},
 	"yanis_7c47458d665a": {
 		"text": "Menteur. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit.",
+		"voice": "yanis"
+	},
+	"yanis_7dbd17ef0ef9": {
+		"text": "Va dormir. Demain, tu me dis pour le loyer.",
 		"voice": "yanis"
 	},
 	"yanis_80392bffb04b": {
@@ -171,8 +315,24 @@
 		"text": "Un million ?! Tu es complètement taré. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi.",
 		"voice": "yanis"
 	},
+	"yanis_90572e05c1b6": {
+		"text": "Trois, deux…",
+		"voice": "yanis"
+	},
+	"yanis_9140bffe2a74": {
+		"text": "Deux chaises. La verte, au coussin rayé, est celle qu'il t'avait montrée au téléphone la veille d'un loyer. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
+		"voice": "yanis"
+	},
+	"yanis_92a80c0eeefe": {
+		"text": "Viens, j'ai réservé en terrasse.",
+		"voice": "yanis"
+	},
 	"yanis_92d44950476a": {
 		"text": "Je sais. Je te connais mieux que tu ne te connais. Garde ça en tête : tu n'as pas à faire le fort avec moi.",
+		"voice": "yanis"
+	},
+	"yanis_93667ed32807": {
+		"text": "… Salut. T'inquiète. Hier, c'était rien.",
 		"voice": "yanis"
 	},
 	"yanis_94416a4f3588": {
@@ -223,6 +383,10 @@
 		"text": "Demain, c'est ton loyer, hein ? Je dis rien. Je voulais juste entendre ta voix.",
 		"voice": "yanis"
 	},
+	"yanis_b5685c25933d": {
+		"text": "Tu la vois mieux, en vrai ?",
+		"voice": "yanis"
+	},
 	"yanis_b59a1e00d630": {
 		"text": "Tu viens de me faire pleurer dans un atelier de vélos. Merci. Je raccroche avant de dire une bêtise.",
 		"voice": "yanis"
@@ -233,6 +397,22 @@
 	},
 	"yanis_b941b87a9bf0": {
 		"text": "Dernier essai. Cette fois, je pars au premier bip.",
+		"voice": "yanis"
+	},
+	"yanis_bdb59162d677": {
+		"text": "Retardateur, dix secondes ! Bouge pas !",
+		"voice": "yanis"
+	},
+	"yanis_bebb15185c2a": {
+		"text": "Le carnet. L'écharpe verte. C'est lui, hein ?",
+		"voice": "yanis"
+	},
+	"yanis_c4e3d1ee8514": {
+		"text": "Assieds-toi, je reviens pas sur le continent pour te voir debout.",
+		"voice": "yanis"
+	},
+	"yanis_c92f3f709975": {
+		"text": "Ah, t'as rappelé ! Attends, attends, bouge pas.",
 		"voice": "yanis"
 	},
 	"yanis_c945a25b17f2": {
@@ -251,12 +431,20 @@
 		"text": "On était libres. Ce n'est pas pareil. Je veux que tu le sois de nouveau.",
 		"voice": "yanis"
 	},
+	"yanis_e608baf6ed74": {
+		"text": "Malo, pose ça.",
+		"voice": "yanis"
+	},
 	"yanis_eab7b14a0a6a": {
 		"text": "Enfin ! Je commençais à parler tout seul.",
 		"voice": "yanis"
 	},
 	"yanis_eec8b12014ae": {
 		"text": "Merci à toi d'avoir décroché. À demain.",
+		"voice": "yanis"
+	},
+	"yanis_ef995d48f25b": {
+		"text": "Attends, je retourne le téléphone… Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"voice": "yanis"
 	},
 	"yanis_f068a40f4138": {
