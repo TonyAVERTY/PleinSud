@@ -1,5 +1,6 @@
 class_name MaloPage
 extends Node
+const B := preload("res://scripts/balance.gd")      # fenêtres des moments forts
 # Moment drôle de la campagne : la page du carnet de Malo emportée par une rafale, sur le parvis de Gares.
 #
 # Le lendemain de la première rencontre (ou plus tard), en fin de matinée, Malo consulte son carnet ; une rafale
@@ -73,7 +74,7 @@ func eligible() -> bool:
 	var m: Dictionary = game.camp.malo
 	var mm := fposmod(game.minutes, 1440.0)
 	return phase == "" and str(state()["state"]) == "none" and bool(m["met"]) and int(m.get("met_day", 0)) < game.day \
-		and game.zone == "gares" and mm >= 10.5 * 60.0 and mm <= 13.0 * 60.0 and not game.epilogue and not game.busy \
+		and game.zone == "gares" and mm >= B.PAGE_FROM_H * 60.0 and mm <= B.PAGE_TO_H * 60.0 and not game.epilogue and not game.busy \
 		and not game.dialog_open and not game.npc_ai.has("malo") and _malo() != null \
 		and game.player.global_position.distance_to(_malo().global_position) < 22.0
 

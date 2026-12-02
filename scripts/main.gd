@@ -2493,7 +2493,9 @@ var last_wake_save := ""             # "ok", "fail", "skip" (pas d'emplacement, 
 
 
 func _sleep_sequence() -> void:
-	# Ordre : fin du sommeil → conséquences de la nuit (une seule fois) → joueur au réveil → écriture → confirmation.
+	# Ordre : bilan du soir → fin du sommeil → conséquences de la nuit (une seule fois) → joueur au réveil → écriture → confirmation.
+	if recap_enabled and not finished:
+		await _evening_recap()
 	busy = true
 	player.controls_enabled = false
 	await ui.fade_to(1.0, 0.8)
@@ -4443,6 +4445,9 @@ func npc_say(id: String, suffix := "") -> bool:
 	if e.is_empty():
 		return false
 	var line := npc_next_line(id)
+	var rumor := rumor_for(id)
+	if rumor != "":
+		line = rumor
 	_attend(id, 3.5)
 	_toast_voice_off = true                  # sa voix à lui, pas la voix générique du toast
 	ui.toast("%s : « %s »%s" % [e["label"], line, suffix], 5.0)
@@ -4450,6 +4455,105 @@ func npc_say(id: String, suffix := "") -> bool:
 	_play_voice(str(e["voice"]), "« %s »" % line)
 	GameSettings.play_sfx("click")
 	return true
+
+
+# ---------- rythme des journées : bilan du soir, moments forts annoncés ----------
+
+var recap_enabled := true               # tests : désactivable (le bilan attend un clic)
+var recap_text := ""
+var _recap_open := false
+var _reminded := {}                    # « id:jour » -> true : rappel une heure avant déjà donné
+const EVENT_SPOTS := {"malo_page": Vector3(19.4, 0.0, 6.8), "concert": Vector3(211.0, 0.0, -4.0)}
+const RUMORS := {
+	"concert": ["Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !", "Ce soir, concert sur l'esplanade. Tout le quartier y va."],
+	"malo_page": ["Le type au carnet, sur le parvis… il note tout le monde, ce matin.", "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui."],
+}
+
+
+func _hour_text(h: float) -> String:
+	var hh := int(h) % 24
+	var mm := int(round((h - floor(h)) * 60.0))
+	return "%d h %02d" % [hh, mm] if mm > 0 else "%d h" % hh
+
+
+func evening_recap_text() -> String:
+	# Bilan de la journée : argent, ventes, plants, police, moment marquant, et ce qui attend demain.
+	var st: Dictionary = camp.day_stats
+	var diff: int = camp.money - int(st.get("start_money", camp.money))
+	var lines: Array = []
+	lines.append("Argent : %s%s aujourd'hui · solde %s." % ["+" if diff >= 0 else "", Campaign.fmt(diff), Campaign.fmt(camp.money)])
+	lines.append("Ventes : %d · chiffre du jour : %s." % [int(st.get("sales", 0)), Campaign.fmt(camp.earned_today)])
+	var now := Campaign.abs_time(day, minutes)
+	var growing := camp.growing_count("studio") + camp.growing_count("placard") + camp.growing_count("appart")
+	var ready := (1 if camp.pot_ready(now) else 0) + camp.ready_count("studio", now) + camp.ready_count("placard", now) + camp.ready_count("appart", now)
+	lines.append("Plants : %d en culture, %d prêt(s) à récolter." % [growing, ready])
+	var hot: Array = []
+	for z in camp.heat:
+		if int(camp.heat[z]) >= 20:
+			hot.append("%s : %s" % [Transit.station_name(str(z)), Campaign.heat_label(int(camp.heat[z]))])
+	lines.append("Police : %s." % (", ".join(hot) if not hot.is_empty() else "le quartier est calme"))
+	var mark := ""
+	for d in camp.decisions:
+		if int(d["day"]) == day:
+			mark = str(d["text"])
+	if mark != "":
+		lines.append("Le moment de la journée : %s" % mark)
+	var tomorrow: Array = []
+	for e in camp.announce_tomorrow(day):
+		tomorrow.append("%s (%s, %s–%s)" % [e["title"], e["where"], _hour_text(float(e["from_h"])), _hour_text(float(e["to_h"]))])
+	if camp.rent_due_day == day + 1 and str(camp.rent_status) != "paid":
+		tomorrow.append("le loyer part demain soir (%s)" % Campaign.fmt(camp.rent_total()))
+	if not camp.contracts["offers"].is_empty():
+		tomorrow.append("%d contrat(s) en attente dans tes messages" % camp.contracts["offers"].size())
+	lines.append("Demain : %s." % ("; ".join(tomorrow) if not tomorrow.is_empty() else "rien de prévu, à toi de jouer"))
+	return "\n".join(lines)
+
+
+func _evening_recap() -> void:
+	recap_text = evening_recap_text()
+	_recap_open = true
+	_card("Jour %d · le bilan du soir" % day, recap_text, "", ["Dormir"], func(_i): _recap_open = false)
+	while _recap_open:
+		await get_tree().process_frame
+
+
+func _update_strong_moments() -> void:
+	# Moments forts du jour : repère sur la carte avec l'horaire, rappel une heure avant.
+	var today := camp.events_on(day)
+	var ids: Array = []
+	for e in today:
+		var id := "evt_%s" % e["id"]
+		ids.append(id)
+		if EVENT_SPOTS.has(e["id"]) and world.poi(id).is_empty():
+			world.add_poi(id, str(e["zone"]), "%s · %s–%s" % [e["title"], _hour_text(float(e["from_h"])), _hour_text(float(e["to_h"]))], "Moment fort du jour", "event", EVENT_SPOTS[e["id"]])
+		var key := "%s:%d" % [e["id"], day]
+		var m := fposmod(minutes, 1440.0)
+		var start := float(e["from_h"]) * 60.0
+		if not _reminded.has(key) and m >= start - 60.0 and m < start:
+			_reminded[key] = true
+			ui.toast("Dans une heure : %s (%s, %s)." % [e["title"], e["where"], _hour_text(float(e["from_h"]))], 7.0)
+			GameSettings.play_sfx("phone")
+	var left: Array = []
+	for p in world.map_pois:
+		if str(p["id"]).begins_with("evt_") and not ids.has(p["id"]):
+			continue
+		left.append(p)
+	world.map_pois = left
+	world.set_concert_poster(today.any(func(e): return e["id"] == "concert") or camp.upcoming_events(day + 1).any(func(e): return e["id"] == "concert" and int(e["day_from"]) == day + 1))
+
+
+func rumor_for(id: String) -> String:
+	# Les passants parlent du moment fort du jour (une fois sur trois).
+	if not (id.begins_with("foule_") or id.begins_with("pieton_")):
+		return ""
+	var today := camp.events_on(day)
+	if today.is_empty() or (int(_talk_count.get(id, 0)) % 3) != 1:
+		return ""
+	for e in today:
+		if RUMORS.has(e["id"]):
+			var r: Array = RUMORS[e["id"]]
+			return str(r[(day + id.length()) % r.size()])
+	return ""
 
 
 func _nearest_cop() -> String:
@@ -5515,6 +5619,7 @@ func _process(delta: float) -> void:
 		_events_timer = 0.5
 		_check_events()
 		_check_first_outing()
+		_update_strong_moments()
 	world.follow(player.global_position)
 	gares.update(delta)              # scènes de la rue de Gares (donne les routines, ne déplace personne)
 	quartiers.update(delta)          # marché et concert, bus, terrasse : la vie continue même quand on est ailleurs

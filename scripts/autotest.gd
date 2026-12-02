@@ -82,7 +82,8 @@ func run(game: Node, mode: String) -> void:
 		game._spy_cd = 1.0e9
 	game.debt_end_enabled = mode == "decouvert"
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
-	game.client_smoke_enabled = mode == "degustation"       # le client qui fume avant son avis n'est testé que là
+	game.client_smoke_enabled = mode == "degustation"
+	game.recap_enabled = mode == "rythme"                   # le bilan du soir (attend un clic) n'est testé que là       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
 		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
 		if not bool(game.camp.opening["loic"]):
@@ -296,6 +297,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_degustation(game)
 		"pnj_voix":
 			await _test_npc_voices(game)
+		"rythme":
+			await _test_rythme(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -2414,6 +2417,76 @@ func _test_npc_voices(game: Node) -> void:
 	_check(game.npc_say("police_2") and game.voice_key.begins_with("pnj_police_2_"), "l'agente parle avec sa voix (%s)" % game.voice_key)
 	var f: Dictionary = NT.entry("foule_3")
 	_check(f["label"] == "Passante" and str(f["voice"]).begins_with("foule_f"), "passante de la foule : voix de femme")
+
+
+func _test_rythme(game: Node) -> void:
+	# Lot 5 : actes ouverts par des jalons, moments forts annoncés la veille (message, bilan, carte, rappel, rumeurs),
+	# fenêtres élargies, bilan du soir.
+	await _frames(5)
+	game.debt_end_enabled = false
+	var B := Campaign.B
+	# 1. actes : jalons, plus de dates
+	var a = Campaign.new()
+	_check(not a.act2_ready(), "début : pas d'acte 2")
+	a.rent_paid_count = 1
+	a.customers["laverie"]["deliveries"] = 3
+	_check(a.act2_ready(), "loyer payé et trois clients servis : l'acte 2 s'ouvre")
+	a.new_day(3)
+	_check(a.act == 2, "dès le jour 3 si le joueur va vite (acte %d)" % a.act)
+	_check(not a.act3_ready(), "acte 3 : pas encore (ni production, ni police)")
+	a.grow["placard"] = true
+	a.police["suspicion"] = 1
+	_check(a.act3_ready(), "placard et police qui te connaît : l'acte 3 s'ouvre")
+	a.new_day(4)
+	_check(a.act == 3, "acte 3 au jour 4 (acte %d)" % a.act)
+	# 2. moments forts : calendrier, annonce la veille (une seule fois)
+	var e = Campaign.new()
+	e.malo["met"] = true
+	e.malo["met_day"] = 2
+	e.friends["nino"]["met"] = true
+	e.friends["nino"]["met_day"] = 7
+	var on3: Array = e.events_on(3).map(func(x): return x["id"])
+	_check(on3.has("malo_page") and not on3.has("concert"), "Malo rencontré le jour 2 : la page du carnet possible dès le jour 3")
+	var t7: Array = e.announce_tomorrow(7).map(func(x): return x["id"])
+	_check(t7.has("concert") and not e.notif("annonce_concert").is_empty(), "la veille du concert, Nino prévient par message")
+	e.announce_tomorrow(7)
+	_check(e.notifs.filter(func(n): return n["id"] == "annonce_concert").size() == 1, "une seule annonce")
+	var ch: Array = e.events_on(e.rent_due_day - 1).map(func(x): return x["id"])
+	_check(ch.has("chaise") and e.events_on(e.rent_due_day).map(func(x): return x["id"]).has("chaise"), "appel de la chaise : deux soirs possibles")
+	_check(B.PAGE_TO_H - B.PAGE_FROM_H >= 4.0 and B.CONCERT_TO_H - B.CONCERT_FROM_H >= 2.5, "fenêtres élargies (carnet %s h, concert %s h)" % [B.PAGE_TO_H - B.PAGE_FROM_H, B.CONCERT_TO_H - B.CONCERT_FROM_H])
+	var sv = Campaign.new()
+	sv.from_dict(e.to_dict())
+	_check(sv.announced.has("concert"), "annonces conservées dans la sauvegarde")
+	# 3. en jeu : repère sur la carte, rappel une heure avant, rumeurs, affiche
+	var c = game.camp
+	c.friends["nino"]["met"] = true
+	c.friends["nino"]["met_day"] = game.day - 1
+	game.minutes = B.CONCERT_FROM_H * 60.0 - 30.0
+	game._update_strong_moments()
+	var poi: Dictionary = game.world.poi("evt_concert")
+	_check(not poi.is_empty() and "19 h 30" in str(poi["name"]), "carte : repère du concert avec l'horaire (%s)" % str(poi.get("name", "-")))
+	_check("Dans une heure" in game.ui._toast_text, "rappel une heure avant (« %s »)" % game.ui._toast_text.left(60))
+	_check(game.world._concert_poster != null and game.world._concert_poster.visible, "affiche du concert dans la rue de Gares")
+	var fk := ""
+	for k in game.world.actor_keys():
+		if str(k).begins_with("foule_"):
+			fk = str(k)
+			break
+	game._talk_count[fk] = 1
+	_check(game.rumor_for(fk) != "", "un passant parle du concert (« %s »)" % game.rumor_for(fk))
+	# 4. bilan du soir
+	c.start_day_stats()
+	c.money += 120
+	c.day_stats["sales"] = 3
+	c.decide("test_moment", game.day, "Tu as vu le concert depuis le premier rang.")
+	var txt: String = game.evening_recap_text()
+	_check("+120" in txt and "Ventes : 3" in txt and "Plants" in txt and "Police" in txt and "premier rang" in txt and "Demain" in txt, "bilan : argent, ventes, plants, police, moment, demain")
+	game._evening_recap()
+	await _frames(3)
+	_check(game.card_open and game._recap_open, "le bilan s'affiche avant la nuit")
+	game._card_cb.call(0)
+	await _frames(3)
+	_check(not game._recap_open, "« Dormir » ferme le bilan")
 
 
 func _sim_production(seed_val: int) -> Array:

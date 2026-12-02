@@ -35,8 +35,9 @@ func shown() -> bool:
 
 
 func eligible() -> bool:
+	# deux soirs pour ne pas rater l'appel (la veille et le soir du loyer), loyer payé ou non
 	var c = game.camp
-	return enabled and str(state()["state"]) == "none" and game.day == int(c.rent_due_day) and str(c.rent_status) != "paid" \
+	return enabled and str(state()["state"]) == "none" and (game.day == int(c.rent_due_day) or game.day == int(c.rent_due_day) - 1) \
 		and fposmod(game.minutes, 1440.0) >= FROM_M and not game.epilogue and game.zone != "montpellier" \
 		and game._can_act() and not game.dying and not (game.concert != null and game.concert.busy())     # pas en plein concert
 
