@@ -1439,6 +1439,29 @@ const EXTRA_BACS := [Vector3(-2.45, 0.0, -4.05), Vector3(-2.5, 0.0, -2.15)]
 const PLACARD_POS := Vector3(2.45, 0.0, -1.85)
 
 
+var _concert_poster: MeshInstance3D
+
+
+func set_concert_poster(on: bool) -> void:
+	# Affiche du concert de Charles-de-Gaulle sur la façade de la rue de Gares, la veille et le jour même.
+	if _concert_poster == null:
+		if not on:
+			return
+		var tex: Texture2D = load("res://assets/props/abribus_affiche_concert.webp") if ResourceLoader.exists("res://assets/props/abribus_affiche_concert.webp") else null
+		_concert_poster = MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.8, 1.15)
+		_concert_poster.mesh = q
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex
+		if tex == null:
+			m.albedo_color = Color(0.9, 0.3, 0.4)
+		_concert_poster.material_override = m
+		_concert_poster.position = Vector3(-4.2, 1.7, -1.02)
+		add_child(_concert_poster)
+	_concert_poster.visible = on
+
+
 func grow_visuals(bacs: int, placard: bool) -> void:
 	# Bacs supplémentaires et placard de culture du studio : posés (avec leur collision) une fois achetés.
 	spots["bacs_studio"] = {"point": Vector3(-2.3, 0.9, -3.1), "dot": 0.8}

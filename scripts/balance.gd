@@ -120,6 +120,13 @@ const CONFIDE_FRIENDSHIP := 4          # amitié minimale pour oser se confier �
 const LAST_EVENING_HOUR := 18          # la dernière soirée commence à cette heure la veille du départ
 const EPILOGUE_MINUTES := 14 * 60      # heure fixe de l'épilogue à Montpellier
 
+# ---------- rythme des journées (lot 5) ----------
+const ACT2_DELIVERIES := 3             # acte 2 : premier loyer payé et trois clients servis
+const PAGE_FROM_H := 10.0              # la page du carnet de Malo : fenêtre élargie (10 h à 14 h)
+const PAGE_TO_H := 14.0
+const CONCERT_FROM_H := 19.5           # le concert de Charles-de-Gaulle : 19 h 30 à 22 h
+const CONCERT_TO_H := 22.0
+
 # ---------- montée en production (lot 4) ----------
 # matériel : prix, effet ; le local de République se débloque par un contrat
 const SHOP := {

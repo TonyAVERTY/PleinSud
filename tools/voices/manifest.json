@@ -1,11 +1,30 @@
 {
+	"foule_f0_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f0"
+	},
 	"foule_f0_4f68fa7a079c": {
-		"say": "[softly] Je suis en retard, désolée.",
 		"text": "Je suis en retard, désolée.",
+		"voice": "foule_f0"
+	},
+	"foule_f0_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_f0"
+	},
+	"foule_f0_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
 		"voice": "foule_f0"
 	},
 	"foule_f0_89aa02ab0e95": {
 		"text": "Vous cherchez quelque chose ?",
+		"voice": "foule_f0"
+	},
+	"foule_f0_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_f0"
 	},
 	"foule_f0_cfe7a386ac39": {
@@ -21,7 +40,6 @@
 		"voice": "foule_f0"
 	},
 	"foule_f1_358e82d5d131": {
-		"say": "[excited] Excusez-moi !",
 		"text": "Excusez-moi !",
 		"voice": "foule_f1"
 	},
@@ -29,13 +47,32 @@
 		"text": "Pardon, je passe.",
 		"voice": "foule_f1"
 	},
+	"foule_f1_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f1"
+	},
+	"foule_f1_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_f1"
+	},
+	"foule_f1_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "foule_f1"
+	},
 	"foule_f1_89aa02ab0e95": {
 		"text": "Vous cherchez quelque chose ?",
 		"voice": "foule_f1"
 	},
 	"foule_f1_ab557953e605": {
-		"say": "[excited] Bonjour !",
 		"text": "Bonjour !",
+		"voice": "foule_f1"
+	},
+	"foule_f1_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_f1"
 	},
 	"foule_f1_c787b6058359": {
@@ -43,8 +80,27 @@
 		"voice": "foule_f1"
 	},
 	"foule_f2_358e82d5d131": {
-		"say": "[excited] Excusez-moi !",
 		"text": "Excusez-moi !",
+		"voice": "foule_f2"
+	},
+	"foule_f2_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f2"
+	},
+	"foule_f2_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_f2"
+	},
+	"foule_f2_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "foule_f2"
+	},
+	"foule_f2_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_f2"
 	},
 	"foule_f2_cfe7a386ac39": {
@@ -56,7 +112,6 @@
 		"voice": "foule_f2"
 	},
 	"foule_f2_f3b39847b76f": {
-		"say": "[thoughtfully] Il va encore pleuvoir…",
 		"text": "Il va encore pleuvoir…",
 		"voice": "foule_f2"
 	},
@@ -68,13 +123,32 @@
 		"text": "Pardon, je passe.",
 		"voice": "foule_f3"
 	},
+	"foule_f3_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f3"
+	},
 	"foule_f3_4f68fa7a079c": {
-		"say": "[softly] Je suis en retard, désolée.",
 		"text": "Je suis en retard, désolée.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
 		"voice": "foule_f3"
 	},
 	"foule_f3_89aa02ab0e95": {
 		"text": "Vous cherchez quelque chose ?",
+		"voice": "foule_f3"
+	},
+	"foule_f3_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_f3"
 	},
 	"foule_f3_c787b6058359": {
@@ -86,13 +160,31 @@
 		"voice": "foule_f3"
 	},
 	"foule_f4_358e82d5d131": {
-		"say": "[excited] Excusez-moi !",
 		"text": "Excusez-moi !",
 		"voice": "foule_f4"
 	},
+	"foule_f4_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f4"
+	},
+	"foule_f4_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_f4"
+	},
+	"foule_f4_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "foule_f4"
+	},
 	"foule_f4_ab557953e605": {
-		"say": "[excited] Bonjour !",
 		"text": "Bonjour !",
+		"voice": "foule_f4"
+	},
+	"foule_f4_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_f4"
 	},
 	"foule_f4_c787b6058359": {
@@ -104,7 +196,6 @@
 		"voice": "foule_f4"
 	},
 	"foule_f4_f3b39847b76f": {
-		"say": "[thoughtfully] Il va encore pleuvoir…",
 		"text": "Il va encore pleuvoir…",
 		"voice": "foule_f4"
 	},
@@ -112,8 +203,23 @@
 		"text": "Belle journée, hein ?",
 		"voice": "foule_m0"
 	},
+	"foule_m0_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m0"
+	},
+	"foule_m0_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_m0"
+	},
 	"foule_m0_6f01c4643445": {
 		"text": "Bonjour.",
+		"voice": "foule_m0"
+	},
+	"foule_m0_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
 		"voice": "foule_m0"
 	},
 	"foule_m0_8de3b9fa0e8f": {
@@ -124,31 +230,69 @@
 		"text": "Il fait frais ce matin.",
 		"voice": "foule_m0"
 	},
+	"foule_m0_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"voice": "foule_m0"
+	},
 	"foule_m0_bf55b798036f": {
 		"text": "Excusez-moi, je suis pressé.",
 		"voice": "foule_m0"
 	},
 	"foule_m1_3264b642d72d": {
-		"say": "[excited] Bonne soirée !",
 		"text": "Bonne soirée !",
 		"voice": "foule_m1"
 	},
 	"foule_m1_47f774fcabe7": {
-		"say": "[thoughtfully] Quelle pluie, hein…",
 		"text": "Quelle pluie, hein…",
+		"voice": "foule_m1"
+	},
+	"foule_m1_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m1"
+	},
+	"foule_m1_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
 		"voice": "foule_m1"
 	},
 	"foule_m1_6f01c4643445": {
 		"text": "Bonjour.",
 		"voice": "foule_m1"
 	},
+	"foule_m1_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "foule_m1"
+	},
 	"foule_m1_841bfbbbcbf3": {
 		"text": "Vous avez l'heure ?",
+		"voice": "foule_m1"
+	},
+	"foule_m1_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_m1"
 	},
 	"foule_m1_c388b4f43dc8": {
 		"text": "Je vous connais, non ?",
 		"voice": "foule_m1"
+	},
+	"foule_m2_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "foule_m2"
 	},
 	"foule_m2_8de3b9fa0e8f": {
 		"text": "Vous savez où est le métro ?",
@@ -156,6 +300,11 @@
 	},
 	"foule_m2_950d60306f70": {
 		"text": "Il fait frais ce matin.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_m2"
 	},
 	"foule_m2_bf55b798036f": {
@@ -175,16 +324,35 @@
 		"voice": "foule_m3"
 	},
 	"foule_m3_47f774fcabe7": {
-		"say": "[thoughtfully] Quelle pluie, hein…",
 		"text": "Quelle pluie, hein…",
+		"voice": "foule_m3"
+	},
+	"foule_m3_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m3"
+	},
+	"foule_m3_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
 		"voice": "foule_m3"
 	},
 	"foule_m3_6f01c4643445": {
 		"text": "Bonjour.",
 		"voice": "foule_m3"
 	},
+	"foule_m3_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "foule_m3"
+	},
 	"foule_m3_841bfbbbcbf3": {
 		"text": "Vous avez l'heure ?",
+		"voice": "foule_m3"
+	},
+	"foule_m3_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_m3"
 	},
 	"foule_m3_bf55b798036f": {
@@ -192,17 +360,35 @@
 		"voice": "foule_m3"
 	},
 	"foule_m4_3264b642d72d": {
-		"say": "[excited] Bonne soirée !",
 		"text": "Bonne soirée !",
 		"voice": "foule_m4"
 	},
 	"foule_m4_47f774fcabe7": {
-		"say": "[thoughtfully] Quelle pluie, hein…",
 		"text": "Quelle pluie, hein…",
+		"voice": "foule_m4"
+	},
+	"foule_m4_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m4"
+	},
+	"foule_m4_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "foule_m4"
+	},
+	"foule_m4_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
 		"voice": "foule_m4"
 	},
 	"foule_m4_950d60306f70": {
 		"text": "Il fait frais ce matin.",
+		"voice": "foule_m4"
+	},
+	"foule_m4_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "foule_m4"
 	},
 	"foule_m4_c388b4f43dc8": {
@@ -267,7 +453,6 @@
 		"voice": "ines"
 	},
 	"loic_0d929bd03958": {
-		"say": "[warmly] Ça va ? Je suis là si t'as quelque chose pour moi.",
 		"text": "Ça va ? Je suis là si t'as quelque chose pour moi.",
 		"voice": "loic"
 	},
@@ -287,22 +472,18 @@
 		"voice": "loic"
 	},
 	"loic_93502d18599d": {
-		"say": "[warmly] Si tu croises Maryse, dis-lui que je lui dois un café.",
 		"text": "Si tu croises Maryse, dis-lui que je lui dois un café.",
 		"voice": "loic"
 	},
 	"loic_d2fabe7b842e": {
-		"say": "[warmly] Le bruit des machines, ça m'aide à réfléchir. Bizarre, hein ?",
 		"text": "Le bruit des machines, ça m'aide à réfléchir. Bizarre, hein ?",
 		"voice": "loic"
 	},
 	"loic_db59bf4b8afc": {
-		"say": "[warmly] J'ai perdu une chaussette dans la quatre. Encore.",
 		"text": "J'ai perdu une chaussette dans la quatre. Encore.",
 		"voice": "loic"
 	},
 	"loic_e4de5a387cfc": {
-		"say": "[warmly] T'as une tête fatiguée. Dors un peu, mon pote.",
 		"text": "T'as une tête fatiguée. Dors un peu, mon pote.",
 		"voice": "loic"
 	},
@@ -322,17 +503,15 @@
 		"voice": "malo"
 	},
 	"malo_2d5276bb4404": {
-		"say": "[coldly] Mon carnet ne ment jamais. Les gens, si.",
+		"say": "[whispers] Mon carnet ne ment jamais. Les gens, si.",
 		"text": "Mon carnet ne ment jamais. Les gens, si.",
 		"voice": "malo"
 	},
 	"malo_2ec39bc5c796": {
-		"say": "[coldly] La ponctualité, c'est le respect.",
 		"text": "La ponctualité, c'est le respect.",
 		"voice": "malo"
 	},
 	"malo_305b35a4b5ee": {
-		"say": "[coldly] On se reparle quand tu as quelque chose à me dire.",
 		"text": "On se reparle quand tu as quelque chose à me dire.",
 		"voice": "malo"
 	},
@@ -357,12 +536,10 @@
 		"voice": "malo"
 	},
 	"malo_d1ae449fb393": {
-		"say": "[coldly] Un instant, je note l'heure.",
 		"text": "Un instant, je note l'heure.",
 		"voice": "malo"
 	},
 	"malo_e036c33e179c": {
-		"say": "[coldly] Tu es en avance. C'est rare. Je le note.",
 		"text": "Tu es en avance. C'est rare. Je le note.",
 		"voice": "malo"
 	},
@@ -377,27 +554,22 @@
 		"voice": "maryse"
 	},
 	"maryse_5b902d660e5a": {
-		"say": "[warmly] Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir.",
 		"text": "Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir.",
 		"voice": "maryse"
 	},
 	"maryse_69da7cee8daa": {
-		"say": "[warmly] Si tu as besoin de monnaie, la centrale rend tout.",
 		"text": "Si tu as besoin de monnaie, la centrale rend tout.",
 		"voice": "maryse"
 	},
 	"maryse_7361866d2e98": {
-		"say": "[warmly] Les machines du fond sont les plus rapides.",
 		"text": "Les machines du fond sont les plus rapides.",
 		"voice": "maryse"
 	},
 	"maryse_8b95002d0430": {
-		"say": "[warmly] Pense à vider les filtres du séchoir, tout le monde oublie.",
 		"text": "Pense à vider les filtres du séchoir, tout le monde oublie.",
 		"voice": "maryse"
 	},
 	"maryse_d30fe6626720": {
-		"say": "[warmly] La sept fait un bruit bizarre. Je l'ai appelée Ginette.",
 		"text": "La sept fait un bruit bizarre. Je l'ai appelée Ginette.",
 		"voice": "maryse"
 	},
@@ -437,27 +609,22 @@
 		"voice": "nino"
 	},
 	"pnj_arret_2838a7262bf7": {
-		"say": "[whispers] Plus tard. Par message.",
 		"text": "Plus tard. Par message.",
 		"voice": "pnj_arret"
 	},
 	"pnj_arret_53a3af6d3390": {
-		"say": "[whispers] Tu poses trop de questions.",
 		"text": "Tu poses trop de questions.",
 		"voice": "pnj_arret"
 	},
 	"pnj_arret_5daab8ecfaf1": {
-		"say": "[whispers] On ne se connaît pas. Retiens bien ça.",
 		"text": "On ne se connaît pas. Retiens bien ça.",
 		"voice": "pnj_arret"
 	},
 	"pnj_arret_6ff85639a24c": {
-		"say": "[whispers] Pas ici. Pas maintenant.",
 		"text": "Pas ici. Pas maintenant.",
 		"voice": "pnj_arret"
 	},
 	"pnj_arret_bb7c750b00be": {
-		"say": "[whispers] Le bus a du retard. Comme toujours.",
 		"text": "Le bus a du retard. Comme toujours.",
 		"voice": "pnj_arret"
 	},
@@ -469,13 +636,21 @@
 		"text": "On se connaît, non ? Ah, peut-être pas.",
 		"voice": "pnj_claire"
 	},
+	"pnj_claire_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_claire"
+	},
+	"pnj_claire_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_claire"
+	},
 	"pnj_claire_616c24576bac": {
-		"say": "[excited] Bonne journée !",
 		"text": "Bonne journée !",
 		"voice": "pnj_claire"
 	},
 	"pnj_claire_6453966c2ce4": {
-		"say": "[thoughtfully] Excusez-moi, on discute…",
 		"text": "Excusez-moi, on discute…",
 		"voice": "pnj_claire"
 	},
@@ -483,12 +658,42 @@
 		"text": "Une seconde, je finis ma phrase.",
 		"voice": "pnj_claire"
 	},
+	"pnj_claire_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_claire"
+	},
+	"pnj_claire_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"voice": "pnj_claire"
+	},
 	"pnj_client_2d0ea0372830": {
 		"text": "J'ai oublié la lessive. Encore.",
 		"voice": "pnj_client"
 	},
+	"pnj_client_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_client"
+	},
+	"pnj_client_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_client"
+	},
+	"pnj_client_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_client"
+	},
 	"pnj_client_8c33ddf0794f": {
 		"text": "Il pleut tous les jours ici, non ?",
+		"voice": "pnj_client"
+	},
+	"pnj_client_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "pnj_client"
 	},
 	"pnj_client_c875477923be": {
@@ -504,27 +709,42 @@
 		"voice": "pnj_client"
 	},
 	"pnj_fleuriste_0d07650532ce": {
-		"say": "[cheerfully] Revenez quand vous voulez !",
 		"text": "Revenez quand vous voulez !",
 		"voice": "pnj_fleuriste"
 	},
 	"pnj_fleuriste_12ce3f3ecbab": {
-		"say": "[cheerfully] Les tulipes sont arrivées ce matin.",
 		"text": "Les tulipes sont arrivées ce matin.",
 		"voice": "pnj_fleuriste"
 	},
+	"pnj_fleuriste_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_fleuriste_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_fleuriste"
+	},
 	"pnj_fleuriste_619a4a0610d4": {
-		"say": "[cheerfully] Un bouquet pour quelqu'un de spécial ?",
 		"text": "Un bouquet pour quelqu'un de spécial ?",
 		"voice": "pnj_fleuriste"
 	},
 	"pnj_fleuriste_6dcb0ca8e5a3": {
-		"say": "[cheerfully] Je fais aussi les plantes vertes. Pas de questions.",
 		"text": "Je fais aussi les plantes vertes. Pas de questions.",
 		"voice": "pnj_fleuriste"
 	},
+	"pnj_fleuriste_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_fleuriste_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"voice": "pnj_fleuriste"
+	},
 	"pnj_fleuriste_eb0211766636": {
-		"say": "[cheerfully] Les roses rouges, c'est pour les amoureux. Ou les excuses.",
 		"text": "Les roses rouges, c'est pour les amoureux. Ou les excuses.",
 		"voice": "pnj_fleuriste"
 	},
@@ -540,6 +760,26 @@
 		"text": "Ici, je connais toutes les machines par cœur.",
 		"voice": "pnj_habituee"
 	},
+	"pnj_habituee_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"voice": "pnj_habituee"
+	},
 	"pnj_habituee_c6768a8a8bf5": {
 		"text": "La quatre essore mal, prenez la deux.",
 		"voice": "pnj_habituee"
@@ -549,28 +789,43 @@
 		"voice": "pnj_habituee"
 	},
 	"pnj_hesitant_0532ce43a1d4": {
-		"say": "[hesitantly] Je cherche quelque chose pour ma mère… je ne sais jamais quoi prendre.",
 		"text": "Je cherche quelque chose pour ma mère… je ne sais jamais quoi prendre.",
 		"voice": "pnj_hesitant"
 	},
+	"pnj_hesitant_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_hesitant"
+	},
 	"pnj_hesitant_5cff6472435f": {
-		"say": "[hesitantly] Bon, je vais encore prendre des chocolats.",
 		"text": "Bon, je vais encore prendre des chocolats.",
 		"voice": "pnj_hesitant"
 	},
+	"pnj_hesitant_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_hesitant"
+	},
 	"pnj_hesitant_77e4618ac2e8": {
-		"say": "[hesitantly] Merci, vous êtes gentil.",
 		"text": "Merci, vous êtes gentil.",
 		"voice": "pnj_hesitant"
 	},
 	"pnj_hesitant_7e01a14ce765": {
-		"say": "[hesitantly] Vous en pensez quoi, du jaune ?",
 		"text": "Vous en pensez quoi, du jaune ?",
 		"voice": "pnj_hesitant"
 	},
+	"pnj_hesitant_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_hesitant"
+	},
 	"pnj_hesitant_b49ca9c59d84": {
-		"say": "[hesitantly] Des fleurs, c'est trop banal, non ?",
 		"text": "Des fleurs, c'est trop banal, non ?",
+		"voice": "pnj_hesitant"
+	},
+	"pnj_hesitant_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "pnj_hesitant"
 	},
 	"pnj_lena_09501889ee81": {
@@ -605,14 +860,32 @@
 		"text": "Je vais au marché, il paraît qu'il y a des fraises.",
 		"voice": "pnj_malik"
 	},
+	"pnj_malik_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_malik"
+	},
 	"pnj_malik_6536b2ed5394": {
-		"say": "[excited] Salut, voisin !",
 		"text": "Salut, voisin !",
 		"voice": "pnj_malik"
 	},
 	"pnj_malik_6f210d2535f6": {
-		"say": "[excited] On se connaît ? Ah non. Bonne journée !",
 		"text": "On se connaît ? Ah non. Bonne journée !",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
 		"voice": "pnj_malik"
 	},
 	"pnj_nora_128614ace9fa": {
@@ -636,77 +909,82 @@
 		"voice": "pnj_nora"
 	},
 	"pnj_police_1_36c4c7cebd74": {
-		"say": "[firmly] Restez sur le trottoir, s'il vous plaît.",
 		"text": "Restez sur le trottoir, s'il vous plaît.",
 		"voice": "pnj_police_1"
 	},
 	"pnj_police_1_61b9de73e416": {
-		"say": "[firmly] Un peu de pluie, hein ? Bonne journée.",
 		"text": "Un peu de pluie, hein ? Bonne journée.",
 		"voice": "pnj_police_1"
 	},
 	"pnj_police_1_64b60e72015f": {
-		"say": "[firmly] On fait notre ronde autour de la gare.",
 		"text": "On fait notre ronde autour de la gare.",
 		"voice": "pnj_police_1"
 	},
 	"pnj_police_1_64b8ee1b6def": {
-		"say": "[firmly] Rien à signaler, circulez.",
 		"text": "Rien à signaler, circulez.",
 		"voice": "pnj_police_1"
 	},
 	"pnj_police_1_b5825d0938fb": {
-		"say": "[firmly] Tout va bien ? Parfait.",
 		"text": "Tout va bien ? Parfait.",
 		"voice": "pnj_police_1"
 	},
 	"pnj_police_2_0e30cbd67c7d": {
-		"say": "[calmly] La gare est bondée aujourd'hui, faites attention à vos affaires.",
 		"text": "La gare est bondée aujourd'hui, faites attention à vos affaires.",
 		"voice": "pnj_police_2"
 	},
 	"pnj_police_2_7fb7ac0851a7": {
-		"say": "[calmly] On garde un œil sur le quartier.",
 		"text": "On garde un œil sur le quartier.",
 		"voice": "pnj_police_2"
 	},
 	"pnj_police_2_89aa02ab0e95": {
-		"say": "[calmly] Vous cherchez quelque chose ?",
 		"text": "Vous cherchez quelque chose ?",
 		"voice": "pnj_police_2"
 	},
 	"pnj_police_2_b609af5d73f2": {
-		"say": "[calmly] Pas de souci, circulez.",
 		"text": "Pas de souci, circulez.",
 		"voice": "pnj_police_2"
 	},
 	"pnj_police_2_ba6a2ef7a3dd": {
-		"say": "[calmly] Bonne journée, et prudence.",
 		"text": "Bonne journée, et prudence.",
 		"voice": "pnj_police_2"
 	},
 	"pnj_pressee_2832670e4efe": {
-		"say": "[hurriedly] Laissez-moi passer, s'il vous plaît !",
 		"text": "Laissez-moi passer, s'il vous plaît !",
 		"voice": "pnj_pressee"
 	},
+	"pnj_pressee_4eb134b29ea9": {
+		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "pnj_pressee"
+	},
+	"pnj_pressee_5feaad8e404c": {
+		"say": "[excited] Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"text": "Ce soir, concert sur l'esplanade. Tout le quartier y va.",
+		"voice": "pnj_pressee"
+	},
 	"pnj_pressee_72b2a7e1cd72": {
-		"say": "[hurriedly] Pas le temps, vraiment pas le temps !",
 		"text": "Pas le temps, vraiment pas le temps !",
 		"voice": "pnj_pressee"
 	},
+	"pnj_pressee_7e270792f9cf": {
+		"say": "[excited] Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"text": "Il paraît qu'il y a un concert à Charles-de-Gaulle ce soir !",
+		"voice": "pnj_pressee"
+	},
+	"pnj_pressee_b57e9cacfe88": {
+		"say": "[whispers] Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"text": "Le type au carnet, sur le parvis… il note tout le monde, ce matin.",
+		"voice": "pnj_pressee"
+	},
 	"pnj_pressee_bee7154bccb5": {
-		"say": "[hurriedly] Pardon, pardon, mon métro est à quai !",
 		"text": "Pardon, pardon, mon métro est à quai !",
 		"voice": "pnj_pressee"
 	},
 	"pnj_pressee_cb751ec37137": {
-		"say": "[hurriedly] Je suis super en retard, désolée !",
 		"text": "Je suis super en retard, désolée !",
 		"voice": "pnj_pressee"
 	},
 	"pnj_pressee_d7593540e885": {
-		"say": "[hurriedly] Ah, il est parti… Génial.",
 		"text": "Ah, il est parti… Génial.",
 		"voice": "pnj_pressee"
 	},
@@ -743,7 +1021,6 @@
 		"voice": "pnj_sam"
 	},
 	"pnj_sam_7ac492014284": {
-		"say": "[softly] Mon chat a encore vomi sur le canapé.",
 		"text": "Mon chat a encore vomi sur le canapé.",
 		"voice": "pnj_sam"
 	},
@@ -788,6 +1065,7 @@
 		"voice": "pnj_yoann"
 	},
 	"pnj_yoann_ec4cf1d86ccf": {
+		"say": "[excited] Ce soir, concert dans un bar. Tu viens ?",
 		"text": "Ce soir, concert dans un bar. Tu viens ?",
 		"voice": "pnj_yoann"
 	},

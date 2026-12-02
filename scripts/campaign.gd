@@ -123,6 +123,8 @@ var missions: Dictionary = {}          # missions de découverte : id -> {"state
 var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
 var grow: Dictionary = _grow_defaults()   # production : bacs, placard, appartement, matériel, livreurs
+var day_stats := {"start_money": B.START_MONEY, "sales": 0}   # bilan du soir : argent au réveil, ventes du jour
+var announced := {}                    # moments forts déjà annoncés la veille : id -> jour
 var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
 var opening := {"loic": false, "outside": false}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
 
@@ -723,6 +725,67 @@ func couriers_deliver(day: int, now: float, ev: Array) -> void:
 			ev.append("%s a livré %s : +%s (−%s de commission)." % [cfg["name"], B.CUSTOMERS[k]["name"], fmt(int(res["gain"])), fmt(fee)])
 
 
+# ---------- rythme des journées (lot 5) ----------
+
+func deliveries_total() -> int:
+	var n := 0
+	for k in customers:
+		n += int(customers[k]["deliveries"])
+	return n
+
+
+func act2_ready() -> bool:
+	# Acte 2 : le premier loyer payé et trois clients servis (à ton rythme, pas à une date).
+	return rent_paid_count >= 1 and deliveries_total() >= B.ACT2_DELIVERIES
+
+
+func act3_ready() -> bool:
+	# Acte 3 : tu produis plus (4 plants ou un placard) et la police te connaît (vu, fouillé ou quartier chaud).
+	var bigger := total_slots() >= 4 or bool(grow["placard"])
+	var known := int(police["suspicion"]) >= 1 or int(police["searches"]) >= 1 or int(police["arrests"]) >= 1
+	for z in heat:
+		known = known or int(heat[z]) >= 20
+	return bigger and known
+
+
+func start_day_stats() -> void:
+	day_stats = {"start_money": money, "sales": 0}
+
+
+func upcoming_events(day: int) -> Array:
+	# Moments forts à venir : [{id, day_from, day_to, from_h, to_h, zone, where, title, who, msg}] (un seul passage chacun).
+	var out: Array = []
+	var pg: Dictionary = malo["page"]
+	if str(pg["state"]) == "none" and bool(malo["met"]):
+		out.append({"id": "malo_page", "day_from": maxi(day, int(malo.get("met_day", 0)) + 1), "day_to": 9999, "from_h": B.PAGE_FROM_H, "to_h": B.PAGE_TO_H,
+			"zone": "gares", "where": "le parvis de la gare", "title": "La tournée de Malo", "who": "Malo",
+			"msg": "Demain je fais ma tournée de fin de matinée sur le parvis de la gare. Si tu passes, on se parle."})
+	var cc: Dictionary = friends["nino"]["concert"]
+	if str(cc["state"]) == "none" and bool(friends["nino"]["met"]):
+		out.append({"id": "concert", "day_from": maxi(day, int(friends["nino"].get("met_day", 0)) + 1), "day_to": 9999, "from_h": B.CONCERT_FROM_H, "to_h": B.CONCERT_TO_H,
+			"zone": "cdg", "where": "l'esplanade Charles-de-Gaulle", "title": "Concert à Charles-de-Gaulle", "who": "Nino",
+			"msg": "Demain soir, concert sur l'esplanade Charles-de-Gaulle, à partir de dix-neuf heures trente. Viens, ça va être fou !"})
+	if str(yanis_chair["state"]) == "none" and rent_due_day >= day:
+		out.append({"id": "chaise", "day_from": maxi(day, rent_due_day - 1), "day_to": rent_due_day, "from_h": 20.0, "to_h": 24.0,
+			"zone": "", "where": "au téléphone", "title": "Appel de Yanis", "who": "Yanis",
+			"msg": "Demain soir je t'appelle, j'ai un truc à te montrer. Décroche, hein."})
+	return out
+
+
+func events_on(day: int) -> Array:
+	return upcoming_events(day).filter(func(e): return day >= int(e["day_from"]) and day <= int(e["day_to"]))
+
+
+func announce_tomorrow(day: int) -> Array:
+	# La veille au soir : le personnage prévient (une fois par moment fort). Retourne les événements de demain.
+	var tomorrow: Array = upcoming_events(day + 1).filter(func(e): return int(e["day_from"]) == day + 1)
+	for e in tomorrow:
+		if not announced.has(e["id"]):
+			announced[e["id"]] = day
+			add_notif("annonce_%s" % e["id"], str(e["who"]), str(e["who"]), str(e["msg"]))
+	return tomorrow
+
+
 func add_heat(zone: String, n: int) -> int:
 	# La police a vu quelque chose dans ce quartier : la chaleur monte (elle redescend chaque nuit).
 	heat[zone] = clampi(int(heat.get(zone, 0)) + n, 0, 100)
@@ -977,6 +1040,8 @@ func complete(k: String, now: float, day: int, prefer_lot := -1) -> Dictionary:
 			gain += V.unit_price(p["ings"], int(p["quality"])) * int(p["qty"])
 	money += gain
 	earned_today += gain
+	if gain > 0:
+		day_stats["sales"] = int(day_stats.get("sales", 0)) + 1
 	var res := {"ok": true, "gain": gain, "stars": stars, "review": text, "events": ev, "quality": q, "ings": ings,
 		"lot_name": V.name_of(ings), "wait": wait, "malo": "", "ask": false}
 	if k == "malo":
@@ -1165,12 +1230,12 @@ func new_day(day: int) -> Array:
 		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY)
 		if int(heat[z]) == 0:
 			heat.erase(z)
-	if act < 2 and day >= B.ACT2_DAY and rent_paid_count >= 1:
+	if act < 2 and act2_ready():
 		act = 2
 		ev.append("Acte 2 : « Tout le monde se connaît ».")
 		add_notif("acte2_ines", "Inès", "Inès", "Salut, c'est Inès. On m'a dit que tu faisais le tour de République. Passe me dire bonjour sur les quais.")
 		add_notif("acte2_nino", "Nino", "Nino", "Yo ! Nino, Sainte-Anne. Je connais tout le monde ici. Viens boire un truc, je gère !")
-	if act == 2 and day >= B.ACT3_DAY and rent_paid_count >= 1:
+	if act == 2 and act3_ready():
 		act = 3
 		ev.append("Acte 3 : « Ça commence à faire du bruit ».")
 		add_notif("acte3_loic", "Loïc", "Loïc", "Dis donc, on parle beaucoup de toi dans le quartier. Fais attention. Si tu as du budget, une voiture et un téléphone plus discret, ça aide.")
@@ -1198,6 +1263,7 @@ func new_day(day: int) -> Array:
 	_nourrices_day(day, ev)
 	_make_demands(day)
 	earned_today = 0
+	start_day_stats()
 	visited_today = []
 	build_daily(day)
 	missions_new_day(day)
@@ -2045,7 +2111,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -2127,6 +2193,10 @@ func from_dict(d: Dictionary) -> void:
 	_merge(opening, d.get("opening", {}))
 	grow = _grow_defaults()
 	_merge(grow, d.get("grow", {}))
+	day_stats = {"start_money": money, "sales": 0}
+	_merge(day_stats, d.get("day_stats", {}))
+	announced = {}
+	_merge(announced, d.get("announced", {}))
 	heat = {}
 	var hd: Variant = d.get("heat", {})
 	if typeof(hd) == TYPE_DICTIONARY:
