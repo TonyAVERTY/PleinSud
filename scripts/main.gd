@@ -4342,7 +4342,7 @@ func smoke() -> bool:
 	_sync_stock()
 	var ings: Array = parts[0]["ings"] if not parts.is_empty() else []
 	var strain := High.strain_of(ings)
-	high.start(strain)
+	high.start(strain, ings)
 	player.gesture("ual_interact")
 	_smoke_puff(player.global_position + Vector3(0, 1.7, 0))
 	var p: Dictionary = High.PROFILES[strain]

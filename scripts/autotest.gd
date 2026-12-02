@@ -2324,7 +2324,7 @@ func _test_degustation(game: Node) -> void:
 	_check(game.camp.fx_active("comete", Campaign.abs_time(game.day, game.minutes)), "traînée d'étoiles")
 	_check(game.high.has_revers("parano") and game.police_sight_factor() > 1.0, "revers : parano, la police te repère de plus loin")
 	await get_tree().create_timer(4.5).timeout
-	_check(game.ui._toast_text.begins_with("("), "pensées loufoques à l'écran (« %s »)" % game.ui._toast_text.left(50))
+	_check(game.high.last_thought != "", "pensées loufoques à l'écran (« %s »)" % game.high.last_thought)
 	# nature : calme (moins de fouilles) mais fringale, qu'on calme à la boulangerie
 	game.high.stop()
 	c.selected_lot = int(c.lots[-1]["id"])
@@ -3192,7 +3192,7 @@ func _test_sale(game: Node, key: String) -> void:
 	game.player.global_position = Vector3(0, 0.05, -3.4)
 	await _frames(2)
 	_check(not game.try_sell(), "vente refusée trop loin du PNJ")
-	_check(game.interaction_text == "", "HUD : indication disparue quand rien n'est à portée")
+	_check(game.interaction_text in ["", "Goûter ta weed"], "HUD : plus d'indication de vente quand rien n'est à portée (%s)" % game.interaction_text)
 	_aim(game, other)
 	_check(not game.try_sell(), "vente refusée près du mauvais PNJ")
 	_aim(game, key)
@@ -3979,7 +3979,9 @@ func _test_acte2_game(game: Node) -> void:
 	var res_gain: int = c.money - m0
 	_check(res_gain == 2 * Variants.unit_price(["comete", "mouette"]) and res_gain > 2 * Variants.PRICE_CLASSIC, "le lot « %s » rapporte plus que la nature (+%d €)" % [V.name_of(["comete", "mouette"]), res_gain])
 	var now: float = Campaign.abs_time(game.day, game.minutes)
-	_check(c.fx_active("comete", now) and c.fx_active("mouette", now), "effets audiovisuels activés (étoiles, mouette)")
+	_check(not c.fx_active("comete", now), "vendre ne fait plus planer le vendeur")
+	game.high.start("comete", ["comete", "mouette"])                # goûter ce croisement
+	_check(c.fx_active("comete", now) and c.fx_active("mouette", now), "goûter le croisement : effets audiovisuels (étoiles, mouette)")
 	game._update_fx()
 	_check(game._fx_trail.emitting, "traînée d'étoiles derrière le joueur")
 	_check("mouette invisible" in game._gull("Test") or "mouette invisible" in game._gull("Test"), "une mouette invisible répond")

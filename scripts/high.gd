@@ -35,6 +35,7 @@ var remaining := 0.0
 var munchies := false               # fringale : passer manger quelque chose
 var _thought_t := 0.0
 var _thought_i := 0
+var last_thought := ""
 var _t := 0.0
 var _overlay: ColorRect
 var _mat: ShaderMaterial
@@ -94,15 +95,17 @@ static func strain_of(ings: Array) -> String:
 	return str(ings[0]) if not ings.is_empty() and PROFILES.has(str(ings[0])) else ""
 
 
-func start(strain: String) -> void:
+func start(strain: String, ings: Array = []) -> void:
+	# ings : variétés du lot (un croisement active les effets visuels des deux)
 	active = strain
 	remaining = SECONDS
 	_thought_t = 4.0
 	if str(PROFILES[strain]["revers"]) == "fringale":
 		munchies = true
 	set_red_eyes(game.player, true, SECONDS)
-	if strain != "":
-		game.camp.add_fx(strain, game.camp.abs_time(game.day, game.minutes) + SECONDS)     # étoiles, mouette, éclairs, lueur
+	var fxs: Array = ings.duplicate() if not ings.is_empty() else ([strain] if strain != "" else [])
+	for i in fxs:
+		game.camp.add_fx(str(i), game.camp.abs_time(game.day, game.minutes) + SECONDS)     # étoiles, mouette, éclairs, lueur
 	_apply()
 
 
@@ -159,6 +162,7 @@ func _process(delta: float) -> void:
 	if _thought_t <= 0.0 and not game.dialog_open:
 		_thought_t = 18.0
 		var th: Array = p["thoughts"]
+		last_thought = str(th[_thought_i % th.size()])
 		game.ui.toast("(%s)" % th[_thought_i % th.size()] + ("\nFringale : grignote quelque chose (boulangerie, épicerie, café)." if munchies else ""), 6.0)
 		_thought_i += 1
 	if remaining <= 0.0:
