@@ -2404,6 +2404,13 @@ func _test_npc_voices(game: Node) -> void:
 		for l in e["lines"]:
 			Vo.capture(Vo.key(str(e["voice"]), str(l)), str(e["voice"]), str(l))
 			n += 1
+	# rumeurs des moments forts : chaque passant peut les dire avec sa voix
+	for id in ids:
+		if str(id).begins_with("foule_") or str(id).begins_with("pieton_"):
+			var ev: String = str(NT.entry(id)["voice"])
+			for r in game.RUMORS.values():
+				for l in r:
+					Vo.capture(Vo.key(ev, str(l)), ev, str(l))
 	var named: Array = NT.NPCS.values().map(func(e): return str(e["voice"]))
 	var uniq := {}
 	for v in named:
