@@ -26,6 +26,7 @@ Le dossier garde le nom interne du projet : `%APPDATA%\Godot\app_userdata\Kerdal
 ```
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=depart
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=contrats
+godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=cinematique
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=laverie
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=pause
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=settings
@@ -34,5 +35,18 @@ godot --headless --path . scenes/main.tscn -- --test-sandbox --slot=2 --autotest
 godot --headless --path . scenes/main.tscn -- --test-sandbox --slot=2 --autotest=persist2
 ```
 (`persist1` puis `persist2` dans deux processus séparés, après `menu1`.) La liste complète des modes est dans `scripts/autotest.gd`.
+
+## Cinématiques et voix
+Les dialogues qui font avancer l'histoire (Yanis, Malo, Nino, Inès, Loïc, la police, l'épilogue) passent en cinématique : bandes noires, HUD effacé, plan serré sur celui qui parle.
+
+Chaque réplique peut être dite : le jeu cherche `assets/voices/<voix>_<empreinte>.mp3` et, sans fichier, garde le sous-titre. Les voix françaises sont générées avec ElevenLabs :
+
+1. Recenser les répliques (le manifeste `tools/voices/manifest.json` est déjà fourni) :
+   `godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=cinematique --voice-capture=$PWD/tools/voices/manifest.json`
+2. Choisir les voix dans `tools/voices/voices.json`.
+3. Générer : `ELEVENLABS_API_KEY=... python3 tools/voices/generate_voices.py --dry-run`, puis sans `--dry-run`.
+4. Ouvrir le projet dans Godot pour importer les fichiers.
+
+Les voix de la bibliothèque ElevenLabs demandent un abonnement payant, qui couvre aussi l'usage commercial.
 
 Guide des scènes du quartier : `docs/GUIDE_SCENES.md`.
