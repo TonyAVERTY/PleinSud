@@ -1819,6 +1819,8 @@ func _test_contracts(game: Node) -> void:
 	var ordered := true
 	for id in K.ORDER:
 		var p: Array = K.DEFS[id]["pay"]
+		if bool(K.DEFS[id].get("once", false)):
+			continue                          # l'appartement et Kev : la vraie récompense n'est pas l'argent
 		if K.danger_of(id) > 0 and int(p[0]) <= prev:
 			ordered = false
 		prev = maxi(prev, int(p[1]))
@@ -3158,7 +3160,10 @@ func _test_intro(game: Node) -> void:
 	# comptes sur l'ordinateur
 	_look_at_point(game, game.world.spots["laptop"]["point"], 1.0)
 	await _frames(3)
-	_check(game.interact() == "laptop" and game.phone_open and game.ui._tab == "bank", "ordinateur : onglet Banque ouvert")
+	_check(game.interact() == "laptop" and game.dialog_open, "ordinateur : menu (comptes, boutique, production)")
+	_dialog_pick(game, "Comptes")
+	await _frames(2)
+	_check(game.phone_open and game.ui._tab == "bank", "ordinateur : onglet Banque ouvert")
 	game.toggle_phone()
 	# récolte
 	_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
