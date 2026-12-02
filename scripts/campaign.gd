@@ -480,6 +480,7 @@ func loic_writes(day: int) -> void:
 	for k in demands.keys():
 		if k != "laverie":
 			demands.erase(k)
+	build_daily(day)                  # la commande de Loïc entre dans les objectifs du jour
 
 
 func skip_opening(day: int) -> void:
@@ -487,6 +488,7 @@ func skip_opening(day: int) -> void:
 	opening = {"loic": true, "outside": true}
 	if demands.is_empty():
 		_make_demands(day)
+		build_daily(day)
 
 
 func first_sale_done() -> bool:

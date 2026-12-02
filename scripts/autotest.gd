@@ -3917,10 +3917,13 @@ func _test_journee(game: Node) -> void:
 	await _frames(3)
 	var C := Campaign
 	var a := C.new()
+	var ids0: Array = a.daily["tasks"].map(func(t): return t["id"])
+	_check(not ids0.any(func(i): return str(i).begins_with("deliver:")), "réveil du jour 1 : aucune livraison avant que Loïc écrive (%s)" % ", ".join(ids0))
+	a.loic_writes(1)                       # volets ouverts : Loïc écrit
 	var ids: Array = []
 	for t in a.daily["tasks"]:
 		ids.append(t["id"])
-	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs (%s)" % [ids.size(), ", ".join(ids)])
+	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and not ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs, seule la commande de Loïc (%s)" % [ids.size(), ", ".join(ids)])
 	_check(not a.daily_all_done(1), "jour 1 : il reste des choses à faire")
 	# tout accomplir
 	a.money = 100
