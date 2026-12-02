@@ -294,6 +294,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_production(game)
 		"degustation":
 			await _test_degustation(game)
+		"pnj_voix":
+			await _test_npc_voices(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -2131,7 +2133,7 @@ const NARRATION_OK := [
 	"Il ne note plus : il menace.",                      # journal de l'histoire avec Malo
 	"Yanis t'appelle",                                   # titre du dialogue (l'appel entrant)
 ]
-const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd"]   # high.gd : pensées intérieures quand on plane, pas des gestes racontés
+const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd", "npc_talk.gd"]   # high.gd : pensées intérieures ; npc_talk.gd : uniquement des répliques
 
 
 func _test_narration(_game: Node) -> void:
@@ -2378,6 +2380,40 @@ func _test_degustation(game: Node) -> void:
 	await get_tree().create_timer(5.0).timeout
 	_check(game.high.has_red_eyes(game.world.actor("laverie")), "Loïc a les yeux rouges")
 	_check(game.client_smoking == "" and game.ui._toast_text.contains("Vente conclue"), "puis il donne son avis")
+
+
+func _test_npc_voices(game: Node) -> void:
+	# Chaque PNJ a sa voix et 5 répliques qui tournent ; avec --voice-capture, recense toutes ces répliques.
+	await _frames(5)
+	var NT := preload("res://scripts/npc_talk.gd")
+	var Vo := preload("res://scripts/voices.gd")
+	var ids: Array = NT.NPCS.keys()
+	for k in game.world.actor_keys():
+		if str(k).begins_with("foule_"):
+			ids.append(str(k))
+	var voices := {}
+	var n := 0
+	for id in ids:
+		var e: Dictionary = NT.entry(id)
+		if e["lines"].size() != 5:
+			_check(false, "%s : 5 répliques" % id)
+		voices[e["voice"]] = true
+		for l in e["lines"]:
+			Vo.capture(Vo.key(str(e["voice"]), str(l)), str(e["voice"]), str(l))
+			n += 1
+	var named: Array = NT.NPCS.values().map(func(e): return str(e["voice"]))
+	var uniq := {}
+	for v in named:
+		uniq[v] = true
+	_check(uniq.size() == named.size(), "chaque PNJ nommé a sa propre voix (%d voix pour %d PNJ)" % [uniq.size(), named.size()])
+	print("  PNJ : %d, répliques : %d, voix : %d" % [ids.size(), n, voices.size()])
+	# en jeu : les répliques tournent, la voix du PNJ est cherchée
+	var a: String = game.npc_next_line("pieton_fleuriste")
+	var b: String = game.npc_next_line("pieton_fleuriste")
+	_check(a != b and a == NT.NPCS["pieton_fleuriste"]["lines"][0], "on reparle à la fleuriste : une autre réplique")
+	_check(game.npc_say("police_2") and game.voice_key.begins_with("pnj_police_2_"), "l'agente parle avec sa voix (%s)" % game.voice_key)
+	var f: Dictionary = NT.entry("foule_3")
+	_check(f["label"] == "Passante" and str(f["voice"]).begins_with("foule_f"), "passante de la foule : voix de femme")
 
 
 func _sim_production(seed_val: int) -> Array:

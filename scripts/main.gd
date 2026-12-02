@@ -20,6 +20,7 @@ const Contracts := preload("res://scripts/contracts.gd")
 const Voices := preload("res://scripts/voices.gd")
 const Stage := preload("res://scripts/stage.gd")
 const High := preload("res://scripts/high.gd")
+const NpcTalk := preload("res://scripts/npc_talk.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
 var hero_name := "Alex"        # prénom choisi à la création
@@ -2603,7 +2604,7 @@ func interact() -> String:
 	if camp.demands.has(k) and camp.demands[k]["state"] == "done":
 		ui.toast("C'est réglé pour aujourd'hui. Reviens demain.", 3.5)
 	elif camp.accepted_key() == "":
-		ui.toast(str(offers[k]["talk"]) + "  (Ouvre ton téléphone : [%s])" % GameSettings.key_text("toggle_phone"), 5.0)
+		npc_say(k, "\n(Ouvre ton téléphone : [%s])" % GameSettings.key_text("toggle_phone"))
 	else:
 		ui.toast("Tu n'as pas accepté sa proposition.", 4.0)
 	GameSettings.play_sfx("click")
@@ -3102,11 +3103,7 @@ func talk_extra(id: String) -> String:
 			if _roll(search_chance()):
 				_search(id)
 			return "police"
-		var lines := [
-			"Policier : « %s. Rien à signaler, circulez. »" % greet,
-			"Policier : « %s. Un peu de pluie, hein ? Bonne journée. »" % greet,
-			"Policière : « %s. On fait juste notre ronde autour de la gare. »" % greet,
-		]
+		var lines: Array = []
 		match int(camp.police["level"]):
 			1:
 				lines = ["Policier : « Vous êtes {le jeune|la jeune} de l'autre jour, près du parvis. On se reverra sûrement. »",
@@ -3117,7 +3114,10 @@ func talk_extra(id: String) -> String:
 			3:
 				lines = ["Policier : « Le dossier avance. Ne quittez pas la ville. »", "Policière : « Vous avez fait le bon choix de venir. Ou pas. »"]
 		_attend(id, 3.5, "g_wave")
-		ui.toast(_gull(lines[(camp.police_seen - 1) % lines.size()]), 5.0)
+		if lines.is_empty():
+			npc_say(id)                       # ronde ordinaire : chaque agent a sa voix et ses répliques
+		else:
+			ui.toast(_gull(lines[(camp.police_seen - 1) % lines.size()]), 5.0)
 		GameSettings.play_sfx("click")
 		return "police"
 	if id.begins_with("pieton_"):
@@ -3126,6 +3126,8 @@ func talk_extra(id: String) -> String:
 		if rec != "":
 			ui.toast(rec, 7.0)
 			return "concert_souvenir"
+		if not life.is_talking(id) and npc_say(id):
+			return "pieton"
 		var said: String = {
 			"pieton_pressee": "Passante : « Pardon, pardon, mon métro est à quai ! »",
 			"pieton_habituee": "Passante : « La 4 essore mal, prenez la 2. »",
@@ -3139,6 +3141,8 @@ func talk_extra(id: String) -> String:
 		ui.toast(said, 4.0)
 		GameSettings.play_sfx("click")
 		return "pieton"
+	if id.begins_with("foule_") and npc_say(id):
+		return "foule"
 	if id == "yanis":
 		ui.toast({"arrive": "Yanis : « Viens, la terrasse est par là ! »", "meal": "Yanis : « Assieds-toi, j'ai commandé pour deux. »", "beach": "Yanis : « Direction la plage, j'ai pris le trépied. »",
 			"car": "Yanis : « On rentre ? Je te laisse choisir la musique. »"}.get(str(epi.get("step", "")), "Yanis : « Profite. On a tout le temps, maintenant. »"), 4.0)
@@ -3354,6 +3358,7 @@ func _story_moment(speaker: String, text: String) -> void:
 	# Un dialogue qui fait avancer l'histoire passe en cinématique ; la réplique est dite si sa voix existe.
 	if not Voices.is_story(speaker):
 		_cine_end()
+		_play_voice(Voices.voice_of(speaker), text)       # toute personne qui parle a sa voix ; la cinématique reste pour l'histoire
 		return
 	ui.set_cinematic(true)
 	_cine_shot(speaker)
@@ -3383,7 +3388,7 @@ func _play_voice(voice: String, text: String) -> void:
 
 func say_line(text: String) -> void:
 	# Réplique affichée hors dialogue (« Nom : « … » ») : la voix du personnage, si elle existe.
-	if dialog_open:
+	if dialog_open or _toast_voice_off:
 		return
 	var who := Voices.speaker_of_line(text)
 	if who == "" or Voices.voice_of(who) == "":
@@ -4417,6 +4422,36 @@ func police_sight_factor() -> float:
 	return 1.0
 
 
+# ---------- conversations : une voix et 5 répliques par PNJ ----------
+
+var _talk_count := {}
+var _toast_voice_off := false
+
+
+func npc_next_line(id: String) -> String:
+	var e := NpcTalk.entry(id)
+	if e.is_empty():
+		return ""
+	var i := int(_talk_count.get(id, 0))
+	_talk_count[id] = i + 1
+	return str(e["lines"][i % e["lines"].size()])
+
+
+func npc_say(id: String, suffix := "") -> bool:
+	# Réplique suivante du PNJ (elles tournent), dite avec sa voix à lui.
+	var e := NpcTalk.entry(id)
+	if e.is_empty():
+		return false
+	var line := npc_next_line(id)
+	_attend(id, 3.5)
+	_toast_voice_off = true                  # sa voix à lui, pas la voix générique du toast
+	ui.toast("%s : « %s »%s" % [e["label"], line, suffix], 5.0)
+	_toast_voice_off = false
+	_play_voice(str(e["voice"]), "« %s »" % line)
+	GameSettings.play_sfx("click")
+	return true
+
+
 func _nearest_cop() -> String:
 	var best := "police_1"
 	var bd := INF
@@ -4753,7 +4788,7 @@ func _mission_spot(id: String) -> String:
 					[{"label": "Merci, Maryse.", "do": "close"}])
 				_mission_done_step("laverie", "Première machine remboursée : +3 €.")
 				return "maryse"
-			open_dialog("Maryse · laverie Ker Écume", ["« Les machines du fond sont les plus rapides. »", "« Pense à vider les filtres du séchoir, tout le monde oublie. »", "« Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir. »"][day % 3],
+			open_dialog("Maryse · laverie Ker Écume", "« %s »" % npc_next_line("maryse"),
 				[{"label": "À plus tard.", "do": "close"}])
 			return "maryse"
 		"graineterie":

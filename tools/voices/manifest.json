@@ -1,9 +1,224 @@
 {
+	"foule_f0_4f68fa7a079c": {
+		"say": "[softly] Je suis en retard, désolée.",
+		"text": "Je suis en retard, désolée.",
+		"voice": "foule_f0"
+	},
+	"foule_f0_89aa02ab0e95": {
+		"text": "Vous cherchez quelque chose ?",
+		"voice": "foule_f0"
+	},
+	"foule_f0_cfe7a386ac39": {
+		"text": "On s'est déjà croisés, non ?",
+		"voice": "foule_f0"
+	},
+	"foule_f0_f0f45ead350a": {
+		"text": "Ce quartier est trop mignon.",
+		"voice": "foule_f0"
+	},
+	"foule_f0_f70e579e3d86": {
+		"text": "Bonne journée à vous.",
+		"voice": "foule_f0"
+	},
+	"foule_f1_358e82d5d131": {
+		"say": "[excited] Excusez-moi !",
+		"text": "Excusez-moi !",
+		"voice": "foule_f1"
+	},
+	"foule_f1_444af6e2f72c": {
+		"text": "Pardon, je passe.",
+		"voice": "foule_f1"
+	},
+	"foule_f1_89aa02ab0e95": {
+		"text": "Vous cherchez quelque chose ?",
+		"voice": "foule_f1"
+	},
+	"foule_f1_ab557953e605": {
+		"say": "[excited] Bonjour !",
+		"text": "Bonjour !",
+		"voice": "foule_f1"
+	},
+	"foule_f1_c787b6058359": {
+		"text": "Il fait beau, enfin.",
+		"voice": "foule_f1"
+	},
+	"foule_f2_358e82d5d131": {
+		"say": "[excited] Excusez-moi !",
+		"text": "Excusez-moi !",
+		"voice": "foule_f2"
+	},
+	"foule_f2_cfe7a386ac39": {
+		"text": "On s'est déjà croisés, non ?",
+		"voice": "foule_f2"
+	},
+	"foule_f2_f0f45ead350a": {
+		"text": "Ce quartier est trop mignon.",
+		"voice": "foule_f2"
+	},
+	"foule_f2_f3b39847b76f": {
+		"say": "[thoughtfully] Il va encore pleuvoir…",
+		"text": "Il va encore pleuvoir…",
+		"voice": "foule_f2"
+	},
+	"foule_f2_f70e579e3d86": {
+		"text": "Bonne journée à vous.",
+		"voice": "foule_f2"
+	},
+	"foule_f3_444af6e2f72c": {
+		"text": "Pardon, je passe.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_4f68fa7a079c": {
+		"say": "[softly] Je suis en retard, désolée.",
+		"text": "Je suis en retard, désolée.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_89aa02ab0e95": {
+		"text": "Vous cherchez quelque chose ?",
+		"voice": "foule_f3"
+	},
+	"foule_f3_c787b6058359": {
+		"text": "Il fait beau, enfin.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_f70e579e3d86": {
+		"text": "Bonne journée à vous.",
+		"voice": "foule_f3"
+	},
+	"foule_f4_358e82d5d131": {
+		"say": "[excited] Excusez-moi !",
+		"text": "Excusez-moi !",
+		"voice": "foule_f4"
+	},
+	"foule_f4_ab557953e605": {
+		"say": "[excited] Bonjour !",
+		"text": "Bonjour !",
+		"voice": "foule_f4"
+	},
+	"foule_f4_c787b6058359": {
+		"text": "Il fait beau, enfin.",
+		"voice": "foule_f4"
+	},
+	"foule_f4_f0f45ead350a": {
+		"text": "Ce quartier est trop mignon.",
+		"voice": "foule_f4"
+	},
+	"foule_f4_f3b39847b76f": {
+		"say": "[thoughtfully] Il va encore pleuvoir…",
+		"text": "Il va encore pleuvoir…",
+		"voice": "foule_f4"
+	},
+	"foule_m0_1a43c556c2dd": {
+		"text": "Belle journée, hein ?",
+		"voice": "foule_m0"
+	},
+	"foule_m0_6f01c4643445": {
+		"text": "Bonjour.",
+		"voice": "foule_m0"
+	},
+	"foule_m0_8de3b9fa0e8f": {
+		"text": "Vous savez où est le métro ?",
+		"voice": "foule_m0"
+	},
+	"foule_m0_950d60306f70": {
+		"text": "Il fait frais ce matin.",
+		"voice": "foule_m0"
+	},
+	"foule_m0_bf55b798036f": {
+		"text": "Excusez-moi, je suis pressé.",
+		"voice": "foule_m0"
+	},
+	"foule_m1_3264b642d72d": {
+		"say": "[excited] Bonne soirée !",
+		"text": "Bonne soirée !",
+		"voice": "foule_m1"
+	},
+	"foule_m1_47f774fcabe7": {
+		"say": "[thoughtfully] Quelle pluie, hein…",
+		"text": "Quelle pluie, hein…",
+		"voice": "foule_m1"
+	},
+	"foule_m1_6f01c4643445": {
+		"text": "Bonjour.",
+		"voice": "foule_m1"
+	},
+	"foule_m1_841bfbbbcbf3": {
+		"text": "Vous avez l'heure ?",
+		"voice": "foule_m1"
+	},
+	"foule_m1_c388b4f43dc8": {
+		"text": "Je vous connais, non ?",
+		"voice": "foule_m1"
+	},
+	"foule_m2_8de3b9fa0e8f": {
+		"text": "Vous savez où est le métro ?",
+		"voice": "foule_m2"
+	},
+	"foule_m2_950d60306f70": {
+		"text": "Il fait frais ce matin.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_bf55b798036f": {
+		"text": "Excusez-moi, je suis pressé.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_c388b4f43dc8": {
+		"text": "Je vous connais, non ?",
+		"voice": "foule_m2"
+	},
+	"foule_m2_e0d078f52983": {
+		"text": "Pas aujourd'hui, merci.",
+		"voice": "foule_m2"
+	},
+	"foule_m3_1a43c556c2dd": {
+		"text": "Belle journée, hein ?",
+		"voice": "foule_m3"
+	},
+	"foule_m3_47f774fcabe7": {
+		"say": "[thoughtfully] Quelle pluie, hein…",
+		"text": "Quelle pluie, hein…",
+		"voice": "foule_m3"
+	},
+	"foule_m3_6f01c4643445": {
+		"text": "Bonjour.",
+		"voice": "foule_m3"
+	},
+	"foule_m3_841bfbbbcbf3": {
+		"text": "Vous avez l'heure ?",
+		"voice": "foule_m3"
+	},
+	"foule_m3_bf55b798036f": {
+		"text": "Excusez-moi, je suis pressé.",
+		"voice": "foule_m3"
+	},
+	"foule_m4_3264b642d72d": {
+		"say": "[excited] Bonne soirée !",
+		"text": "Bonne soirée !",
+		"voice": "foule_m4"
+	},
+	"foule_m4_47f774fcabe7": {
+		"say": "[thoughtfully] Quelle pluie, hein…",
+		"text": "Quelle pluie, hein…",
+		"voice": "foule_m4"
+	},
+	"foule_m4_950d60306f70": {
+		"text": "Il fait frais ce matin.",
+		"voice": "foule_m4"
+	},
+	"foule_m4_c388b4f43dc8": {
+		"text": "Je vous connais, non ?",
+		"voice": "foule_m4"
+	},
+	"foule_m4_e0d078f52983": {
+		"text": "Pas aujourd'hui, merci.",
+		"voice": "foule_m4"
+	},
 	"homme_25d68a62f9ed": {
 		"text": "Mais ça va pas ?",
 		"voice": "homme"
 	},
 	"homme_b789b725e00b": {
+		"say": "[thoughtfully] Aïe… ma tête…",
 		"text": "Aïe… ma tête…",
 		"voice": "homme"
 	},
@@ -12,458 +227,1002 @@
 		"voice": "homme"
 	},
 	"ines_0e4ed6a113ef": {
+		"say": "[excited] Tu veux vraiment qu'on en parle ?!",
 		"text": "Tu veux vraiment qu'on en parle ?!",
 		"voice": "ines"
 	},
 	"ines_10531c72f238": {
+		"say": "[warmly] Livré, à l'heure, sans histoire.",
 		"text": "Livré, à l'heure, sans histoire.",
 		"voice": "ines"
 	},
 	"ines_2b9c5584199c": {
+		"say": "[warmly] Si tu as besoin d'un coup de main, passe me voir. Mais viens quand tu dis que tu viens.",
 		"text": "Si tu as besoin d'un coup de main, passe me voir. Mais viens quand tu dis que tu viens.",
 		"voice": "ines"
 	},
 	"ines_6c4031bb627f": {
+		"say": "[warmly] Alors, ça avance ?",
 		"text": "Alors, ça avance ?",
 		"voice": "ines"
 	},
 	"ines_6dd0c46cc9c8": {
+		"say": "[warmly] Je t'ai attendu l'autre jour. Laisse-moi quelques jours.",
 		"text": "Je t'ai attendu l'autre jour. Laisse-moi quelques jours.",
 		"voice": "ines"
 	},
 	"ines_a624fe062396": {
+		"say": "[excited] Sérieusement ?!",
 		"text": "Sérieusement ?!",
 		"voice": "ines"
 	},
 	"ines_b96e1565e0d1": {
+		"say": "[excited] Salut ! Tu dois être celui dont on parle. Moi c'est Inès. Ici on s'entraide, mais je compte sur la parole donnée.",
 		"text": "Salut ! Tu dois être celui dont on parle. Moi c'est Inès. Ici on s'entraide, mais je compte sur la parole donnée.",
 		"voice": "ines"
 	},
 	"ines_f9dce22bbc05": {
+		"say": "[excited] Tu es venu ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent.",
 		"text": "Tu es venu ! Tu as tenu parole, merci. Ça ne m'arrive pas souvent.",
 		"voice": "ines"
 	},
+	"loic_0d929bd03958": {
+		"say": "[warmly] Ça va ? Je suis là si t'as quelque chose pour moi.",
+		"text": "Ça va ? Je suis là si t'as quelque chose pour moi.",
+		"voice": "loic"
+	},
 	"loic_5cad75e45776": {
+		"say": "[warmly] Je fais ce que je peux, hein.",
 		"text": "Je fais ce que je peux, hein.",
 		"voice": "loic"
 	},
 	"loic_7ed31f58da90": {
+		"say": "[nervously] Attends…",
 		"text": "Attends…",
 		"voice": "loic"
 	},
 	"loic_8bb8faf80092": {
+		"say": "[excited] Ça suffit, je vais t'apprendre à vivre !",
 		"text": "Ça suffit, je vais t'apprendre à vivre !",
 		"voice": "loic"
 	},
+	"loic_93502d18599d": {
+		"say": "[warmly] Si tu croises Maryse, dis-lui que je lui dois un café.",
+		"text": "Si tu croises Maryse, dis-lui que je lui dois un café.",
+		"voice": "loic"
+	},
+	"loic_d2fabe7b842e": {
+		"say": "[warmly] Le bruit des machines, ça m'aide à réfléchir. Bizarre, hein ?",
+		"text": "Le bruit des machines, ça m'aide à réfléchir. Bizarre, hein ?",
+		"voice": "loic"
+	},
+	"loic_db59bf4b8afc": {
+		"say": "[warmly] J'ai perdu une chaussette dans la quatre. Encore.",
+		"text": "J'ai perdu une chaussette dans la quatre. Encore.",
+		"voice": "loic"
+	},
+	"loic_e4de5a387cfc": {
+		"say": "[warmly] T'as une tête fatiguée. Dors un peu, mon pote.",
+		"text": "T'as une tête fatiguée. Dors un peu, mon pote.",
+		"voice": "loic"
+	},
 	"loic_e96cf3faefe0": {
+		"say": "[nervously] Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis.",
 		"text": "Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis.",
 		"voice": "loic"
 	},
 	"malo_0d217ae6309d": {
+		"say": "[coldly] Non… pas celle-là.",
 		"text": "Non… pas celle-là.",
 		"voice": "malo"
 	},
 	"malo_259a83b96d59": {
+		"say": "[coldly] Je note tout, tu sais.",
 		"text": "Je note tout, tu sais.",
 		"voice": "malo"
 	},
+	"malo_2d5276bb4404": {
+		"say": "[coldly] Mon carnet ne ment jamais. Les gens, si.",
+		"text": "Mon carnet ne ment jamais. Les gens, si.",
+		"voice": "malo"
+	},
+	"malo_2ec39bc5c796": {
+		"say": "[coldly] La ponctualité, c'est le respect.",
+		"text": "La ponctualité, c'est le respect.",
+		"voice": "malo"
+	},
+	"malo_305b35a4b5ee": {
+		"say": "[coldly] On se reparle quand tu as quelque chose à me dire.",
+		"text": "On se reparle quand tu as quelque chose à me dire.",
+		"voice": "malo"
+	},
 	"malo_31601abf129a": {
+		"say": "[coldly] Je connais ton quartier, ta voiture, ton téléphone. Tu as de plus en plus à perdre, tu sais. Alors réglons ça.",
 		"text": "Je connais ton quartier, ta voiture, ton téléphone. Tu as de plus en plus à perdre, tu sais. Alors réglons ça.",
 		"voice": "malo"
 	},
 	"malo_43dc9212fa12": {
+		"say": "[calmly] Merci pour la page, l'autre jour. Ah non, c'est vrai : tu as regardé.",
 		"text": "Merci pour la page, l'autre jour. Ah non, c'est vrai : tu as regardé.",
 		"voice": "malo"
 	},
 	"malo_9f35a909b79b": {
+		"say": "[coldly] D'accord. Je note ça.",
 		"text": "D'accord. Je note ça.",
 		"voice": "malo"
 	},
 	"malo_cb3453633395": {
+		"say": "[coldly] Bon. J'y vais moi-même.",
 		"text": "Bon. J'y vais moi-même.",
 		"voice": "malo"
 	},
+	"malo_d1ae449fb393": {
+		"say": "[coldly] Un instant, je note l'heure.",
+		"text": "Un instant, je note l'heure.",
+		"voice": "malo"
+	},
+	"malo_e036c33e179c": {
+		"say": "[coldly] Tu es en avance. C'est rare. Je le note.",
+		"text": "Tu es en avance. C'est rare. Je le note.",
+		"voice": "malo"
+	},
 	"malo_eaddf19aa942": {
+		"say": "[coldly] Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres.",
 		"text": "Alors. Commande de la dernière fois, je t'écoute. Avec les chiffres.",
 		"voice": "malo"
 	},
 	"maryse_30f8c88a9380": {
+		"say": "[warmly] T'es un ange. Tiens, pour ta peine.",
 		"text": "T'es un ange. Tiens, pour ta peine.",
 		"voice": "maryse"
 	},
+	"maryse_5b902d660e5a": {
+		"say": "[warmly] Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir.",
+		"text": "Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir.",
+		"voice": "maryse"
+	},
+	"maryse_69da7cee8daa": {
+		"say": "[warmly] Si tu as besoin de monnaie, la centrale rend tout.",
+		"text": "Si tu as besoin de monnaie, la centrale rend tout.",
+		"voice": "maryse"
+	},
+	"maryse_7361866d2e98": {
+		"say": "[warmly] Les machines du fond sont les plus rapides.",
+		"text": "Les machines du fond sont les plus rapides.",
+		"voice": "maryse"
+	},
+	"maryse_8b95002d0430": {
+		"say": "[warmly] Pense à vider les filtres du séchoir, tout le monde oublie.",
+		"text": "Pense à vider les filtres du séchoir, tout le monde oublie.",
+		"voice": "maryse"
+	},
+	"maryse_d30fe6626720": {
+		"say": "[warmly] La sept fait un bruit bizarre. Je l'ai appelée Ginette.",
+		"text": "La sept fait un bruit bizarre. Je l'ai appelée Ginette.",
+		"voice": "maryse"
+	},
 	"nino_26c802d38165": {
+		"say": "[excited] Livré pile à l'heure. Le client a laissé un pourboire pour toi, et je t'ai pris un sachet de Northern Lights. Tu vois ? Je gère !",
 		"text": "Livré pile à l'heure. Le client a laissé un pourboire pour toi, et je t'ai pris un sachet de Northern Lights. Tu vois ? Je gère !",
 		"voice": "nino"
 	},
 	"nino_cb54674b1d90": {
+		"say": "[excited] Pas besoin de sono. Ce quartier, c'est une chorale.",
 		"text": "Pas besoin de sono. Ce quartier, c'est une chorale.",
 		"voice": "nino"
 	},
 	"nino_ced0aa8478ba": {
+		"say": "[excited] Applaudissez qui vous savez !",
 		"text": "Applaudissez qui vous savez !",
 		"voice": "nino"
 	},
 	"nino_d0d4834d812a": {
+		"say": "[excited] Dis oui d'abord, on s'organise après ! C'est ma devise.",
 		"text": "Dis oui d'abord, on s'organise après ! C'est ma devise.",
 		"voice": "nino"
 	},
 	"nino_ef4d78567133": {
+		"say": "[excited] Alors, on fait quoi ?",
 		"text": "Alors, on fait quoi ?",
 		"voice": "nino"
 	},
 	"nino_f10b4bc21d20": {
+		"say": "[excited] Hé ! L'enceinte de secours, au stand de l'asso, de l'autre côté ! Vite !",
 		"text": "Hé ! L'enceinte de secours, au stand de l'asso, de l'autre côté ! Vite !",
 		"voice": "nino"
 	},
 	"nino_f61f3fbbbda1": {
+		"say": "[excited] Yo ! Nino. Je connais tout le monde ici. Un besoin ? Dis, je gère. Toujours. Enfin… presque toujours.",
 		"text": "Yo ! Nino. Je connais tout le monde ici. Un besoin ? Dis, je gère. Toujours. Enfin… presque toujours.",
 		"voice": "nino"
 	},
+	"pnj_arret_2838a7262bf7": {
+		"say": "[whispers] Plus tard. Par message.",
+		"text": "Plus tard. Par message.",
+		"voice": "pnj_arret"
+	},
+	"pnj_arret_53a3af6d3390": {
+		"say": "[whispers] Tu poses trop de questions.",
+		"text": "Tu poses trop de questions.",
+		"voice": "pnj_arret"
+	},
+	"pnj_arret_5daab8ecfaf1": {
+		"say": "[whispers] On ne se connaît pas. Retiens bien ça.",
+		"text": "On ne se connaît pas. Retiens bien ça.",
+		"voice": "pnj_arret"
+	},
+	"pnj_arret_6ff85639a24c": {
+		"say": "[whispers] Pas ici. Pas maintenant.",
+		"text": "Pas ici. Pas maintenant.",
+		"voice": "pnj_arret"
+	},
+	"pnj_arret_bb7c750b00be": {
+		"say": "[whispers] Le bus a du retard. Comme toujours.",
+		"text": "Le bus a du retard. Comme toujours.",
+		"voice": "pnj_arret"
+	},
+	"pnj_claire_198e01d66c15": {
+		"text": "Vous voulez quelque chose ?",
+		"voice": "pnj_claire"
+	},
+	"pnj_claire_2f50595f75f3": {
+		"text": "On se connaît, non ? Ah, peut-être pas.",
+		"voice": "pnj_claire"
+	},
+	"pnj_claire_616c24576bac": {
+		"say": "[excited] Bonne journée !",
+		"text": "Bonne journée !",
+		"voice": "pnj_claire"
+	},
+	"pnj_claire_6453966c2ce4": {
+		"say": "[thoughtfully] Excusez-moi, on discute…",
+		"text": "Excusez-moi, on discute…",
+		"voice": "pnj_claire"
+	},
+	"pnj_claire_646324b375e6": {
+		"text": "Une seconde, je finis ma phrase.",
+		"voice": "pnj_claire"
+	},
+	"pnj_client_2d0ea0372830": {
+		"text": "J'ai oublié la lessive. Encore.",
+		"voice": "pnj_client"
+	},
+	"pnj_client_8c33ddf0794f": {
+		"text": "Il pleut tous les jours ici, non ?",
+		"voice": "pnj_client"
+	},
+	"pnj_client_c875477923be": {
+		"text": "Vous savez si le séchoir marche ?",
+		"voice": "pnj_client"
+	},
+	"pnj_client_f70e579e3d86": {
+		"text": "Bonne journée à vous.",
+		"voice": "pnj_client"
+	},
+	"pnj_client_f8cdb66c5655": {
+		"text": "Je fais vite, j'ai juste une machine.",
+		"voice": "pnj_client"
+	},
+	"pnj_fleuriste_0d07650532ce": {
+		"say": "[cheerfully] Revenez quand vous voulez !",
+		"text": "Revenez quand vous voulez !",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_fleuriste_12ce3f3ecbab": {
+		"say": "[cheerfully] Les tulipes sont arrivées ce matin.",
+		"text": "Les tulipes sont arrivées ce matin.",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_fleuriste_619a4a0610d4": {
+		"say": "[cheerfully] Un bouquet pour quelqu'un de spécial ?",
+		"text": "Un bouquet pour quelqu'un de spécial ?",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_fleuriste_6dcb0ca8e5a3": {
+		"say": "[cheerfully] Je fais aussi les plantes vertes. Pas de questions.",
+		"text": "Je fais aussi les plantes vertes. Pas de questions.",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_fleuriste_eb0211766636": {
+		"say": "[cheerfully] Les roses rouges, c'est pour les amoureux. Ou les excuses.",
+		"text": "Les roses rouges, c'est pour les amoureux. Ou les excuses.",
+		"voice": "pnj_fleuriste"
+	},
+	"pnj_habituee_103a00b8d66b": {
+		"text": "Maryse est une perle. Une vraie.",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_2825bf45bec7": {
+		"text": "Vous êtes nouveau dans le quartier ?",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_2d0a4c179bfc": {
+		"text": "Ici, je connais toutes les machines par cœur.",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_c6768a8a8bf5": {
+		"text": "La quatre essore mal, prenez la deux.",
+		"voice": "pnj_habituee"
+	},
+	"pnj_habituee_f7fbacefaff3": {
+		"text": "Le dimanche, c'est la cohue.",
+		"voice": "pnj_habituee"
+	},
+	"pnj_hesitant_0532ce43a1d4": {
+		"say": "[hesitantly] Je cherche quelque chose pour ma mère… je ne sais jamais quoi prendre.",
+		"text": "Je cherche quelque chose pour ma mère… je ne sais jamais quoi prendre.",
+		"voice": "pnj_hesitant"
+	},
+	"pnj_hesitant_5cff6472435f": {
+		"say": "[hesitantly] Bon, je vais encore prendre des chocolats.",
+		"text": "Bon, je vais encore prendre des chocolats.",
+		"voice": "pnj_hesitant"
+	},
+	"pnj_hesitant_77e4618ac2e8": {
+		"say": "[hesitantly] Merci, vous êtes gentil.",
+		"text": "Merci, vous êtes gentil.",
+		"voice": "pnj_hesitant"
+	},
+	"pnj_hesitant_7e01a14ce765": {
+		"say": "[hesitantly] Vous en pensez quoi, du jaune ?",
+		"text": "Vous en pensez quoi, du jaune ?",
+		"voice": "pnj_hesitant"
+	},
+	"pnj_hesitant_b49ca9c59d84": {
+		"say": "[hesitantly] Des fleurs, c'est trop banal, non ?",
+		"text": "Des fleurs, c'est trop banal, non ?",
+		"voice": "pnj_hesitant"
+	},
+	"pnj_lena_09501889ee81": {
+		"text": "À la prochaine, prends soin de toi.",
+		"voice": "pnj_lena"
+	},
+	"pnj_lena_2a87b72a9cee": {
+		"text": "J'ai un partiel demain. Souhaite-moi bonne chance.",
+		"voice": "pnj_lena"
+	},
+	"pnj_lena_4efe40762953": {
+		"text": "Je t'attendais.",
+		"voice": "pnj_lena"
+	},
+	"pnj_lena_8636e1f01854": {
+		"text": "Tu veux une galette ? Non ? Tant pis pour toi.",
+		"voice": "pnj_lena"
+	},
+	"pnj_lena_917a9c2f4bbd": {
+		"text": "Sainte-Anne, c'est le plus beau quartier de Rennes. Change pas d'avis.",
+		"voice": "pnj_lena"
+	},
+	"pnj_malik_0c2c158c605f": {
+		"text": "Belle journée pour se promener, hein ?",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_1baf6a2af7d1": {
+		"text": "Vous auriez du feu ? Non ? Pas grave.",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_398073bacdac": {
+		"text": "Je vais au marché, il paraît qu'il y a des fraises.",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_6536b2ed5394": {
+		"say": "[excited] Salut, voisin !",
+		"text": "Salut, voisin !",
+		"voice": "pnj_malik"
+	},
+	"pnj_malik_6f210d2535f6": {
+		"say": "[excited] On se connaît ? Ah non. Bonne journée !",
+		"text": "On se connaît ? Ah non. Bonne journée !",
+		"voice": "pnj_malik"
+	},
+	"pnj_nora_128614ace9fa": {
+		"text": "Je suis là, fais ton affaire.",
+		"voice": "pnj_nora"
+	},
+	"pnj_nora_85093960d3b6": {
+		"text": "T'as vu le coucher de soleil sur la Vilaine ? Magnifique.",
+		"voice": "pnj_nora"
+	},
+	"pnj_nora_87d364aec22d": {
+		"text": "Je bosse demain tôt. Sois rapide la prochaine fois.",
+		"voice": "pnj_nora"
+	},
+	"pnj_nora_b22a054e23db": {
+		"text": "Mes potes te passent le bonjour. Discrètement.",
+		"voice": "pnj_nora"
+	},
+	"pnj_nora_c8d2136bfcda": {
+		"text": "Les quais sont calmes ce soir. J'aime bien.",
+		"voice": "pnj_nora"
+	},
+	"pnj_police_1_36c4c7cebd74": {
+		"say": "[firmly] Restez sur le trottoir, s'il vous plaît.",
+		"text": "Restez sur le trottoir, s'il vous plaît.",
+		"voice": "pnj_police_1"
+	},
+	"pnj_police_1_61b9de73e416": {
+		"say": "[firmly] Un peu de pluie, hein ? Bonne journée.",
+		"text": "Un peu de pluie, hein ? Bonne journée.",
+		"voice": "pnj_police_1"
+	},
+	"pnj_police_1_64b60e72015f": {
+		"say": "[firmly] On fait notre ronde autour de la gare.",
+		"text": "On fait notre ronde autour de la gare.",
+		"voice": "pnj_police_1"
+	},
+	"pnj_police_1_64b8ee1b6def": {
+		"say": "[firmly] Rien à signaler, circulez.",
+		"text": "Rien à signaler, circulez.",
+		"voice": "pnj_police_1"
+	},
+	"pnj_police_1_b5825d0938fb": {
+		"say": "[firmly] Tout va bien ? Parfait.",
+		"text": "Tout va bien ? Parfait.",
+		"voice": "pnj_police_1"
+	},
+	"pnj_police_2_0e30cbd67c7d": {
+		"say": "[calmly] La gare est bondée aujourd'hui, faites attention à vos affaires.",
+		"text": "La gare est bondée aujourd'hui, faites attention à vos affaires.",
+		"voice": "pnj_police_2"
+	},
+	"pnj_police_2_7fb7ac0851a7": {
+		"say": "[calmly] On garde un œil sur le quartier.",
+		"text": "On garde un œil sur le quartier.",
+		"voice": "pnj_police_2"
+	},
+	"pnj_police_2_89aa02ab0e95": {
+		"say": "[calmly] Vous cherchez quelque chose ?",
+		"text": "Vous cherchez quelque chose ?",
+		"voice": "pnj_police_2"
+	},
+	"pnj_police_2_b609af5d73f2": {
+		"say": "[calmly] Pas de souci, circulez.",
+		"text": "Pas de souci, circulez.",
+		"voice": "pnj_police_2"
+	},
+	"pnj_police_2_ba6a2ef7a3dd": {
+		"say": "[calmly] Bonne journée, et prudence.",
+		"text": "Bonne journée, et prudence.",
+		"voice": "pnj_police_2"
+	},
+	"pnj_pressee_2832670e4efe": {
+		"say": "[hurriedly] Laissez-moi passer, s'il vous plaît !",
+		"text": "Laissez-moi passer, s'il vous plaît !",
+		"voice": "pnj_pressee"
+	},
+	"pnj_pressee_72b2a7e1cd72": {
+		"say": "[hurriedly] Pas le temps, vraiment pas le temps !",
+		"text": "Pas le temps, vraiment pas le temps !",
+		"voice": "pnj_pressee"
+	},
+	"pnj_pressee_bee7154bccb5": {
+		"say": "[hurriedly] Pardon, pardon, mon métro est à quai !",
+		"text": "Pardon, pardon, mon métro est à quai !",
+		"voice": "pnj_pressee"
+	},
+	"pnj_pressee_cb751ec37137": {
+		"say": "[hurriedly] Je suis super en retard, désolée !",
+		"text": "Je suis super en retard, désolée !",
+		"voice": "pnj_pressee"
+	},
+	"pnj_pressee_d7593540e885": {
+		"say": "[hurriedly] Ah, il est parti… Génial.",
+		"text": "Ah, il est parti… Génial.",
+		"voice": "pnj_pressee"
+	},
+	"pnj_ruben_18e149846879": {
+		"text": "Ciao. On reste en contact.",
+		"voice": "pnj_ruben"
+	},
+	"pnj_ruben_3019d3c76077": {
+		"text": "Alors, c'est toi ?",
+		"voice": "pnj_ruben"
+	},
+	"pnj_ruben_787a856e399a": {
+		"text": "La gare, c'est mon terrain. Je vois tout passer.",
+		"voice": "pnj_ruben"
+	},
+	"pnj_ruben_ade0fddc82f9": {
+		"text": "On m'a dit du bien de toi. Me déçois pas.",
+		"voice": "pnj_ruben"
+	},
+	"pnj_ruben_c96dcc63fd19": {
+		"text": "Les contrôleurs sont nerveux aujourd'hui. Fais gaffe.",
+		"voice": "pnj_ruben"
+	},
+	"pnj_sam_151b686c53c1": {
+		"text": "J'ai repeint mon appart en vert. Mauvaise idée.",
+		"voice": "pnj_sam"
+	},
+	"pnj_sam_4f6caf6315f8": {
+		"text": "Bonne soirée, et sois prudent.",
+		"voice": "pnj_sam"
+	},
+	"pnj_sam_5604f5db8aa4": {
+		"text": "Tu connais un bon kebab à République ?",
+		"voice": "pnj_sam"
+	},
+	"pnj_sam_7ac492014284": {
+		"say": "[softly] Mon chat a encore vomi sur le canapé.",
+		"text": "Mon chat a encore vomi sur le canapé.",
+		"voice": "pnj_sam"
+	},
+	"pnj_sam_828943922105": {
+		"text": "Pile à l'heure.",
+		"voice": "pnj_sam"
+	},
+	"pnj_theo_1ecc91a9c0a3": {
+		"text": "J'ai un match de foot ce soir, je suis à la bourre.",
+		"voice": "pnj_theo"
+	},
+	"pnj_theo_5b29747d67d1": {
+		"text": "Bon, on se capte plus tard.",
+		"voice": "pnj_theo"
+	},
+	"pnj_theo_9d51c18f4e5b": {
+		"text": "L'esplanade, c'est mon bureau.",
+		"voice": "pnj_theo"
+	},
+	"pnj_theo_de894988d9fa": {
+		"text": "Vite, il y a du monde.",
+		"voice": "pnj_theo"
+	},
+	"pnj_theo_fc306d943d8a": {
+		"text": "Tu stresses toujours comme ça ?",
+		"voice": "pnj_theo"
+	},
+	"pnj_yoann_2f3054d6d58b": {
+		"text": "T'as l'air d'un mec réglo, toi.",
+		"voice": "pnj_yoann"
+	},
+	"pnj_yoann_4d06af16927c": {
+		"text": "J'ai trouvé un vinyle de dingue aux puces.",
+		"voice": "pnj_yoann"
+	},
+	"pnj_yoann_58955e76727c": {
+		"text": "Salut, ça roule ?",
+		"voice": "pnj_yoann"
+	},
+	"pnj_yoann_b18f27c3630f": {
+		"text": "Allez, file, je te retiens pas.",
+		"voice": "pnj_yoann"
+	},
+	"pnj_yoann_ec4cf1d86ccf": {
+		"text": "Ce soir, concert dans un bar. Tu viens ?",
+		"voice": "pnj_yoann"
+	},
 	"police_182ed02a3114": {
+		"say": "[firmly] Hé ! Qu'est-ce que vous lui avez fait ?!",
 		"text": "Hé ! Qu'est-ce que vous lui avez fait ?!",
 		"voice": "police"
 	},
 	"police_3349fa1e1f84": {
+		"say": "[firmly] Contrôle d'identité. Vous avez quelque chose sur vous ?",
 		"text": "Contrôle d'identité. Vous avez quelque chose sur vous ?",
 		"voice": "police"
 	},
 	"police_3c5e8c025a0f": {
+		"say": "[firmly] Vous êtes le jeune de l'autre jour, près du parvis. On se reverra sûrement.",
 		"text": "Vous êtes le jeune de l'autre jour, près du parvis. On se reverra sûrement.",
 		"voice": "police"
 	},
 	"police_42787bed0e66": {
+		"say": "[firmly] Je vous tiens !",
 		"text": "Je vous tiens !",
 		"voice": "police"
 	},
 	"police_4a3d0d77b758": {
+		"say": "[firmly] Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas !",
 		"text": "Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas !",
 		"voice": "police"
 	},
 	"police_8e57ecc8cd6b": {
+		"say": "[firmly] Le braquage, c'était vous. On a tout vu. Vous nous suivez.",
 		"text": "Le braquage, c'était vous. On a tout vu. Vous nous suivez.",
 		"voice": "police"
 	},
 	"police_90f155c49012": {
+		"say": "[firmly] C'est quoi ça, chez vous ?! Plus un geste !",
 		"text": "C'est quoi ça, chez vous ?! Plus un geste !",
 		"voice": "police"
 	},
 	"police_a24eff307702": {
+		"say": "[firmly] On a vu votre culture par la fenêtre. Vous nous suivez.",
 		"text": "On a vu votre culture par la fenêtre. Vous nous suivez.",
 		"voice": "police"
 	},
 	"police_b42011e121d3": {
+		"say": "[firmly] Contrôle de routine. On vous a vu donner quelque chose à ce monsieur.",
 		"text": "Contrôle de routine. On vous a vu donner quelque chose à ce monsieur.",
 		"voice": "police"
 	},
 	"police_d93bcf63ca6c": {
+		"say": "[firmly] Contrôle. Videz vos poches.",
 		"text": "Contrôle. Videz vos poches.",
 		"voice": "police"
 	},
 	"police_ea0de98135f4": {
+		"say": "[firmly] Plus un geste !",
 		"text": "Plus un geste !",
 		"voice": "police"
 	},
 	"police_ef759907afd7": {
+		"say": "[firmly] Bonjour. Vous avez l'air nerveux. Qu'est-ce que vous transportez ?",
 		"text": "Bonjour. Vous avez l'air nerveux. Qu'est-ce que vous transportez ?",
 		"voice": "police"
 	},
 	"yanis_0417d69e4946": {
+		"say": "[warmly] Merci de ne pas me cacher ça. Écoute : ne fais rien toute seule. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?",
 		"text": "Merci de ne pas me cacher ça. Écoute : ne fais rien toute seule. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?",
 		"voice": "yanis"
 	},
 	"yanis_0b010f9b0f09": {
+		"say": "[softly] Rappelle-moi dans trois jours, hein ? Promis ? Même si tu n'as rien à raconter. Surtout si tu n'as rien à raconter.",
 		"text": "Rappelle-moi dans trois jours, hein ? Promis ? Même si tu n'as rien à raconter. Surtout si tu n'as rien à raconter.",
 		"voice": "yanis"
 	},
 	"yanis_0bc7b77ffc4e": {
+		"say": "[warmly] Je commande pour nous deux. Fais-moi confiance.",
 		"text": "Je commande pour nous deux. Fais-moi confiance.",
 		"voice": "yanis"
 	},
 	"yanis_10325173b3f2": {
+		"say": "[warmly] Bon, j'ai un client qui m'attend. Appelle-moi demain, et mange un vrai repas, pas des pâtes à la lueur de ton frigo.",
 		"text": "Bon, j'ai un client qui m'attend. Appelle-moi demain, et mange un vrai repas, pas des pâtes à la lueur de ton frigo.",
 		"voice": "yanis"
 	},
 	"yanis_109d33b26cf2": {
+		"say": "[warmly] Mon balcon : si je sors une chaise, je ne peux plus ouvrir la porte. Mais regarde, avec deux chaises, ça passe, à condition de rentrer le ventre.",
 		"text": "Mon balcon : si je sors une chaise, je ne peux plus ouvrir la porte. Mais regarde, avec deux chaises, ça passe, à condition de rentrer le ventre.",
 		"voice": "yanis"
 	},
 	"yanis_11dfc759f31e": {
+		"say": "[excited] Allez, la mer ! J'ai pris le trépied.",
 		"text": "Allez, la mer ! J'ai pris le trépied.",
 		"voice": "yanis"
 	},
 	"yanis_1508567ed171": {
+		"say": "[warmly] Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"text": "Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"voice": "yanis"
 	},
 	"yanis_1fe2a0a0487b": {
+		"say": "[warmly] Regarde, au bout de la place. Mon balcon : la table bistro, la guirlande. Et deux chaises. La deuxième, c'est la tienne.",
 		"text": "Regarde, au bout de la place. Mon balcon : la table bistro, la guirlande. Et deux chaises. La deuxième, c'est la tienne.",
 		"voice": "yanis"
 	},
 	"yanis_2517ae28495c": {
+		"say": "[warmly] Celle-là, c'est la bonne, je le sens. Je cours moins vite cette fois.",
 		"text": "Celle-là, c'est la bonne, je le sens. Je cours moins vite cette fois.",
 		"voice": "yanis"
 	},
 	"yanis_31432118fe0b": {
+		"say": "[warmly] Merci de ne pas me cacher ça. Écoute : ne fais rien tout seul. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?",
 		"text": "Merci de ne pas me cacher ça. Écoute : ne fais rien tout seul. Et si quelqu'un te menace, tu me le dis avant de prendre le train, d'accord ?",
 		"voice": "yanis"
 	},
 	"yanis_3410e5b587e4": {
+		"say": "[laughs] Tu es mon meilleur ami depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste.",
 		"text": "Tu es mon meilleur ami depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste.",
 		"voice": "yanis"
 	},
 	"yanis_381d85828cd2": {
+		"say": "[warmly] Parfait. Je mets un rappel sur mon téléphone, avec un cœur. Ne te moque pas.",
 		"text": "Parfait. Je mets un rappel sur mon téléphone, avec un cœur. Ne te moque pas.",
 		"voice": "yanis"
 	},
 	"yanis_3a33130de1ac": {
+		"say": "[warmly] Celle-là, c'est la bonne. Je cours moins vite.",
 		"text": "Celle-là, c'est la bonne. Je cours moins vite.",
 		"voice": "yanis"
 	},
 	"yanis_3b0904be312d": {
+		"say": "[softly] Je pensais à toi en rentrant. Tu sais, la nuit où ton père était à l'hôpital, tu m'as dit que tu n'avais pas besoin de moi. J'ai dormi sur ton canapé quand même.",
 		"text": "Je pensais à toi en rentrant. Tu sais, la nuit où ton père était à l'hôpital, tu m'as dit que tu n'avais pas besoin de moi. J'ai dormi sur ton canapé quand même.",
 		"voice": "yanis"
 	},
 	"yanis_3c8cd603f7e3": {
+		"say": "[softly] Alors je n'ai pas à m'inquiéter. Mais promets-moi quand même de m'appeler si ça tourne mal.",
 		"text": "Alors je n'ai pas à m'inquiéter. Mais promets-moi quand même de m'appeler si ça tourne mal.",
 		"voice": "yanis"
 	},
 	"yanis_3cf3c4e31397": {
+		"say": "[warmly] Tu te souviens de le premier soir où vous avez parlé de partir dans le Sud ?",
 		"text": "Tu te souviens de le premier soir où vous avez parlé de partir dans le Sud ?",
 		"voice": "yanis"
 	},
 	"yanis_49feefd6a672": {
+		"say": "[warmly] Ma chaise ? Je ne l'ai même pas encore sortie sur le balcon. À demain, ma vieille.",
 		"text": "Ma chaise ? Je ne l'ai même pas encore sortie sur le balcon. À demain, ma vieille.",
 		"voice": "yanis"
 	},
 	"yanis_4aa62d7626d6": {
+		"say": "[thoughtfully] Si tu le dis… Je te crois. À moitié. Je te connais, tu mens mal quand tu es fatigué.",
 		"text": "Si tu le dis… Je te crois. À moitié. Je te connais, tu mens mal quand tu es fatigué.",
 		"voice": "yanis"
 	},
 	"yanis_4bde8db032ba": {
+		"say": "[excited] T'es là ! T'es vraiment là !",
 		"text": "T'es là ! T'es vraiment là !",
 		"voice": "yanis"
 	},
 	"yanis_573f51fbd7c7": {
+		"say": "[warmly] Tu m'aurais fait pareil. C'est ça, être amis depuis toujours : on ne demande pas la permission pour être là.",
 		"text": "Tu m'aurais fait pareil. C'est ça, être amis depuis toujours : on ne demande pas la permission pour être là.",
 		"voice": "yanis"
 	},
 	"yanis_58dd64f02439": {
+		"say": "[warmly] On est bons. On est toujours bons.",
 		"text": "On est bons. On est toujours bons.",
 		"voice": "yanis"
 	},
 	"yanis_5a7d09346e53": {
+		"say": "[laughs] Ce jour-là va arriver. J'ai accroché ta photo de classe sur mon frigo, avec un aimant en forme de crabe. Tu es à côté du directeur, tu fais une tête affreuse.",
 		"text": "Ce jour-là va arriver. J'ai accroché ta photo de classe sur mon frigo, avec un aimant en forme de crabe. Tu es à côté du directeur, tu fais une tête affreuse.",
 		"voice": "yanis"
 	},
 	"yanis_5bd72ee0bb77": {
+		"say": "[warmly] À toi l'honneur : choisis la musique.",
 		"text": "À toi l'honneur : choisis la musique.",
 		"voice": "yanis"
 	},
 	"yanis_5c7093f11a09": {
+		"say": "[warmly] Tu te rappelles la nuit où on a parlé du Sud pour la première fois ? On avait quinze ans, sur le muret du port. Tu avais dit : « Un jour, on y vivra, et personne ne nous demandera rien. »",
 		"text": "Tu te rappelles la nuit où on a parlé du Sud pour la première fois ? On avait quinze ans, sur le muret du port. Tu avais dit : « Un jour, on y vivra, et personne ne nous demandera rien. »",
 		"voice": "yanis"
 	},
 	"yanis_6caa16f6b80b": {
+		"say": "[excited] Hé ! Pas aujourd'hui, s'il te plaît.",
 		"text": "Hé ! Pas aujourd'hui, s'il te plaît.",
 		"voice": "yanis"
 	},
 	"yanis_6d982f6b884f": {
+		"say": "[excited] Eh, tu m'entends ? Allô ? C'est toi, ma vieille ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
 		"text": "Eh, tu m'entends ? Allô ? C'est toi, ma vieille ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
 		"voice": "yanis"
 	},
 	"yanis_72bd716b8161": {
+		"say": "[warmly] Dernier essai. Après, je porte plainte contre le sable.",
 		"text": "Dernier essai. Après, je porte plainte contre le sable.",
 		"voice": "yanis"
 	},
 	"yanis_742e324b2eeb": {
+		"say": "[warmly] Retardateur, dix secondes. Place-toi à gauche. Non, l'autre gauche.",
 		"text": "Retardateur, dix secondes. Place-toi à gauche. Non, l'autre gauche.",
 		"voice": "yanis"
 	},
 	"yanis_7503acfb43fa": {
+		"say": "[warmly] Merci d'avoir rappelé. Allez, file.",
 		"text": "Merci d'avoir rappelé. Allez, file.",
 		"voice": "yanis"
 	},
 	"yanis_75a25547f65f": {
+		"say": "[warmly] Tu es venu. Je n'étais plus sûr que tu viendrais.",
 		"text": "Tu es venu. Je n'étais plus sûr que tu viendrais.",
 		"voice": "yanis"
 	},
 	"yanis_7c47458d665a": {
+		"say": "[warmly] Menteur. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit.",
 		"text": "Menteur. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit.",
 		"voice": "yanis"
 	},
 	"yanis_7dbd17ef0ef9": {
+		"say": "[warmly] Va dormir. Demain, tu me dis pour le loyer.",
 		"text": "Va dormir. Demain, tu me dis pour le loyer.",
 		"voice": "yanis"
 	},
 	"yanis_80392bffb04b": {
+		"say": "[warmly] Évidemment. Celle qui donne sur la mer. Celle où on n'entend pas le voisin chanter.",
 		"text": "Évidemment. Celle qui donne sur la mer. Celle où on n'entend pas le voisin chanter.",
 		"voice": "yanis"
 	},
 	"yanis_840e70060e0c": {
+		"say": "[warmly] Moi non plus. C'est pour ça que je suis parti avant toi : pour te préparer la place.",
 		"text": "Moi non plus. C'est pour ça que je suis parti avant toi : pour te préparer la place.",
 		"voice": "yanis"
 	},
 	"yanis_85e8b7c06a31": {
+		"say": "[warmly] Deux chaises. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
 		"text": "Deux chaises. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
 		"voice": "yanis"
 	},
 	"yanis_8bc76fe40014": {
+		"say": "[warmly] Tu te souviens de la cour de la rue des Goélands ? On s'était juré que, plus tard, on aurait un appart avec vue sur la mer. Tous les deux. Moi j'ai fait la moitié du chemin, je suis installé à Montpellier.",
 		"text": "Tu te souviens de la cour de la rue des Goélands ? On s'était juré que, plus tard, on aurait un appart avec vue sur la mer. Tous les deux. Moi j'ai fait la moitié du chemin, je suis installé à Montpellier.",
 		"voice": "yanis"
 	},
 	"yanis_8ee72524f54a": {
+		"say": "[laughs] Un million ?! Tu es complètement taré. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi.",
 		"text": "Un million ?! Tu es complètement taré. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi.",
 		"voice": "yanis"
 	},
 	"yanis_90572e05c1b6": {
+		"say": "[thoughtfully] Trois, deux…",
 		"text": "Trois, deux…",
 		"voice": "yanis"
 	},
 	"yanis_9140bffe2a74": {
+		"say": "[warmly] Deux chaises. La verte, au coussin rayé, est celle qu'il t'avait montrée au téléphone la veille d'un loyer. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
 		"text": "Deux chaises. La verte, au coussin rayé, est celle qu'il t'avait montrée au téléphone la veille d'un loyer. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
 		"voice": "yanis"
 	},
 	"yanis_92a80c0eeefe": {
+		"say": "[warmly] Viens, j'ai réservé en terrasse.",
 		"text": "Viens, j'ai réservé en terrasse.",
 		"voice": "yanis"
 	},
 	"yanis_92d44950476a": {
+		"say": "[warmly] Je sais. Je te connais mieux que tu ne te connais. Garde ça en tête : tu n'as pas à faire le fort avec moi.",
 		"text": "Je sais. Je te connais mieux que tu ne te connais. Garde ça en tête : tu n'as pas à faire le fort avec moi.",
 		"voice": "yanis"
 	},
 	"yanis_93667ed32807": {
+		"say": "[thoughtfully] … Salut. T'inquiète. Hier, c'était rien.",
 		"text": "… Salut. T'inquiète. Hier, c'était rien.",
 		"voice": "yanis"
 	},
 	"yanis_94416a4f3588": {
+		"say": "[thoughtfully] Je ne voulais pas t'embêter, mais j'ai lu un article sur Rennes, des histoires de quartiers, de police… Tu me dirais si tu avais un souci, n'est-ce pas ?",
 		"text": "Je ne voulais pas t'embêter, mais j'ai lu un article sur Rennes, des histoires de quartiers, de police… Tu me dirais si tu avais un souci, n'est-ce pas ?",
 		"voice": "yanis"
 	},
 	"yanis_9876cfc13c22": {
+		"say": "[warmly] Dis, c'est quoi, ton objectif, là-bas ? Je veux dire : le vrai.",
 		"text": "Dis, c'est quoi, ton objectif, là-bas ? Je veux dire : le vrai.",
 		"voice": "yanis"
 	},
 	"yanis_998fada622e0": {
+		"say": "[warmly] Je viens de rentrer. Si tu voyais le soleil ici, à sept heures du soir, on dirait que la ville a été repeinte en orange. Je bosse dans un atelier de réparation de vélos, je sens la graisse, mais je suis heureux. Et toi ?",
 		"text": "Je viens de rentrer. Si tu voyais le soleil ici, à sept heures du soir, on dirait que la ville a été repeinte en orange. Je bosse dans un atelier de réparation de vélos, je sens la graisse, mais je suis heureux. Et toi ?",
 		"voice": "yanis"
 	},
 	"yanis_99f77fe3affd": {
+		"say": "[laughs] Alors tu es la vis en trop. Et je t'adore.",
 		"text": "Alors tu es la vis en trop. Et je t'adore.",
 		"voice": "yanis"
 	},
 	"yanis_9aff50b6ff87": {
+		"say": "[warmly] C'est déjà énorme. Un pas à la fois, comme quand on a appris à faire du vélo. Je te tenais la selle, tu te rappelles ? Je ne l'ai jamais lâchée avant que tu me dises de le faire.",
 		"text": "C'est déjà énorme. Un pas à la fois, comme quand on a appris à faire du vélo. Je te tenais la selle, tu te rappelles ? Je ne l'ai jamais lâchée avant que tu me dises de le faire.",
 		"voice": "yanis"
 	},
 	"yanis_9b860e15e748": {
+		"say": "[warmly] Ici, tout le monde me demande qui est le fameux ami dont je parle tout le temps. Mon voisin a même acheté une troisième chaise, au cas où. Je lui ai dit que deux suffiraient. Une pour moi, une pour toi.",
 		"text": "Ici, tout le monde me demande qui est le fameux ami dont je parle tout le temps. Mon voisin a même acheté une troisième chaise, au cas où. Je lui ai dit que deux suffiraient. Une pour moi, une pour toi.",
 		"voice": "yanis"
 	},
 	"yanis_a1cd9a50d9d1": {
+		"say": "[warmly] Ça veut dire « oui » dans ta langue, je sais. Je compte sur toi.",
 		"text": "Ça veut dire « oui » dans ta langue, je sais. Je compte sur toi.",
 		"voice": "yanis"
 	},
 	"yanis_a453e8d46f25": {
+		"say": "[warmly] N'est-ce pas ? Je lui dirai bonjour de ta part.",
 		"text": "N'est-ce pas ? Je lui dirai bonjour de ta part.",
 		"voice": "yanis"
 	},
 	"yanis_a48f35b3f154": {
+		"say": "[warmly] Ma chaise ? Je ne l'ai même pas encore sortie sur le balcon. À demain, vieux.",
 		"text": "Ma chaise ? Je ne l'ai même pas encore sortie sur le balcon. À demain, vieux.",
 		"voice": "yanis"
 	},
 	"yanis_aa3a921ad1c9": {
+		"say": "[warmly] Tu te souviens du meuble qu'on avait monté à deux sans notice, chez ta tante ? Il y avait trois vis en trop. Il tient toujours, d'ailleurs. C'est nous, ce meuble : bancals, mais debout.",
 		"text": "Tu te souviens du meuble qu'on avait monté à deux sans notice, chez ta tante ? Il y avait trois vis en trop. Il tient toujours, d'ailleurs. C'est nous, ce meuble : bancals, mais debout.",
 		"voice": "yanis"
 	},
 	"yanis_ac750e23bdd6": {
+		"say": "[thoughtfully] Je voulais juste te montrer. Enfin… demain, si t'as le temps.",
 		"text": "Je voulais juste te montrer. Enfin… demain, si t'as le temps.",
 		"voice": "yanis"
 	},
 	"yanis_b24016e952f3": {
+		"say": "[warmly] Demain, c'est ton loyer, hein ? Je dis rien. Je voulais juste entendre ta voix.",
 		"text": "Demain, c'est ton loyer, hein ? Je dis rien. Je voulais juste entendre ta voix.",
 		"voice": "yanis"
 	},
 	"yanis_b5685c25933d": {
+		"say": "[warmly] Tu la vois mieux, en vrai ?",
 		"text": "Tu la vois mieux, en vrai ?",
 		"voice": "yanis"
 	},
 	"yanis_b59a1e00d630": {
+		"say": "[softly] Tu viens de me faire pleurer dans un atelier de vélos. Merci. Je raccroche avant de dire une bêtise.",
 		"text": "Tu viens de me faire pleurer dans un atelier de vélos. Merci. Je raccroche avant de dire une bêtise.",
 		"voice": "yanis"
 	},
 	"yanis_b703e22e1e64": {
+		"say": "[warmly] Merci de me le dire. C'est comme ça qu'on fait depuis qu'on a six ans : on se dit les choses, même quand ça fait mal.",
 		"text": "Merci de me le dire. C'est comme ça qu'on fait depuis qu'on a six ans : on se dit les choses, même quand ça fait mal.",
 		"voice": "yanis"
 	},
 	"yanis_b941b87a9bf0": {
+		"say": "[warmly] Dernier essai. Cette fois, je pars au premier bip.",
 		"text": "Dernier essai. Cette fois, je pars au premier bip.",
 		"voice": "yanis"
 	},
 	"yanis_bdb59162d677": {
+		"say": "[excited] Retardateur, dix secondes ! Bouge pas !",
 		"text": "Retardateur, dix secondes ! Bouge pas !",
 		"voice": "yanis"
 	},
 	"yanis_bebb15185c2a": {
+		"say": "[warmly] Le carnet. L'écharpe verte. C'est lui, hein ?",
 		"text": "Le carnet. L'écharpe verte. C'est lui, hein ?",
 		"voice": "yanis"
 	},
 	"yanis_c4e3d1ee8514": {
+		"say": "[warmly] Assieds-toi, je reviens pas sur le continent pour te voir debout.",
 		"text": "Assieds-toi, je reviens pas sur le continent pour te voir debout.",
 		"voice": "yanis"
 	},
 	"yanis_c92f3f709975": {
+		"say": "[excited] Ah, t'as rappelé ! Attends, attends, bouge pas.",
 		"text": "Ah, t'as rappelé ! Attends, attends, bouge pas.",
 		"voice": "yanis"
 	},
 	"yanis_c945a25b17f2": {
+		"say": "[warmly] Menteuse. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit.",
 		"text": "Menteuse. Je te connais depuis la maternelle, tu fais la même voix que le jour où tu as caché ton bulletin sous mon lit.",
 		"voice": "yanis"
 	},
 	"yanis_d4fe01ded906": {
+		"say": "[laughs] Un million ?! Tu es complètement tarée. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi.",
 		"text": "Un million ?! Tu es complètement tarée. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi.",
 		"voice": "yanis"
 	},
 	"yanis_d76357d23c07": {
+		"say": "[laughs] Tu es ma meilleure amie depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste.",
 		"text": "Tu es ma meilleure amie depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste.",
 		"voice": "yanis"
 	},
 	"yanis_d8e993063c0e": {
+		"say": "[warmly] On était libres. Ce n'est pas pareil. Je veux que tu le sois de nouveau.",
 		"text": "On était libres. Ce n'est pas pareil. Je veux que tu le sois de nouveau.",
 		"voice": "yanis"
 	},
 	"yanis_e608baf6ed74": {
+		"say": "[warmly] Malo, pose ça.",
 		"text": "Malo, pose ça.",
 		"voice": "yanis"
 	},
 	"yanis_eab7b14a0a6a": {
+		"say": "[excited] Enfin ! Je commençais à parler tout seul.",
 		"text": "Enfin ! Je commençais à parler tout seul.",
 		"voice": "yanis"
 	},
 	"yanis_eec8b12014ae": {
+		"say": "[warmly] Merci à toi d'avoir décroché. À demain.",
 		"text": "Merci à toi d'avoir décroché. À demain.",
 		"voice": "yanis"
 	},
 	"yanis_ef995d48f25b": {
+		"say": "[thoughtfully] Attends, je retourne le téléphone… Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"text": "Attends, je retourne le téléphone… Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"voice": "yanis"
 	},
 	"yanis_f068a40f4138": {
+		"say": "[excited] Eh, tu m'entends ? Allô ? C'est toi, mon vieux ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
 		"text": "Eh, tu m'entends ? Allô ? C'est toi, mon vieux ! Attends, je baisse la musique. Trois semaines sans nouvelles : depuis la maternelle, c'est un record. Tu galères encore avec ton loyer, hein ?",
 		"voice": "yanis"
 	},
 	"yanis_f7a22223fff2": {
+		"say": "[softly] Un million, c'est un chiffre, pour moi. Ce que je veux, moi, c'est que tu arrives vivant. Tu entends ? Vivant, et avec le sourire. Le reste, on s'en fiche.",
 		"text": "Un million, c'est un chiffre, pour moi. Ce que je veux, moi, c'est que tu arrives vivant. Tu entends ? Vivant, et avec le sourire. Le reste, on s'en fiche.",
 		"voice": "yanis"
 	},
 	"yanis_f850f80e3074": {
+		"say": "[warmly] Alors fais-le, ce million. Mais fais-le en un seul morceau.",
 		"text": "Alors fais-le, ce million. Mais fais-le en un seul morceau.",
 		"voice": "yanis"
 	},
 	"yanis_f9f4d152a669": {
+		"say": "[warmly] Raconte-moi quand tu pourras. Je ne te force pas. Mais je suis là, d'accord ?",
 		"text": "Raconte-moi quand tu pourras. Je ne te force pas. Mais je suis là, d'accord ?",
 		"voice": "yanis"
 	},
 	"yanis_fd62dc4f07b6": {
+		"say": "[thoughtfully] Je te crois. T'as jamais tenu parole… sauf les fois où ça comptait vraiment. Et celle-là compte.",
 		"text": "Je te crois. T'as jamais tenu parole… sauf les fois où ça comptait vraiment. Et celle-là compte.",
 		"voice": "yanis"
 	}

@@ -79,7 +79,7 @@ def main():
         if voice not in cfg["voices"]:
             print("  pas de voix ElevenLabs pour « %s » : %s ignorée" % (voice, key))
             continue
-        todo.append((key, voice, line["text"]))
+        todo.append((key, voice, line.get("say", line["text"])))   # « say » : texte avec indications d'émotion (eleven_v3)
     total = sum(len(t) for _, _, t in todo)
     print("%d réplique(s) à générer, %d caractères" % (len(todo), total))
     if args.dry_run or not todo:

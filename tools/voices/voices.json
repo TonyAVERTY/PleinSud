@@ -62,6 +62,110 @@
 				"NEjemlRxgWmL5ZGJetsB"
 			],
 			"name": "Clientes, commerçantes, passantes : Mylene, Émilie, Lucie, Marine, Claire"
+		},
+		"pnj_arret": {
+			"voice_id": "wyZnrAs18zdIj8UgFSV8",
+			"name": "Martin (grave) : l'inconnu de l'arrêt"
+		},
+		"pnj_nora": {
+			"voice_id": "lvQdCgwZfBuOzxyV5pxu",
+			"name": "Audia : Nora"
+		},
+		"pnj_theo": {
+			"voice_id": "Xgb3SR8idOHy8scGICeJ",
+			"name": "Kevin : Théo"
+		},
+		"pnj_lena": {
+			"voice_id": "Ka6yOFdNGhzFuCVW6VyO",
+			"name": "Emma : Léna"
+		},
+		"pnj_yoann": {
+			"voice_id": "GPAQQPp9dazaB2bl4zg9",
+			"name": "Victor : Yoann"
+		},
+		"pnj_sam": {
+			"voice_id": "uOw88F5bjqRiVuZLhXEA",
+			"name": "Victoria : Sam"
+		},
+		"pnj_ruben": {
+			"voice_id": "1EmYoP3UnnnwhlJKovEy",
+			"name": "Anthony : Ruben"
+		},
+		"pnj_police_1": {
+			"voice_id": "E4GQ42zEV1kwul03Bl16",
+			"name": "Nic : l'agent de la patrouille"
+		},
+		"pnj_police_2": {
+			"voice_id": "3C1zYzXNXNzrB66ON8rj",
+			"name": "Jade : l'agente de la patrouille"
+		},
+		"pnj_pressee": {
+			"voice_id": "6FXyooAOTqUK8m2HWm32",
+			"name": "Marine : la passante pressée"
+		},
+		"pnj_habituee": {
+			"voice_id": "YxrwjAKoUKULGd0g8K9Y",
+			"name": "Lucie : l'habituée de la laverie"
+		},
+		"pnj_client": {
+			"voice_id": "kKgyAHjGAbeWHCNd7qoC",
+			"name": "Augustin : le client de la laverie"
+		},
+		"pnj_claire": {
+			"voice_id": "NEjemlRxgWmL5ZGJetsB",
+			"name": "Claire : la passante qui discute"
+		},
+		"pnj_malik": {
+			"voice_id": "NyxenPOqNyllHIzSoPbJ",
+			"name": "Theo : Malik"
+		},
+		"pnj_fleuriste": {
+			"voice_id": "WQKwBV2Uzw1gSGr69N8I",
+			"name": "Mylene : la fleuriste"
+		},
+		"pnj_hesitant": {
+			"voice_id": "kENkNtk0xyzG09WW40xE",
+			"name": "Marcel : le passant hésitant"
+		},
+		"foule_m0": {
+			"voice_id": "eOwAMwUJEGkP44SKOXIH",
+			"name": "Julien : passant"
+		},
+		"foule_m1": {
+			"voice_id": "5Qfm4RqcAer0xoyWtoHC",
+			"name": "Maxime : passant"
+		},
+		"foule_m2": {
+			"voice_id": "1a3lMdKLUcfcMtvN772u",
+			"name": "Antoine : passant"
+		},
+		"foule_m3": {
+			"voice_id": "DbbNuBL7lf62XwY7arQb",
+			"name": "Hugo from Paris : passant"
+		},
+		"foule_m4": {
+			"voice_id": "rgFgMEXfdGwXCYio7I0J",
+			"name": "Olivier : passant"
+		},
+		"foule_f0": {
+			"voice_id": "HuLbOdhRlvQQN8oPP0AJ",
+			"name": "Claire : passante"
+		},
+		"foule_f1": {
+			"voice_id": "fBpCO0Kf0krKLYGOu65w",
+			"name": "Émilie : passante"
+		},
+		"foule_f2": {
+			"voice_id": "m5U7XCsc8v988k2RJAqN",
+			"name": "Manon : passante"
+		},
+		"foule_f3": {
+			"voice_id": "McVZB9hVxVSk3Equu8EH",
+			"name": "Audrey : passante"
+		},
+		"foule_f4": {
+			"voice_id": "FvmvwvObRqIHojkEGh5N",
+			"name": "Chicadi : passante"
 		}
 	}
 }
