@@ -39,7 +39,7 @@ const DEFS := {
 	},
 	"recrue": {
 		"title": "Kev cherche du boulot", "from": "Dylan", "danger": 1, "act": 2, "min_day": 8, "pay": [40, 60], "hot_from": 1, "once": true,
-		"offer": "Kev, un petit du quartier, veut bosser. Il t'attend à {s0} ({z0}). Passe le prendre, et livre avec lui un premier colis à {s1} ({z1}) pour voir s'il tient la route. S'il assure, il livre pour toi : 25 % par vente.",
+		"offer": "Kev, un petit du quartier, veut bosser : retrouve-le à {s0} ({z0}). Passe le prendre, et livre avec lui un premier colis à {s1} ({z1}) pour voir s'il tient la route. S'il assure, il livre pour toi : 25 % par vente.",
 		"steps": [
 			{"target": "store:cafe,librairie", "text": "Retrouve Kev à {s0} ({z0}).", "done": "Kev : « C'est toi ? Dylan m'a parlé de toi. On y va. »", "verb": "Retrouver Kev"},
 			{"target": "store:epicerie,boulangerie", "text": "Livre le colis à {s1} ({z1}) avec Kev. Évite les patrouilles.", "done": "Kev : « Facile. Je livre pour toi quand tu veux. »\nKev livrera désormais tes commandes (25 % par vente).", "verb": "Livrer le colis"},
