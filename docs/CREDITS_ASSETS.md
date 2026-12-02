@@ -80,4 +80,4 @@ Sons de Joseph Sardin, BigSoundBank (https://bigsoundbank.com), diffusés en CC0
 Les autres sons du jeu (cagettes, voix des passants, musique et chœur du concert, coupure de la sono, vent, papier, carnet…) sont synthétisés par `scripts/audio_gen.gd`.
 
 ## Voix des personnages
-- `assets/voices/*.mp3` : voix françaises générées avec ElevenLabs (modèle eleven_multilingual_v2, abonnement Creator, usage commercial autorisé), à partir des répliques du jeu (`tools/voices/manifest.json`) et de la distribution `tools/voices/voices.json`.
+- `assets/voices/*.mp3` : voix françaises générées avec ElevenLabs (modèle eleven_v3, voix de la bibliothèque dont certaines premium, abonnement Creator, usage commercial autorisé), à partir des répliques du jeu (`tools/voices/manifest.json`) et de la distribution `tools/voices/voices.json`.
