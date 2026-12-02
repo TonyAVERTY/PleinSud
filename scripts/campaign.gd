@@ -122,6 +122,7 @@ var contracts: Dictionary = _contract_defaults()   # contrats de quartier : offr
 var missions: Dictionary = {}          # missions de découverte : id -> {"state": "active" | "done", "step", "day", "done_day"}
 var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
+var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
 var opening := {"loic": false, "outside": false}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
 
 
@@ -491,6 +492,20 @@ func skip_opening(day: int) -> void:
 		build_daily(day)
 
 
+func add_heat(zone: String, n: int) -> int:
+	# La police a vu quelque chose dans ce quartier : la chaleur monte (elle redescend chaque nuit).
+	heat[zone] = clampi(int(heat.get(zone, 0)) + n, 0, 100)
+	return int(heat[zone])
+
+
+func heat_of(zone: String) -> int:
+	return int(heat.get(zone, 0))
+
+
+static func heat_label(h: int) -> String:
+	return "calme" if h < 20 else ("surveillé" if h < 50 else ("chaud" if h < 80 else "brûlant"))
+
+
 func first_sale_done() -> bool:
 	for k in customers:
 		if int(customers[k]["deliveries"]) > 0:
@@ -832,7 +847,7 @@ func malo_choice(action: String, day: int) -> Dictionary:
 		"malo_ignore":
 			malo["conflict"] = mini(100, int(malo["conflict"]) + 10)
 			decide("malo_ignored", day, "Tu as laissé tomber la plainte de Malo.")
-			return {"ok": true, "text": "Tu laisses tomber. Malo ne répondra pas, mais il a noté."}
+			return {"ok": true, "text": "Tu laisses tomber."}
 	return {"ok": false, "text": ""}
 
 
@@ -849,12 +864,12 @@ func malo_meeting(option: String, day: int) -> Dictionary:
 				malo["resolved"] = true
 				malo["stage"] = 0
 				decide("malo_resolved", day, "Le conflit avec Malo est réglé.")
-			return {"ok": true, "text": "Malo ouvre son carnet, rature une ligne. « D'accord. Je note ça. »"}
+			return {"ok": true, "text": "« D'accord. Je note ça. »"}
 		"explain":
 			malo["conflict"] = maxi(0, int(malo["conflict"]) - 10)
 			decide("malo_meet_explain", day, "Tu as expliqué ta journée chargée à Malo.")
 			malo["history"].append({"day": day, "text": "Tu lui as expliqué que tu étais {débordé|débordée}."})
-			return {"ok": true, "text": "Malo hoche la tête. « Débordé n'est pas une excuse, mais je comprends. »"}
+			return {"ok": true, "text": "« Débordé n'est pas une excuse, mais je comprends. »"}
 		"mock":
 			malo["conflict"] = mini(100, int(malo["conflict"]) + 35)
 			customers["malo"]["trust"] = maxf(0.0, float(customers["malo"]["trust"]) - 30.0)
@@ -862,7 +877,7 @@ func malo_meeting(option: String, day: int) -> Dictionary:
 			malo["history"].append({"day": day, "text": "Tu t'es moqué de lui devant les passants. Il a rangé son carnet sans un mot."})
 			malo["stage"] = maxi(int(malo["stage"]), 1)
 			malo["resolved"] = false
-			return {"ok": true, "text": "Les passants rient. Malo rougit, range son carnet et s'éloigne sans un mot."}
+			return {"ok": true, "text": "« … »"}
 	return {"ok": false, "text": ""}
 
 
@@ -909,6 +924,10 @@ func _malo_tick(day: int) -> void:
 func new_day(day: int) -> Array:
 	var ev := settle(day)
 	opening["loic"] = true            # volets jamais ouverts le jour 1 : les commandes reprennent normalement
+	for z in heat.keys():
+		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY)
+		if int(heat[z]) == 0:
+			heat.erase(z)
 	if act < 2 and day >= B.ACT2_DAY and rent_paid_count >= 1:
 		act = 2
 		ev.append("Acte 2 : « Tout le monde se connaît ».")
@@ -1610,7 +1629,7 @@ func decline_departure(day: int) -> void:
 func _departure_day(day: int, ev: Array) -> void:
 	if departure_ready(day):
 		offer_departure(day)
-		ev.append("Yanis te propose une date pour venir dans le Sud.")
+		ev.append("Message de Yanis : une date pour venir dans le Sud.")
 
 
 func last_evening(day: int, minutes: float) -> bool:
@@ -1771,7 +1790,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -1851,6 +1870,11 @@ func from_dict(d: Dictionary) -> void:
 	# partie neuve (état vide) : le début de partie reste à jouer ; ancienne sauvegarde : il est derrière
 	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
 	_merge(opening, d.get("opening", {}))
+	heat = {}
+	var hd: Variant = d.get("heat", {})
+	if typeof(hd) == TYPE_DICTIONARY:
+		for z in hd:
+			heat[str(z)] = clampi(int(hd[z]), 0, 100)
 	curtains_closed = bool(d.get("curtains_closed", false))
 	windows_broken = (d.get("windows_broken", []) as Array).duplicate()
 	var p: Variant = d.get("pot", null)

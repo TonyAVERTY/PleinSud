@@ -93,7 +93,7 @@ func start() -> void:
 	state()["state"] = "flying"              # commencée : un rechargement ne la rejoue pas (voir Campaign.settle_events)
 	log.append("rafale")
 	if _near(14.0):
-		game.ui.toast("Une rafale traverse le parvis. Malo : « Non… pas celle-là. »", 4.5)
+		game.ui.toast("Malo : « Non… pas celle-là. »", 4.5)
 	var mot: NpcMotion = game.world.motion_of.get("malo")
 	if mot != null:
 		mot.interest = page
@@ -181,7 +181,7 @@ func give_back() -> void:
 	# Boîte de dialogue plutôt qu'une carte plein écran : on voit Malo pendant qu'il tente de garder son sérieux.
 	game._attend("malo", 8.0)
 	game._malo_gesture("g_notebook", "notebook")
-	game.open_dialog("Malo", "Malo reprend la page sans un mot. Il la lisse du plat de la main, la glisse dans le carnet. « Tu n'as rien lu. »",
+	game.open_dialog("Malo", "« Tu n'as rien lu. »",
 		[{"label": "« Le banc, il est vraiment mouillé des deux côtés. »", "do": "malo_page_rire"}], false)
 	log.append("rendue")
 	_end("rapportee")
@@ -192,7 +192,7 @@ func laugh() -> void:
 	if mot != null:
 		mot.shake_head()
 	game._attend("malo", 5.0)
-	game.ui.toast("Malo se retient une seconde, puis éclate de rire. « Deux sur cinq. C'est généreux. » Il referme son carnet d'un coup sec.", 7.0)
+	game.ui.toast("Malo : « Deux sur cinq. C'est généreux. »", 7.0)
 	GameSettings.play_sfx("carnet")
 
 
@@ -211,7 +211,7 @@ func _malo_fetches() -> void:
 	game.life.set_routine("malo", game.life.get_agent("malo").routine)
 	log.append("Malo va la chercher")
 	if _near(16.0):
-		game.ui.toast("Malo soupire, traverse le parvis et va ramasser sa page lui-même.", 5.0)
+		game.ui.toast("Malo : « Bon. J'y vais moi-même. »", 5.0)
 
 
 func _end(outcome: String) -> void:

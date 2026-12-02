@@ -5,6 +5,8 @@ const Inventory := preload("res://scripts/inventory.gd")
 
 const SPEED := 4.2
 const SPRINT_SPEED := 6.8
+const CARRY_SPEED := 2.6          # en portant quelqu'un sur l'épaule : ni sprint ni saut
+var carrying := false
 const STEP_HEIGHT := 0.36      # marche, bordure ou petit obstacle qu'on enjambe sans sauter
 const STAMINA_DRAIN := 0.25     # par seconde de sprint : 4 s d'effort
 const STAMINA_REGEN := 0.2      # par seconde au repos : 5 s pour tout récupérer
@@ -455,15 +457,17 @@ func _physics_process(delta: float) -> void:
 		if exhausted and stamina >= STAMINA_RESTART:
 			exhausted = false
 	_update_crouch(delta)
-	if crouching:
+	if crouching or carrying:
 		run = false
 	sprinting = run
 	var spd := CROUCH_SPEED if crouching else (SPRINT_SPEED if run else SPEED)
+	if carrying:
+		spd = minf(spd, CARRY_SPEED)
 	velocity.x = dir.x * spd
 	velocity.z = dir.z * spd
 	if is_on_floor():
 		velocity.y = 0.0
-		if controls_enabled and not crouching and Input.is_action_just_pressed("jump"):
+		if controls_enabled and not crouching and not carrying and Input.is_action_just_pressed("jump"):
 			velocity.y = JUMP_SPEED
 	else:
 		velocity.y -= GRAVITY * delta

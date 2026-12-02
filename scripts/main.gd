@@ -18,6 +18,7 @@ const MapPlan := preload("res://scripts/map_plan.gd")
 const Missions := preload("res://scripts/missions.gd")
 const Contracts := preload("res://scripts/contracts.gd")
 const Voices := preload("res://scripts/voices.gd")
+const Stage := preload("res://scripts/stage.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
 var hero_name := "Alex"        # prénom choisi à la création
@@ -26,6 +27,9 @@ var creator: Control
 
 const INTERACT_DIST := 2.4
 const HIT_DIST := 2.0
+const KO_HITS := 4                 # coups pour qu'un passant tombe KO
+const KO_SECONDS := 150.0          # il reste au sol deux heures et demie de jeu, puis se relève
+const CARRY_REACH := 1.9           # distance pour soulever un corps au sol
 const MENU_SCENE := "res://scenes/menu.tscn"
 
 # vie et combats
@@ -43,7 +47,6 @@ const ARREST_CONTACT := 2.0       # distance à laquelle l'agent te tient
 const ARREST_HOLD := 3.0          # secondes collé à toi avant l'arrestation
 const WINDOW_SPY_SECONDS := 1.2   # temps passé devant une fenêtre dégagée avant d'apercevoir les plants
 const DOOR_BREACH_SECONDS := 1.5
-const SEARCH_CHANCE := 0.25       # parler à un policier avec de la weed sur soi : 1 chance sur 4 d'être fouillé
 const SEARCH_FINE := 80
 const ARREST_FINE := 150
 const ARREST_MINUTES := 180.0
@@ -110,7 +113,7 @@ var offers := {
 		"reply": "Impeccable, merci, belle beuh. Je dirai à des amis que tu existes. Enfin… pas trop fort.",
 		"talk": "Nora : « Je suis là, fais ton affaire. »",
 		"hit": "Nora : « Hé ! Tu t'es cru où ? »",
-		"angry": "Nora hurle et se jette sur toi !",
+		"angry": "Nora : « Tu te crois où, là ?! »",
 		"knife": "",
 	},
 	"theo": {
@@ -123,7 +126,7 @@ var offers := {
 		"reply": "Livraison de beuh reçue. Pas mal. J'espère que tu n'as pas pris de photos, hein.",
 		"talk": "Théo : « Vite, il y a du monde. »",
 		"hit": "Théo : « Eh, tout le monde regarde ! »",
-		"angry": "Théo serre les poings et fonce sur toi !",
+		"angry": "Théo : « Ok. Tu l'auras cherché. »",
 		"knife": "",
 	},
 	"lena": {
@@ -136,7 +139,7 @@ var offers := {
 		"reply": "Merci, c'est exactement ce qu'on m'avait dit de toi.",
 		"talk": "Léna : « Je t'attendais. »",
 		"hit": "Léna : « Hé, doucement ! »",
-		"angry": "Léna crie et te saute dessus !",
+		"angry": "Léna : « Arrête ! Ça va pas, non ?! »",
 		"knife": "",
 	},
 	"yoann": {
@@ -149,7 +152,7 @@ var offers := {
 		"reply": "Nickel. Je passerai le mot, promis.",
 		"talk": "Yoann : « Salut, ça roule ? »",
 		"hit": "Yoann : « Eh, c'est quoi ton problème ? »",
-		"angry": "Yoann s'énerve et fonce sur toi !",
+		"angry": "Yoann : « Tu veux te battre ? Vas-y ! »",
 		"knife": "",
 	},
 	"sam": {
@@ -162,7 +165,7 @@ var offers := {
 		"reply": "Parfait, tu as ma confiance. À bientôt.",
 		"talk": "Sam : « Pile à l'heure. »",
 		"hit": "Sam : « Eh, qu'est-ce qui te prend ? »",
-		"angry": "Sam hurle et se jette sur toi !",
+		"angry": "Sam : « Lâche-moi ! LÂCHE-MOI ! »",
 		"knife": "",
 	},
 	"ruben": {
@@ -175,7 +178,7 @@ var offers := {
 		"reply": "Reçu, merci. Tu as de la clientèle qui te recommande, ça se voit.",
 		"talk": "Ruben : « Alors, c'est toi ? »",
 		"hit": "Ruben : « Calme-toi ! »",
-		"angry": "Ruben serre les poings et fonce sur toi !",
+		"angry": "Ruben : « Grosse erreur. »",
 		"knife": "",
 	},
 	"malo": {
@@ -188,7 +191,7 @@ var offers := {
 		"reply": "Weed reçue et notée. Je te laisse un avis dans mon carnet.",
 		"talk": "Malo : « Un instant, je note l'heure. »",
 		"hit": "Malo : « Voilà, c'est noté. Dans mon carnet. »",
-		"angry": "Malo serre son carnet et se jette sur toi !",
+		"angry": "Malo : « Ça, je le note. Et je te le fais payer. »",
 		"knife": "",
 	},
 	"arret": {
@@ -241,6 +244,7 @@ var _spy_cd := 0.0
 var spy_warnings := 0             # avertissements du guet par la fenêtre (agent qui regarde sans intervenir)
 var _chase_on := false
 var _chase_arrested := false
+var _search_cop := ""
 var _arrest_contract := false     # arrestation pendant un contrat risqué (colis, braquage)
 var _rob := {}                     # braquage en cours : {"t", "point", "tick"}
 var _arrest_plant := false
@@ -264,6 +268,8 @@ var playtime := 0.0
 var t := 0.0
 var interaction_text := ""
 var hits := {}
+var ko := {}                       # passant KO -> secondes avant qu'il se relève
+var carried_body := ""             # passant porté sur l'épaule ("" = personne)
 var health := MAX_HEALTH
 var day := 1
 var minutes := START_MINUTES
@@ -279,6 +285,7 @@ var life: StreetLife                # pilote unique des passants et des patrouil
 var gares: GaresLife                # scènes de la rue de Gares (scripts/gares_life.gd)
 var quartiers: QuartiersLife        # vie des autres quartiers (scripts/quartiers_life.gd)
 var sounds: WorldSounds              # sons placés dans la rue, à l'endroit de l'action (scripts/world_sounds.gd)
+var stage: Node                     # mise en scène : les personnages agissent, les dialogues ne gardent que la parole
 var epi_stage: EpiStage              # l'épilogue joué dans le décor : repas, retardateur, Malo (scripts/epi_stage.gd)
 var _epi_photo_tex: ImageTexture     # la photo réussie du troisième essai, vraiment prise par le téléphone
 var yanis_chair: YanisChair         # l'appel remis à demain, la deuxième chaise (scripts/yanis_chair.gd)
@@ -338,6 +345,10 @@ func _ready() -> void:
 	yanis_chair.name = "ChaiseDeYanis"
 	add_child(yanis_chair)
 	yanis_chair.setup(self)
+	stage = Stage.new()
+	stage.name = "MiseEnScene"
+	add_child(stage)
+	stage.setup(self)
 	epi_stage = EpiStage.new()
 	epi_stage.name = "MiseEnSceneEpilogue"
 	add_child(epi_stage)
@@ -1069,12 +1080,17 @@ func _check_events() -> void:
 	if not _can_act():
 		return
 	if zone == "republique" and int(camp.police["level"]) == 2 and camp.police["control_pending"] and not camp.police["control_done"]:
-		open_dialog("Contrôle de police", "Une patrouille barre le quai. « Contrôle d'identité. Vous avez quelque chose sur vous ? » Les passants ralentissent pour regarder.",
+		stage.approach("police_1", 2.4, 1.5)
+		stage.approach("police_2", 2.0, 2.4)
+		stage.onlookers(player.global_position, 14.0, 8.0)
+		open_dialog("Contrôle de police", "« Contrôle d'identité. Vous avez quelque chose sur vous ? »",
 			[{"label": "Présenter tes papiers calmement.", "do": "police_ctrl:calm"}, {"label": "Dire que tu n'as rien du tout.", "do": "police_ctrl:lie"}], false)
 		return
 	if zone == "gares" and camp.malo_return_pending(day):
 		var cost := camp.malo_return_cost()
-		open_dialog("Malo", "Malo t'attend devant ton immeuble, carnet fermé. Il connaît ton quartier, ta voiture, ton téléphone. « Tu as de plus en plus à perdre, tu sais. Alors réglons ça. »",
+		stage.approach("malo", 1.3, 1.6, 14.0)
+		stage.gesture("malo", "g_notebook")
+		open_dialog("Malo", "« Je connais ton quartier, ta voiture, ton téléphone. Tu as de plus en plus à perdre, tu sais. Alors réglons ça. »",
 			[{"label": "Te payer %s pour en finir." % Campaign.fmt(cost), "do": "malo_ret:pay"},
 				{"label": "Te redire que je suis désolé.", "do": "malo_ret:sorry"},
 				{"label": "Tu ne me fais pas peur.", "do": "malo_ret:defy"},
@@ -1184,7 +1200,7 @@ func _yc_end() -> void:
 	_yc = {}
 	_refresh()
 	if camp.can_confide() and not bool(camp.departure["told"]):
-		open_dialog("Yanis · appel", "Yanis a senti ta voix tendue. « Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas {seul|seule} avec ça. »",
+		open_dialog("Yanis · appel", "« Ta voix… Qu'est-ce qui se passe ? Dis-moi tout, je ne te laisse pas {seul|seule} avec ça. »",
 			[{"label": "Lui montrer le dernier message de Malo.", "do": "confide_yes"}, {"label": "Ne rien dire.", "do": "confide_no"}], false)
 
 
@@ -1451,9 +1467,14 @@ func attack() -> String:
 	var k := _look_target(HIT_DIST)
 	if k == "":
 		return "miss"
+	if ko.has(k):
+		return "miss"                      # déjà au sol
 	hits[k] = int(hits.get(k, 0)) + 1
 	world.hit_npc(k, player.global_position)
 	GameSettings.play_sfx("hit")
+	if koable(k) and int(hits[k]) >= KO_HITS:
+		_knock_out(k)
+		return "ko"
 	var L: Dictionary = _lines(k)
 	if epilogue and (k == "yanis" or k == "mtp_malo"):
 		ui.toast("Yanis : « Hé ! Pas aujourd'hui, s'il te plaît. »", 3.0)
@@ -1465,8 +1486,9 @@ func attack() -> String:
 		angry = true
 	if cop:
 		camp.police["assaults"] = int(camp.police["assaults"]) + 1
+		camp.add_heat(zone, Balance.HEAT_HIT_COP)
 		if not camp.has_decision("hit_police"):
-			camp.decide("hit_police", day, "Tu as frappé un policier : il a sorti son arme.")
+			camp.decide("hit_police", day, "Tu as frappé un policier : il veut t'arrêter.")
 		if not npc_ai.has(k):
 			ui.toast(str(L["angry"]), 3.5)
 			GameSettings.play_sfx("nope")
@@ -1487,8 +1509,136 @@ func attack() -> String:
 		if not camp.has_decision("hit_" + k):
 			camp.decide("hit_" + k, day, "Tu as frappé %s." % ("Inès" if k == "ines" else "Nino"))
 	if angry:
-		_anger(k, armed, cop)
+		if cop:
+			_anger(k, false, false, true)      # hors scène, un agent frappé t'arrête : pas de tir
+		else:
+			_anger(k, armed)
 	return "hit"
+
+
+# ---------- coups : un passant finit KO, on peut le porter ----------
+
+func search_chance() -> float:
+	# Plus le quartier est chaud, plus un agent à qui tu parles avec de la weed sur toi te fouille.
+	return lerpf(Balance.SEARCH_CHANCE_MIN, Balance.SEARCH_CHANCE_MAX, camp.heat_of(zone) / 100.0)
+
+
+func koable(k: String) -> bool:
+	# seuls les passants tombent KO (les personnages de l'histoire et la police non)
+	return k.begins_with("foule_") or k.begins_with("pieton_")
+
+
+func _knock_out(k: String) -> void:
+	_calm(k)
+	hits[k] = 0
+	ko[k] = KO_SECONDS
+	world.set_ko(k, true)
+	GameSettings.play_sfx("hurt")
+	camp.police["assaults"] = int(camp.police["assaults"]) + 1
+	if not camp.has_decision("ko_passant"):
+		camp.decide("ko_passant", day, "Tu as mis un passant KO.")
+	ui.toast("KO. [%s] : le porter." % GameSettings.key_text("interact"), 4.0)
+	if _police_witness(world.actor(k).global_position, "Patrouille : « Hé ! Qu'est-ce que vous lui avez fait ?! »"):
+		camp.add_heat(zone, Balance.HEAT_KO)
+
+
+func _police_witness(at: Vector3, line: String) -> bool:
+	# Un agent qui voit la scène (même règle de vue que la zone au sol) vient t'arrêter.
+	var seen := false
+	for key in ["police_1", "police_2"]:
+		var a: Node3D = world.actor(key)
+		if a == null or not a.is_visible_in_tree() or npc_ai.has(key):
+			continue
+		if police_can_see(key, at, ARREST_SIGHT * 2.0):
+			_anger(key, false, false, true)
+			seen = true
+	if seen:
+		GameSettings.play_sfx("siren")
+		ui.toast(line, 5.0)
+	return seen
+
+
+func ko_near() -> String:
+	# Corps au sol devant le joueur, à portée de main.
+	var best := ""
+	var bd := CARRY_REACH
+	var fwd: Vector3 = player.look_dir()
+	fwd.y = 0.0
+	for k in ko:
+		if k == carried_body:
+			continue
+		var a: Node3D = world.actor(k)
+		if a == null or not a.is_visible_in_tree():
+			continue
+		var to: Vector3 = a.global_position - player.global_position
+		to.y = 0.0
+		if to.length() < bd and (to.length() < 0.6 or fwd.normalized().dot(to.normalized()) > 0.3):
+			bd = to.length()
+			best = k
+	return best
+
+
+func carry(k: String) -> bool:
+	if carried_body != "" or not ko.has(k):
+		return false
+	carried_body = k
+	player.carrying = true
+	GameSettings.play_sfx("click")
+	ui.toast("Tu le charges sur ton épaule. [%s] : le déposer." % GameSettings.key_text("interact"), 4.0)
+	return true
+
+
+func drop_carried() -> bool:
+	if carried_body == "":
+		return false
+	var k := carried_body
+	carried_body = ""
+	player.carrying = false
+	var fwd: Vector3 = player.look_dir()
+	fwd.y = 0.0
+	var at: Vector3 = find_free_position(player.global_position + fwd.normalized() * 0.9)
+	world.lay_down(k, at)
+	GameSettings.play_sfx("click")
+	return true
+
+
+func _update_ko(delta: float) -> void:
+	for k in ko.keys():
+		ko[k] = float(ko[k]) - delta
+		if float(ko[k]) > 0.0:
+			continue
+		if k == carried_body:
+			drop_carried()
+		ko.erase(k)
+		world.set_ko(k, false)
+		var a: Node3D = world.actor(k)
+		if a != null and a.global_position.distance_to(player.global_position) < 15.0:
+			ui.toast("Passant : « Aïe… ma tête… »", 3.5)
+	if carried_body != "":
+		var n: Node3D = world.actor(carried_body)
+		if n == null:
+			carried_body = ""
+			player.carrying = false
+			return
+		# sur l'épaule : allongé en travers, derrière la tête du joueur
+		var yaw: float = player.rotation.y
+		var back := Vector3(sin(yaw), 0.0, cos(yaw))
+		n.rotation = Vector3(-PI / 2.0, yaw + PI / 2.0, 0.0)
+		var shoulder: Vector3 = player.global_position + Vector3(0, 1.35, 0) + back * 0.3
+		n.global_position = shoulder - n.global_transform.basis.y * 0.85
+		# un agent qui te voit porter quelqu'un vient t'arrêter
+		_carry_watch -= delta
+		if _carry_watch <= 0.0:
+			_carry_watch = 0.5
+			if _arrest_cd <= 0.0:
+				for key in ["police_1", "police_2"]:
+					if not npc_ai.has(key) and police_can_see(key, player.global_position, ARREST_SIGHT):
+						_police_witness(player.global_position, "Patrouille : « Posez cette personne ! Tout de suite ! »")
+						camp.add_heat(zone, Balance.HEAT_CARRY)
+						break
+
+
+var _carry_watch := 0.0
 
 
 func _anger(key: String, armed: bool, gun := false, arrest := false, breach := false) -> void:
@@ -1668,7 +1818,7 @@ func _update_npcs(delta: float) -> void:
 					camp.door["open"] = true
 					world.set_door(true)
 					GameSettings.play_sfx("hit")
-					ui.toast("Le policier ouvre ta porte !", 3.0)
+					ui.toast("Patrouille : « Police ! On entre ! »", 3.0)
 					blocked = false
 		if dist > 0.01:
 			n.rotation.y = atan2(-to.x, -to.z)
@@ -1693,7 +1843,7 @@ func _update_npcs(delta: float) -> void:
 				var before := float(st.get("catch", 0.0))
 				st["catch"] = before + delta
 				if before <= 0.0:
-					ui.toast("Il t'attrape par la manche ! Écarte-toi vite !", 2.5)
+					ui.toast("Patrouille : « Je vous tiens ! »\nÉcarte-toi vite !", 2.5)
 				if float(st["catch"]) >= ARREST_HOLD:
 					_arrest()
 					return
@@ -1764,11 +1914,19 @@ func _clear_view(from: Vector3, to: Vector3, ignore: Node) -> bool:
 			return true
 		var col: Object = hit["collider"]
 		var pane: Node = (col as Node).get_parent() if col is Node else null
-		if pane != null and pane.has_meta("glass_x"):
+		if pane != null and pane.has_meta("glass_x") and not glass_opaque(pane):
 			origin = hit["position"] + (to - origin).normalized() * 0.1
 			continue
 		return false
 	return false
+
+
+func glass_opaque(pane: Node) -> bool:
+	# Une fenêtre du studio derrière des volets ou des rideaux fermés ne laisse pas passer le regard.
+	var sx: float = float(pane.get_meta("glass_x"))
+	if not world.window_panes.has(sx):
+		return false
+	return not camp.shutters_open or camp.curtains_closed
 
 
 func _set_pursuit(state: String) -> void:
@@ -1888,9 +2046,7 @@ func _check_arrest(delta: float) -> void:
 		var a: Node3D = world.actor(key)
 		if a == null or npc_ai.has(key) or not a.is_visible_in_tree():
 			continue
-		var d: Vector3 = a.global_position - player.global_position
-		d.y = 0.0
-		if d.length() <= ARREST_SIGHT and not _wall_blocks(a.global_position, player.global_position):
+		if police_can_see(key, player.global_position, ARREST_SIGHT):
 			seen = true
 	if seen:
 		_sight_t += delta
@@ -1900,53 +2056,79 @@ func _check_arrest(delta: float) -> void:
 		_sight_t = 0.0
 		_arrest_cd = 60.0
 		camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
+		camp.add_heat(zone, Balance.HEAT_SEEN_WEED)
 		if not camp.has_decision("police_saw_weed"):
 			camp.decide("police_saw_weed", day, "Une patrouille t'a vu avec de la weed en main.")
 		for key in ["police_1", "police_2"]:
 			_anger(key, false, false, true)
 		GameSettings.play_sfx("siren")
 		if hot_job:
-			ui.toast("« Vous, là ! C'est quoi, ce carton ? Ne bougez pas ! » Les deux agents courent vers toi. Sème-les, ou le colis est perdu.", 8.0)
+			ui.toast("Patrouille : « Vous, là ! C'est quoi, ce carton ? Ne bougez pas ! »\nSème-les, ou le colis est perdu.", 8.0)
 		else:
-			ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
+			ui.toast("Patrouille : « Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! »\nRange ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
+
+
+const VISION_RAYS := 96              # rayons du champ de vue dessiné au sol (même calcul que la détection)
+const VISION_H := 1.3                # hauteur des rayons : buste de l'agent vers buste du joueur
+const VISION_EDGE := 0.09
+
+
+func police_can_see(key: String, point: Vector3, radius: float) -> bool:
+	# Ce que l'agent voit, au sol comme pour la détection : à portée, et aucun mur entre lui et le point
+	# (les vitres laissent passer le regard). La zone dessinée au sol est exactement l'ensemble de ces points.
+	var cop: Node3D = world.actor(key)
+	if cop == null:
+		return false
+	var flat := Vector2(point.x - cop.global_position.x, point.z - cop.global_position.z)
+	if flat.length() > radius:
+		return false
+	if flat.length() < 0.05:
+		return true
+	var from := Vector3(cop.global_position.x, cop.global_position.y + VISION_H, cop.global_position.z)
+	var to := Vector3(point.x, cop.global_position.y + VISION_H, point.z)
+	return _clear_view(from, to, player)
+
+
+func vision_reach(key: String, angle: float, radius: float) -> float:
+	# Distance jusqu'où l'agent voit dans une direction (premier mur opaque, ou la portée).
+	var cop: Node3D = world.actor(key)
+	if cop == null:
+		return 0.0
+	var dir := Vector3(cos(angle), 0.0, sin(angle))
+	var from := Vector3(cop.global_position.x, cop.global_position.y + VISION_H, cop.global_position.z)
+	var to := from + dir * radius
+	var space := player.get_world_3d().direct_space_state
+	var origin := from
+	for i in range(4):
+		var q := PhysicsRayQueryParameters3D.create(origin, to, 1, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return radius
+		var col: Object = hit["collider"]
+		var pane: Node = (col as Node).get_parent() if col is Node else null
+		if pane != null and pane.has_meta("glass_x") and not glass_opaque(pane):
+			origin = hit["position"] + dir * 0.1
+			continue
+		var hp: Vector3 = hit["position"]
+		return Vector2(hp.x - from.x, hp.z - from.z).length()
+	return radius
 
 
 func _build_police_rings() -> void:
-	# Cercle au sol autour de chaque patrouilleur : distance à laquelle il repère de la weed en main (ARREST_SIGHT).
+	# Champ de vue au sol autour de chaque patrouilleur, coupé par les murs : là où il te verrait.
 	for key in ["police_1", "police_2"]:
 		var cop: Node3D = world.actor(key)
 		if cop == null:
 			continue
-		var root := Node3D.new()
+		var root := MeshInstance3D.new()
 		root.name = "VisionPolice"
-		root.position = Vector3(0, 0.085, 0)
-		cop.add_child(root)
-		var disc := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = ARREST_SIGHT
-		cm.bottom_radius = ARREST_SIGHT
-		cm.height = 0.004
-		cm.radial_segments = 64
-		cm.rings = 1
-		disc.mesh = cm
+		root.top_level = true
+		root.mesh = ArrayMesh.new()
+		root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var dm := _ring_material(0.10)
-		disc.material_override = dm
-		root.add_child(disc)
-		var edge := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = ARREST_SIGHT - 0.09
-		tm.outer_radius = ARREST_SIGHT
-		tm.rings = 64
-		tm.ring_segments = 3
-		edge.mesh = tm
-		edge.scale = Vector3(1.0, 0.02, 1.0)
 		var em := _ring_material(0.55)
-		edge.material_override = em
-		root.add_child(edge)
-		for mi in [disc, edge]:
-			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_rings[key] = {"root": root, "disc": dm, "edge": em, "a_disc": 0.10, "a_edge": 0.55, "r": NEAR_AWARE}
-		root.scale = Vector3(NEAR_AWARE / ARREST_SIGHT, 1.0, NEAR_AWARE / ARREST_SIGHT)
+		cop.add_child(root)
+		_rings[key] = {"root": root, "disc": dm, "edge": em, "r": NEAR_AWARE, "t": 0.0, "reach": PackedFloat32Array()}
 	# zones devant les fenêtres du studio (où un agent qui passe voit le plant si volets et rideaux sont ouverts)
 	for sx in [-1.9, 1.9]:
 		var zn := MeshInstance3D.new()
@@ -1986,16 +2168,72 @@ func _update_police_rings() -> void:
 	for key in _rings:
 		var r: Dictionary = _rings[key]
 		var cop: Node3D = world.actor(key)
-		var root: Node3D = r["root"]
+		var root: MeshInstance3D = r["root"]
 		root.visible = cop != null and cop.is_visible_in_tree() and not npc_ai.has(key) and not epilogue
 		if not root.visible:
 			continue
 		r["r"] = lerpf(float(r["r"]), target_r, 0.12)
-		var k: float = float(r["r"]) / ARREST_SIGHT
-		root.scale = Vector3(k, 1.0, k)
 		var col := Color(1.0, 0.2, 0.15) if danger else Color(1.0, 0.75, 0.2)
 		(r["disc"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.11 if danger else 0.06)
 		(r["edge"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.65 if danger else 0.4)
+		r["t"] = float(r["t"]) - get_process_delta_time()
+		if float(r["t"]) <= 0.0:
+			r["t"] = 0.08
+			_rebuild_vision(key)
+
+
+func _rebuild_vision(key: String) -> void:
+	# Éventail de rayons : chaque bord s'arrête au premier mur, comme le regard de l'agent.
+	var r: Dictionary = _rings[key]
+	var cop: Node3D = world.actor(key)
+	var root: MeshInstance3D = r["root"]
+	var rad := float(r["r"])
+	var reach := PackedFloat32Array()
+	reach.resize(VISION_RAYS)
+	for i in range(VISION_RAYS):
+		reach[i] = vision_reach(key, TAU * float(i) / float(VISION_RAYS), rad)
+	r["reach"] = reach
+	r["center"] = cop.global_position
+	root.global_transform = Transform3D(Basis.IDENTITY, Vector3(cop.global_position.x, cop.global_position.y + 0.085, cop.global_position.z))
+	var fan := PackedVector3Array()
+	var edge := PackedVector3Array()
+	for i in range(VISION_RAYS):
+		var j := (i + 1) % VISION_RAYS
+		var a0 := TAU * float(i) / float(VISION_RAYS)
+		var a1 := TAU * float(j) / float(VISION_RAYS)
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		var p0: Vector3 = d0 * reach[i]
+		var p1: Vector3 = d1 * reach[j]
+		fan.append_array([Vector3.ZERO, p1, p0])
+		var q0: Vector3 = d0 * maxf(0.0, reach[i] - VISION_EDGE)
+		var q1: Vector3 = d1 * maxf(0.0, reach[j] - VISION_EDGE)
+		edge.append_array([q0, p1, p0, q0, q1, p1])
+	var am := ArrayMesh.new()
+	for pts in [fan, edge]:
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = pts
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(0, r["disc"])
+	am.surface_set_material(1, r["edge"])
+	root.mesh = am
+
+
+func vision_covers(key: String, point: Vector3) -> bool:
+	# Le point est-il dans la zone dessinée au sol ? (sert aux tests : dessin = détection)
+	if not _rings.has(key) or (_rings[key]["reach"] as PackedFloat32Array).is_empty():
+		return false
+	var r: Dictionary = _rings[key]
+	var c: Vector3 = r["center"]
+	var v := Vector2(point.x - c.x, point.z - c.z)
+	var ang := fposmod(atan2(v.y, v.x), TAU)
+	var f := ang / TAU * float(VISION_RAYS)
+	var i := int(floor(f)) % VISION_RAYS
+	var j := (i + 1) % VISION_RAYS
+	var reach: PackedFloat32Array = r["reach"]
+	var lim := lerpf(reach[i], reach[j], f - floor(f))
+	return v.length() <= lim
 
 
 func _check_window_spy(delta: float) -> void:
@@ -2036,7 +2274,7 @@ func _check_window_spy(delta: float) -> void:
 		return
 	if not camp.has_decision("police_saw_plant"):
 		camp.decide("police_saw_plant", day, "Un agent a vu ton plant par la fenêtre du studio.")
-	_anger(spotter, false, true, false, true)
+	_anger(spotter, false, false, true, true)        # il entre pour t'arrêter (pas de tir hors scène)
 	GameSettings.play_sfx("siren")
 	ui.toast("Policier : « C'est quoi ça, chez vous ?! Plus un geste ! »", 5.0)
 
@@ -2058,6 +2296,8 @@ func _update_chase_music() -> void:
 
 
 func _arrest() -> void:
+	if carried_body != "":
+		drop_carried()
 	_chase_arrested = true
 	_arrest_plant = false
 	for k in npc_ai:
@@ -2065,15 +2305,19 @@ func _arrest() -> void:
 			_arrest_plant = true
 	_calm_all()
 	var carried := inventory.count("brume")
-	var txt := "Le policier te plaque contre le mur. « Vous aviez %d unité(s) sur vous. Vous nous suivez. » Garde à vue, amende, et la marchandise saisie." % carried
+	for k2 in ["police_1", "police_2"]:
+		var cp: Node3D = world.actor(k2)
+		if cp != null and cp.global_position.distance_to(player.global_position) < 4.0:
+			stage.face_player(k2, 6.0, "g_take")
+	var txt := "« Vous aviez %d unité(s) sur vous. Vous nous suivez. »\nGarde à vue, amende, et la marchandise saisie." % carried
 	_arrest_contract = camp.contract_hot()
 	if _arrest_contract:
 		var robbed: bool = (Contracts.DEFS[camp.contract_id()] as Dictionary).has("rob")
-		txt = "Le policier te plaque contre le mur. « %s Vous nous suivez. » Garde à vue, amende%s." % [
+		txt = "« %s Vous nous suivez. »\nGarde à vue, amende%s." % [
 			"Le braquage, c'était vous. On a tout vu." if robbed else "Et ce carton, il est à qui ? On va l'ouvrir ensemble.",
 			", et le butin rendu" if robbed else ", et le colis saisi"]
 	if _arrest_plant:
-		txt = "Le policier te plaque contre le mur. « On a vu votre culture par la fenêtre. Vous nous suivez. » Garde à vue, amende, et le plant détruit."
+		txt = "« On a vu votre culture par la fenêtre. Vous nous suivez. »\nGarde à vue, amende, et le plant détruit."
 	open_dialog("Arrestation", txt, [{"label": "Suivre sans résister.", "do": "arrest_go"}], false)
 
 
@@ -2111,8 +2355,10 @@ func _arrest_sequence() -> void:
 
 
 func _search(_key: String) -> void:
+	_search_cop = _key
 	_attend(_key, 4.0, "g_hand_out")
-	open_dialog("Fouille", "« Contrôle. Videz vos poches. » Il fouille ton sac, ta veste, ton téléphone. Autour de toi, les passants ralentissent.",
+	stage.onlookers(player.global_position, 12.0, 8.0)
+	open_dialog("Fouille", "« Contrôle. Videz vos poches. »",
 		[{"label": "Te laisser fouiller.", "do": "search_go"}], false)
 
 
@@ -2153,6 +2399,8 @@ func _wake_up(toast_text: String) -> void:
 
 
 func _die() -> void:
+	if carried_body != "":
+		drop_carried()
 	if fitting_open:
 		player.apply_outfit(camp.wardrobe_worn)
 		_fitting_exit()
@@ -2302,6 +2550,11 @@ func interact() -> String:
 	# "sale", "nosale", "talk" ou "".
 	if not _can_act():
 		return ""
+	if carried_body != "":
+		return "drop" if drop_carried() else ""
+	var kn := ko_near()
+	if kn != "":
+		return "carry" if carry(kn) else ""
 	var th := _look_thing()
 	if th.is_empty():
 		return ""
@@ -2484,12 +2737,26 @@ func _play_cards(list: Array, final: Callable, idx := 0) -> void:
 
 
 func _epi_arrival() -> void:
+	# Yanis agit (il court, fait signe, s'approche) ; le texte ne garde que sa parole.
 	var tone := camp.tone()
+	var y: Node3D = world.actor("yanis")
+	if y != null:
+		var near: Vector3 = player.global_position + (y.global_position - player.global_position).normalized() * 1.2
+		match tone:
+			"high":
+				stage.walk_to("yanis", near, 4.0)
+			"mid":
+				stage.face_player("yanis", 5.0, "g_wave")
+			_:
+				stage.face_player("yanis", 5.0)
+				var ym: NpcMotion = world.motion_of.get("yanis")
+				if ym != null:
+					ym.nod()
 	var txt: String = {
-		"high": "Yanis court vers toi sur le quai et te soulève du sol. « T'es là ! T'es vraiment là ! »",
-		"mid": "Yanis t'attend au bout du quai, grand sourire. « Enfin ! Je commençais à parler tout seul. »",
-		"low": "Yanis t'attend, un peu raide, puis son visage s'ouvre. « Tu es {venu|venue}. Je n'étais plus sûr que tu viendrais. »"}[tone]
-	open_dialog("Montpellier · gare Saint-Roch", txt + " Le ciel est immense, l'air sent le sel et le goudron chaud.",
+		"high": "« T'es là ! T'es vraiment là ! »",
+		"mid": "« Enfin ! Je commençais à parler tout seul. »",
+		"low": "« Tu es {venu|venue}. Je n'étais plus sûr que tu viendrais. »"}[tone]
+	open_dialog("Montpellier · gare Saint-Roch", txt,
 		[{"label": "Le serrer dans tes bras.", "do": "epi:arrive:warm"}, {"label": "« Tu as grossi, le Sud te réussit. »", "do": "epi:arrive:joke"}], false)
 
 
@@ -2519,10 +2786,14 @@ func _epi_meal(n: int) -> void:
 		mem = str(camp.memories[0])
 	match n:
 		0, 1:
-			open_dialog("La terrasse", "Yanis commande pour deux sans regarder la carte. « Fais-moi confiance. » Les assiettes arrivent, bruyantes, parfumées d'huile d'olive.",
+			stage.gesture("yanis", "g_wave")
+			open_dialog("La terrasse", "« Je commande pour nous deux. Fais-moi confiance. »",
 				[{"label": "Le laisser faire.", "do": "epi:meal:2"}, {"label": "« Tu as toujours eu mauvais goût. »", "do": "epi:meal:2"}], false)
 		2:
-			open_dialog("La terrasse", "« Tu te souviens de %s ? » Il rit déjà en le disant." % mem,
+			var ymm: NpcMotion = world.motion_of.get("yanis")
+			if ymm != null:
+				ymm.nod()
+			open_dialog("La terrasse", "« Tu te souviens de %s ? »" % mem,
 				[{"label": "En rire aux larmes.", "do": "epi:meal:3"}, {"label": "« Merci d'avoir attendu. »", "do": "epi:meal:3_warm"}], false)
 		3:
 			if not bool(yanis_chair.state().get("mtp", false)) and yanis_chair.mtp_dialog():
@@ -2603,7 +2874,8 @@ func _epi_take(n: int) -> void:
 func _epi_photo() -> void:
 	var a := int(epi["attempt"])
 	if a == 0:
-		open_dialog("La plage", "Yanis plante le trépied dans le sable. « Retardateur, dix secondes. Place-toi à gauche. Non, l'autre gauche. »", [{"label": "Te placer et sourire.", "do": "epi:photo_fail:1"}], false)
+		stage.gesture("yanis", "g_beckon")
+		open_dialog("La plage", "« Retardateur, dix secondes. Place-toi à gauche. Non, l'autre gauche. »", [{"label": "Te placer et sourire.", "do": "epi:photo_fail:1"}], false)
 	elif a == 1:
 		open_dialog("La plage", "« Celle-là, c'est la bonne, je le sens. Je cours moins vite cette fois. »", [{"label": "Se mettre en place.", "do": "epi:photo_fail:2"}], false)
 	else:
@@ -2641,7 +2913,7 @@ func _epi_third() -> void:
 
 
 func _epi_car() -> void:
-	open_dialog("La voiture de Yanis", "Yanis démarre. « À toi l'honneur : choisis la musique. »",
+	open_dialog("La voiture de Yanis", "« À toi l'honneur : choisis la musique. »",
 		[{"label": "La radio locale, fenêtres ouvertes.", "do": "epi:music:radio"}, {"label": "Sa playlist d'il y a dix ans.", "do": "epi:music:playlist"},
 			{"label": "Rien : le bruit de la mer suffit.", "do": "epi:music:silence"}], false)
 
@@ -2809,9 +3081,9 @@ func talk_extra(id: String) -> String:
 			# de la weed sur toi : le policier te soupçonne, et 1 chance sur 4 de passer à la fouille
 			_attend(id, 4.0)
 			camp.police["suspicion"] = int(camp.police["suspicion"]) + 1
-			ui.toast("Policier : « %s. Vous avez l'air {nerveux|nerveuse}. Qu'est-ce que vous transportez ? » Il te détaille de la tête aux pieds." % greet, 5.0)
+			ui.toast("Policier : « %s. Vous avez l'air {nerveux|nerveuse}. Qu'est-ce que vous transportez ? »" % greet, 5.0)
 			GameSettings.play_sfx("nope")
-			if _roll(SEARCH_CHANCE):
+			if _roll(search_chance()):
 				_search(id)
 			return "police"
 		var lines := [
@@ -2853,7 +3125,7 @@ func talk_extra(id: String) -> String:
 		return "pieton"
 	if id == "yanis":
 		ui.toast({"arrive": "Yanis : « Viens, la terrasse est par là ! »", "meal": "Yanis : « Assieds-toi, j'ai commandé pour deux. »", "beach": "Yanis : « Direction la plage, j'ai pris le trépied. »",
-			"car": "Yanis : « On rentre ? Je te laisse choisir la musique. »"}.get(str(epi.get("step", "")), "Yanis sourit."), 4.0)
+			"car": "Yanis : « On rentre ? Je te laisse choisir la musique. »"}.get(str(epi.get("step", "")), "Yanis : « Profite. On a tout le temps, maintenant. »"), 4.0)
 		return "yanis"
 	if id == "ines":
 		_ines_talk()
@@ -3092,6 +3364,16 @@ func _play_voice(voice: String, text: String) -> void:
 		_voice_player.play()
 
 
+func say_line(text: String) -> void:
+	# Réplique affichée hors dialogue (« Nom : « … » ») : la voix du personnage, si elle existe.
+	if dialog_open:
+		return
+	var who := Voices.speaker_of_line(text)
+	if who == "" or Voices.voice_of(who) == "":
+		return
+	_play_voice(Voices.voice_of(who), text.substr(text.find("«")))
+
+
 func voice_playing() -> bool:
 	return _voice_player != null and _voice_player.playing
 
@@ -3140,6 +3422,8 @@ func _cine_end_if_idle() -> void:
 
 
 func _cine_end() -> void:
+	if stage != null:
+		stage.release_all()
 	if _voice_player != null:
 		_voice_player.stop()
 	if ui.cinematic():
@@ -3244,6 +3528,8 @@ func _do(action: String) -> void:
 		"rest":
 			_rest(float(arg))
 		"search_go":
+			if _search_cop != "":
+				stage.gesture(_search_cop, "g_take")          # il fouille : le geste se voit
 			var carried := inventory.count("brume")
 			camp.reconcile(carried, day)
 			camp.take(camp.total_qty(), -1)
@@ -3295,7 +3581,8 @@ func _do(action: String) -> void:
 			camp.friends["nino"]["scene"] = true
 			camp.decide("nino_scene", day, "Un moment sur la terrasse avec Nino, sans rien vendre.")
 			camp.memories.append("la terrasse de Sainte-Anne avec Nino, à regarder les gens passer")
-			ui.toast("Nino te raconte quatre vies imaginaires pour quatre inconnus, et vous riez jusqu'à ce que le serveur vous demande de baisser. Rien à gagner, rien perdu.", 9.0)
+			stage.face_player("nino", 8.0, "g_hand_out")
+			ui.toast("Nino : « Lui, là ? Espion à la retraite. Elle ? Championne de pétanque. Et le monsieur au chapeau… il fuit sa belle-mère depuis 1998. »", 9.0)
 		"friend_help":
 			_friend_help(arg)
 		"alone_respect":
@@ -3303,7 +3590,7 @@ func _do(action: String) -> void:
 			ui.toast("Tu respectes sa demande. Il ne t'écrira plus pour commander.", 5.0)
 		"alone_ignore":
 			camp.left_alone_choice(arg, false, day)
-			ui.toast("Tu continues. Il le notera.", 4.0)
+			ui.toast("Tu continues.", 4.0)
 		"malo_refund", "malo_meet", "malo_promise", "malo_ignore":
 			var r := camp.malo_choice(a, day)
 			ui.toast(str(r["text"]), 6.0)
@@ -3324,7 +3611,9 @@ func _do(action: String) -> void:
 			malo_page.laugh()
 		"malo_m":
 			var r2 := camp.malo_meeting(arg, day)
-			ui.toast(str(r2["text"]), 7.0)
+			ui.toast(("Malo : " if str(r2["text"]).begins_with("«") else "") + str(r2["text"]), 7.0)
+			if arg == "mock":
+				stage.onlookers(player.global_position, 12.0, 6.0)     # les passants se retournent
 			var mm: NpcMotion = world.motion_of.get("malo")
 			if mm != null:
 				match arg:
@@ -3383,17 +3672,17 @@ func _do(action: String) -> void:
 			_plant_second(arg)
 		"confide_yes":
 			camp.confide(day)
-			ui.toast("Yanis lit le message, blême. « Ne bouge pas. Dis-moi à quoi il ressemble. » Tu décris l'écharpe verte et le carnet qu'il ne quitte jamais.", 9.0)
+			ui.toast("Yanis : « … Ne bouge pas. Dis-moi à quoi il ressemble. »\nTu lui décris l'écharpe verte et le carnet qu'il ne quitte jamais.", 9.0)
 		"confide_no":
 			camp.decide("silent_yanis", day, "Tu n'as rien dit à Yanis des menaces de Malo.")
-			ui.toast("Tu dis que tout va bien. Yanis n'insiste pas, mais il ne te croit qu'à moitié.", 6.0)
+			ui.toast("Tu dis que tout va bien.\nYanis : « D'accord. Je te crois… à moitié. »", 6.0)
 		"depart_yes":
 			camp.accept_departure(day)
 			_snapshot_depart()
 			ui.toast("Date fixée : jour %d. Ta partie est sauvegardée. La veille au soir, tu auras une dernière soirée libre." % int(camp.departure["day"]), 8.0)
 		"depart_no":
 			camp.decline_departure(day)
-			ui.toast("Tu préfères continuer encore un peu. Yanis dit qu'il attend, « mais pas éternellement ».", 7.0)
+			ui.toast("Tu préfères continuer encore un peu.\nYanis : « J'attends. Mais pas éternellement. »", 7.0)
 		"train_go":
 			_start_epilogue()
 		"epi":
@@ -3440,7 +3729,7 @@ func _friend_help(who: String) -> void:
 		f["trust"] = int(f["trust"]) + 1
 		f["last_help"] = day
 		f["locked_until"] = day + 1
-		msg = "Inès livre pour toi, à l'heure, sans histoire : +%s (−%s pour elle)." % [Campaign.fmt(int(res["gain"])), Campaign.fmt(fee)]
+		msg = "Inès : « Livré, à l'heure, sans histoire. »\n+%s (−%s pour elle)." % [Campaign.fmt(int(res["gain"])), Campaign.fmt(fee)]
 		_deliver_effects(k, res, false)
 	else:
 		var helps := int(f["helps"])
@@ -3460,7 +3749,7 @@ func _friend_help(who: String) -> void:
 			var res3 := camp.complete(k, now, day)
 			camp.money += 15
 			camp.ingredients["phare"] = int(camp.ingredients.get("phare", 0)) + 1
-			msg = "Nino livre pile à l'heure. Il t'a même rapporté un pourboire (+15 €) et un sachet de graines de Northern Lights. « Tu vois ? Je gère ! »"
+			msg = "Nino : « Livré pile à l'heure. Le client a laissé un pourboire pour toi, et je t'ai pris un sachet de Northern Lights. Tu vois ? Je gère ! »\n+15 €, 1 graine de Northern Lights."
 			camp.decide("nino_fiable", day, "Nino s'est montré étonnamment fiable.")
 			_deliver_effects(k, res3, false)
 		f["helps"] = int(f["helps"]) + 1
@@ -3829,6 +4118,7 @@ func _discover(z: String, announce: bool) -> void:
 # ---------- début de partie : Loïc, première vente, première sortie ----------
 
 var _first_sale_seen := false       # la première vente se joue une fois, en scène
+var _first_sale_running := false
 
 
 func _loic_buzz() -> void:
@@ -3840,8 +4130,24 @@ func _loic_buzz() -> void:
 
 
 func _first_sale_scene() -> void:
-	# Loïc hésite, regarde la rue ; une patrouille passe au loin. Le joueur comprend ce qu'il risque.
-	open_dialog("Loïc", "Loïc jette un œil vers la vitrine avant de tendre la main. Au bout de la rue, une voiture de patrouille passe au ralenti, gyrophare éteint. « Attends… » Elle tourne au coin. Il souffle. « Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis. »",
+	# Joué, pas raconté : une patrouille traverse la rue au ralenti, Loïc la suit des yeux, puis tend la main.
+	if _first_sale_running:
+		return
+	_first_sale_running = true
+	busy = true
+	player.controls_enabled = false
+	var loic := "laverie"
+	ui.set_cinematic(true)
+	_cine_shot("Loïc")
+	stage.patrol_pass(Vector3(-32.0, 0.0, 3.3), Vector3(32.0, 0.0, 3.3), 11.0)
+	stage.look_at(loic, Vector3(-14.0, 1.0, 3.3), 3.6, true)
+	await stage.wait(1.2)
+	await stage.say("Loïc", "« Attends… »", 2.4)
+	await stage.look_at(loic, Vector3(14.0, 1.0, 3.3), 2.6, true)
+	stage.face_player(loic, 6.0, "g_hand_out")
+	busy = false
+	_first_sale_running = false
+	open_dialog("Loïc", "« Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis. »",
 		[{"label": "« Tranquille. Range ça vite. »", "do": "first_sale"}], false)
 
 
@@ -3862,6 +4168,17 @@ func _check_first_outing() -> void:
 
 const CONTRACT_ZONES := ["gares", "cdg", "republique", "sainte_anne"]
 const CONTRACT_SPOT_POI := {"laverie_gerante": "laverie"}   # point d'interaction -> lieu de la carte
+
+
+func _nearest_cop() -> String:
+	var best := "police_1"
+	var bd := INF
+	for k in ["police_1", "police_2"]:
+		var a: Node3D = world.actor(k)
+		if a != null and a.global_position.distance_to(player.global_position) < bd:
+			bd = a.global_position.distance_to(player.global_position)
+			best = k
+	return best
 
 
 func _contracts_new_day() -> void:
@@ -3991,7 +4308,7 @@ func _contract_spot(id: String) -> String:
 	var def: Dictionary = Contracts.DEFS[cid]
 	if def.has("rob"):
 		var sf := _storefront(id)
-		open_dialog("Braquage", "%s. Derrière la vitrine, le gérant compte sa caisse. Une fois lancé, plus de retour : %d secondes devant la caisse, puis l'alarme, puis la police%s." % [
+		open_dialog("Braquage", "%s. Une fois lancé, plus de retour : %d secondes devant la caisse, puis l'alarme, puis la police%s." % [
 			sf.get("name", "La boutique"), int(def["rob"]["seconds"]), " armée" if bool(def["rob"]["armed"]) else ""],
 			[{"label": "Y aller", "do": "contract:rob:0"}, {"label": "Pas maintenant", "do": "close"}])
 		return "contract"
@@ -4042,9 +4359,10 @@ func _rob_start() -> void:
 	a["phase"] = "hold"
 	_rob = {"t": float(def["rob"]["seconds"]), "point": sf["point"], "tick": -1}
 	camp.police["suspicion"] = int(camp.police["suspicion"]) + (2 if bool(def["rob"]["armed"]) else 1)
+	camp.add_heat(str(sf["zone"]), Balance.HEAT_ROB)
 	camp.decide("braquage_%d" % int(a["oid"]), day, "Braquage : %s (%s)." % [sf["name"], Transit.station_name(str(sf["zone"]))])
 	GameSettings.play_sfx("nope")
-	ui.toast("« La caisse ! Vite ! » Le gérant lève les mains. Reste devant la caisse.", 3.0)
+	ui.toast("Toi : « La caisse ! Vite ! »\nReste devant la caisse.", 3.0)
 
 
 func _update_contract(delta: float) -> void:
@@ -4172,7 +4490,7 @@ func _mission_spot(id: String) -> String:
 				camp.money -= 3
 				_money_event(before)
 				if camp.mission_at("laverie_centrale") == "laverie":
-					_mission_done_step("laverie", "La machine n° 2 démarre. Maryse te fait signe.")
+					_mission_done_step("laverie", "La machine n° 2 démarre.\nMaryse : « Viens me voir, près de la centrale ! »")
 				else:
 					ui.toast("La machine n° 2 démarre. Ton linge sera propre dans 30 minutes.", 5.0)
 				_check_debt_end())
@@ -4186,7 +4504,7 @@ func _mission_spot(id: String) -> String:
 				_money_event(before2)
 				open_dialog("Maryse · laverie Ker Écume", "« Voilà, {prenom}, ta première machine est remboursée : 3 €. La centrale prend les pièces et la carte, le séchoir c'est 2 € les 20 minutes. Et si tu cultives un peu, la Graineterie des Quais à République donne des échantillons aux nouveaux. »",
 					[{"label": "Merci, Maryse.", "do": "close"}])
-				_mission_done_step("laverie", "Maryse te rembourse ta première machine (+3 €).")
+				_mission_done_step("laverie", "Première machine remboursée : +3 €.")
 				return "maryse"
 			open_dialog("Maryse · laverie Ker Écume", ["« Les machines du fond sont les plus rapides. »", "« Pense à vider les filtres du séchoir, tout le monde oublie. »", "« Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir. »"][day % 3],
 				[{"label": "À plus tard.", "do": "close"}])
@@ -4194,7 +4512,7 @@ func _mission_spot(id: String) -> String:
 		"graineterie":
 			if camp.mission_at("graineterie") == "graineterie" and _inside_poi("graineterie"):
 				camp.ingredients["mouette"] = int(camp.ingredients.get("mouette", 0)) + 1
-				open_dialog("Graineterie des Quais", "Le vendeur te tend un sachet : « Un échantillon de Blue Dream, offert. Au studio, ouvre ton bac de culture quand il est vide : tu choisis la variété dans la liste. »",
+				open_dialog("Vendeur · Graineterie des Quais", "« Tenez, un échantillon de Blue Dream, offert. Au studio, ouvre ton bac de culture quand il est vide : tu choisis la variété dans la liste. »",
 					[{"label": "Merci.", "do": "close"}])
 				_mission_done_step("graineterie", "Échantillon reçu : 1 graine de Blue Dream. Rentre au studio, au bac de culture.")
 				return "sample"
@@ -4205,7 +4523,7 @@ func _mission_spot(id: String) -> String:
 		"vetements":
 			if camp.mission_at("vetements") == "vetements" and _inside_poi("vetements"):
 				var gift := "tshirt_blanc"
-				var gift_txt := "Elle t'offre un T-shirt blanc, à porter quand tu veux (cabine)."
+				var gift_txt := "Vendeuse : « Et pour vous, un T-shirt blanc, offert. Vous l'essaierez en cabine quand vous voulez. »"
 				if camp.owns_clothing(gift):
 					var before3 := camp.money
 					camp.money += 5
@@ -4314,7 +4632,7 @@ func _show_map_full(selected: String) -> void:
 	var marks := {}
 	if not t.is_empty():
 		marks[str(t["zone"])] = [{"text": str(t["name"]), "color": Color("#F5B840")}]
-	ui.show_map_full({"zone_name": Transit.station_name(zone), "here": zone, "discovered": camp.map_discovered.duplicate(),
+	ui.show_map_full({"zone_name": Transit.station_name(zone), "here": zone, "discovered": camp.map_discovered.duplicate(), "heat": camp.heat.duplicate(),
 		"pois": pois, "target": camp.map_target, "selected": selected if selected != "" else camp.map_target,
 		"route": map_route_legs(), "highlight": str(t.get("zone", "")) if not t.is_empty() and t["zone"] != zone else "",
 		"marks": marks, "guidance": map_guidance()})
@@ -4569,7 +4887,7 @@ func _use_spot(id: String) -> String:
 					camp.pot = {"state": "ready", "yield": qty - fit, "ready_at": 0.0, "ingredients": h["ings"], "care": int(h["care"]), "care_day": 0}
 					ui.toast("Sac plein : %d unité(s) restent dans le bac." % (qty - fit), 4.0)
 				else:
-					ui.toast("Tu récoltes %d unités : %s (qualité %d). Elles sont rangées dans ton sac : ne les sors pas devant la police." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 6.0)
+					ui.toast("Tu récoltes %d unités : %s (qualité %d), rangées dans ton sac : ne les sors pas devant la police." % [qty, Variants.name_of(h["ings"]), int(h["quality"])], 6.0)
 				GameSettings.play_sfx("click")
 				_sync_world()
 				_refresh()
@@ -4701,7 +5019,9 @@ func try_sell() -> bool:
 		camp.police_incident(day, k)
 		GameSettings.play_sfx("siren")
 		_refresh()
-		open_dialog("Patrouille", "Une patrouille surgit au moment de l'échange. « Contrôle de routine. On vous a vu donner quelque chose à ce monsieur. » L'acheteur s'éloigne déjà.",
+		stage.approach(_nearest_cop(), 3.2, 1.5)
+		stage.look_at(k, player.global_position + (world.actor(k).global_position - player.global_position).normalized() * 6.0, 6.0, true)
+		open_dialog("Patrouille", "« Contrôle de routine. On vous a vu donner quelque chose à ce monsieur. »",
 			[{"label": "« Je lui donnais l'heure. »", "do": "police_inc:calm"}, {"label": "(Prendre la fuite)", "do": "police_inc:run"}], false)
 		return false
 	if k == "laverie" and not camp.first_sale_done() and not _first_sale_seen:
@@ -4744,6 +5064,10 @@ func _deliver_effects(k: String, res: Dictionary, announce: bool) -> void:
 func _interaction_now() -> Array:
 	if not _can_act():
 		return ["", ""]
+	if carried_body != "":
+		return ["interact", "Déposer le corps"]
+	if ko_near() != "":
+		return ["interact", "Porter (inconscient)"]
 	var th := _look_thing()
 	if th.is_empty():
 		return ["", ""]
@@ -4903,6 +5227,7 @@ func _process(delta: float) -> void:
 	_update_pursuit(delta)
 	_update_chase_music()
 	_update_contract(delta)
+	_update_ko(delta)
 	_update_speaker_focus()
 	_update_sale(delta)
 	_check_debt_end()

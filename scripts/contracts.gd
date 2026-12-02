@@ -17,24 +17,24 @@ const DEFS := {
 		"title": "Les courses de Maryse", "from": "Maryse", "danger": 0, "act": 1, "min_day": 2, "pay": [20, 30],
 		"offer": "Mon dos m'a lâchée ce matin. Tu peux aller chercher ma commande à {s0} ({z0}) et me la rapporter à la laverie ? Je te donne {pay} pour ta peine.",
 		"steps": [
-			{"target": "store:epicerie,boulangerie", "text": "Récupère la commande de Maryse à {s0} ({z0}).", "done": "Le commerçant te tend un sac lourd : « C'est pour Maryse ? Dites-lui bonjour. »", "verb": "Récupérer la commande de Maryse"},
-			{"target": "spot:laverie_gerante", "text": "Rapporte les courses à Maryse, à la laverie Ker Écume.", "done": "Maryse range ses courses. « T'es un ange. Tiens, pour ta peine. »", "verb": "Donner les courses à Maryse"},
+			{"target": "store:epicerie,boulangerie", "text": "Récupère la commande de Maryse à {s0} ({z0}).", "done": "Commerçant : « C'est pour Maryse ? Dites-lui bonjour. »\nCommande récupérée.", "verb": "Récupérer la commande de Maryse"},
+			{"target": "spot:laverie_gerante", "text": "Rapporte les courses à Maryse, à la laverie Ker Écume.", "done": "Maryse : « T'es un ange. Tiens, pour ta peine. »", "verb": "Donner les courses à Maryse"},
 		],
 	},
 	"ordonnance": {
 		"title": "L'ordonnance de M. Kerbrat", "from": "M. Kerbrat", "danger": 0, "act": 1, "min_day": 3, "pay": [15, 25],
 		"offer": "Bonjour, c'est M. Kerbrat, le voisin du troisième. Mon ordonnance est prête à {s0} ({z0}), mais avec ma jambe… Vous pourriez me la déposer à {s1} ({z1}) ? Je vous y attends. {pay}, ce n'est pas grand-chose, mais c'est de bon cœur.",
 		"steps": [
-			{"target": "store:pharmacie", "text": "Récupère l'ordonnance de M. Kerbrat à {s0} ({z0}).", "done": "La pharmacienne te glisse un sachet : « Pour M. Kerbrat. Qu'il ne force pas sur sa jambe. »", "verb": "Récupérer l'ordonnance"},
-			{"target": "store:cafe", "text": "Dépose l'ordonnance à M. Kerbrat, à {s1} ({z1}).", "done": "M. Kerbrat te serre la main longtemps. « Les jeunes du quartier, on dit tant de mal d'eux… »", "verb": "Donner l'ordonnance à M. Kerbrat"},
+			{"target": "store:pharmacie", "text": "Récupère l'ordonnance de M. Kerbrat à {s0} ({z0}).", "done": "Pharmacienne : « Pour M. Kerbrat. Qu'il ne force pas sur sa jambe. »\nOrdonnance récupérée.", "verb": "Récupérer l'ordonnance"},
+			{"target": "store:cafe", "text": "Dépose l'ordonnance à M. Kerbrat, à {s1} ({z1}).", "done": "M. Kerbrat : « Les jeunes du quartier, on dit tant de mal d'eux… Merci. »", "verb": "Donner l'ordonnance à M. Kerbrat"},
 		],
 	},
 	"colis": {
 		"title": "Un colis sans questions", "from": "Numéro masqué", "danger": 1, "act": 1, "min_day": 4, "pay": [90, 140], "hot_from": 1,
 		"offer": "Un colis à prendre à {s0} ({z0}), à déposer à {s1} ({z1}). Tu ne l'ouvres pas, tu ne traînes pas devant les flics. {pay} à la livraison. Si tu te fais contrôler avec, on ne se connaît pas.",
 		"steps": [
-			{"target": "store:cafe,librairie", "text": "Prends le colis à {s0} ({z0}).", "done": "Un type te pose un carton scotché dans les bras sans un mot. Il pèse plus lourd qu'il ne devrait. Évite les patrouilles.", "verb": "Prendre le colis"},
-			{"target": "store:epicerie,boulangerie,librairie", "text": "Dépose le colis à {s1} ({z1}). Évite les patrouilles.", "done": "On te prend le carton des mains. Une enveloppe change de poche.", "verb": "Déposer le colis"},
+			{"target": "store:cafe,librairie", "text": "Prends le colis à {s0} ({z0}).", "done": "Colis récupéré, plus lourd qu'il ne devrait. Évite les patrouilles.", "verb": "Prendre le colis"},
+			{"target": "store:epicerie,boulangerie,librairie", "text": "Dépose le colis à {s1} ({z1}). Évite les patrouilles.", "done": "Inconnu : « C'est bon. Disparais. »\nColis livré.", "verb": "Déposer le colis"},
 		],
 	},
 	"braquage_epicerie": {

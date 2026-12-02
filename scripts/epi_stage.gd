@@ -216,7 +216,7 @@ func meal_intro() -> void:
 	face("yanis", game.player.global_position)
 	if mot != null:
 		mot.play_gesture("g_beckon")
-	say("Yanis tire une chaise pour toi. « Assieds-toi, je reviens pas sur le continent pour te voir debout. »", 4.0)
+	say("Yanis : « Assieds-toi, je reviens pas sur le continent pour te voir debout. »", 4.0)
 	await wait(1.4)
 	await walk("yanis", [YANIS_SEAT + Vector3(0.55, 0, 0.0), YANIS_SEAT], 1.2)
 	var y := _node("yanis")
@@ -293,7 +293,7 @@ func photo_take(n: int) -> ImageTexture:
 			face("yanis", TRIPOD)
 			if mot != null:
 				mot.play_gesture("g_wave")
-			say("Yanis compte à voix haute. Trois, deux… Il vient se serrer contre toi. Le flash. Vous riez avant même qu'il ait vérifié l'écran.", 5.0)
+			say("Yanis : « Trois, deux… »", 3.0)
 			await wait(0.9)
 			tex = await _snap(P_SPOT + Vector3(0.0, 1.15, 0.45))
 	photos.append(tex)
@@ -355,7 +355,7 @@ func malo_scene(ending: int) -> void:
 	if ending == 1:
 		walk("mtp_malo", [stop], 1.0)
 		await wait(1.2)
-		say("Derrière vous, une voix calme, trop connue : « Je note tout, tu sais. »", 4.0)
+		say("Malo : « Je note tout, tu sais. »", 4.0)
 		GameSettings.play_sfx("nope")
 		await wait(4.9)
 		face("mtp_malo", game.player.global_position)
@@ -363,7 +363,6 @@ func malo_scene(ending: int) -> void:
 		if mm != null:
 			mm.show_prop("notebook", true)
 			mm.play_gesture("g_notebook")
-		say("Tu te retournes. Une écharpe verte. Un carnet qui se ferme. Malo. Tu n'as rien dit à personne, et Yanis n'a rien vu venir.", 5.0)
 		await wait(2.2)
 		GameSettings.play_sfx("carnet")                        # le même claquement qu'à Rennes
 		if mm != null:
@@ -380,7 +379,6 @@ func malo_scene(ending: int) -> void:
 		await wait(1.5)                                        # le silence
 	else:
 		walk("mtp_malo", [stop], 0.9)
-		say("Une silhouette descend vers la plage. Une écharpe verte. Un carnet. Tu as déjà tout dit à Yanis : le message, le carnet, l'écharpe.", 5.0)
 		await turn_player(m.global_position + Vector3(0, 1.5, 0), 1.0)
 		await wait(1.2)
 		face("yanis", m.global_position)
@@ -394,7 +392,7 @@ func malo_scene(ending: int) -> void:
 		between.y = 0.0
 		await walk("yanis", [between], 1.1)                      # il ne court pas : il avance et se place entre vous
 		face("yanis", stop)
-		say("Yanis ne court pas : il avance et se place entre vous. « Malo, pose ça. »", 4.0)
+		say("Yanis : « Malo, pose ça. »", 4.0)
 		GameSettings.play_sfx("nope")
 		await wait(2.4)
 		GameSettings.play_sfx("hurt")

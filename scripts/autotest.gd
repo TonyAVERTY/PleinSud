@@ -283,6 +283,12 @@ func run(game: Node, mode: String) -> void:
 			await _test_contracts(game)
 		"cinematique":
 			await _test_cinematic(game)
+		"vision":
+			await _test_vision(game)
+		"narration":
+			await _test_narration(game)
+		"ko":
+			await _test_ko(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -2013,6 +2019,261 @@ func _test_cinematic(game: Node) -> void:
 	_check(n_lines > 40, "répliques des appels de Yanis recensées (%d)" % n_lines)
 
 
+func _max_reach(game: Node) -> float:
+	var m := 0.0
+	for v in game._rings["police_1"]["reach"]:
+		m = maxf(m, v)
+	return m
+
+
+func _set_studio_door(game: Node, open: bool) -> void:
+	game.camp.door["open"] = open
+	game.world.set_door(open)
+
+
+func _test_vision(game: Node) -> void:
+	# La zone dessinée au sol autour d'un agent = ce qu'il voit vraiment : les murs la coupent, et la détection
+	# utilise le même calcul. Dans le studio, porte ouverte ou fermée, il ne te voit pas : ni zone rouge, ni poursuite.
+	await _frames(5)
+	game.debt_end_enabled = false
+	game.life.paused = true
+	var c = game.camp
+	var cop: Node3D = game.world.actor("police_1")
+	var other: Node3D = game.world.actor("police_2")
+	other.global_position = Vector3(40.0, 0.0, 30.0)
+	cop.global_position = Vector3(6.0, 0.0, 2.0)            # sur le trottoir, devant la façade du studio
+	c.shutters_open = false
+	game.world.set_shutters(false)
+	game.inventory.add("brume", 3)
+	game.inventory.select(0)
+	game._refresh()
+	var inside := Vector3(0.0, 0.05, -4.0)
+	for door_open in [false, true]:
+		_set_studio_door(game, door_open)
+		game.player.global_position = inside
+		await get_tree().create_timer(0.3).timeout
+		var tag := "porte %s" % ("ouverte" if door_open else "fermée")
+		_check(not game.police_can_see("police_1", inside, game.ARREST_SIGHT), "%s : l'agent dehors ne voit pas dans le studio" % tag)
+		_check(not game.vision_covers("police_1", inside), "%s : pas de zone rouge sous tes pieds dans le studio" % tag)
+		_size_from_args()
+		await _maybe_shot("studio_vision_" + ("porte_ouverte" if door_open else "porte_fermee"))
+		game._sight_t = 0.0
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 2500:
+			await get_tree().process_frame
+		_check(not game.npc_ai.has("police_1") and game.pursuit == "none", "%s : weed en main chez toi, personne ne te recherche (%s)" % [tag, game.pursuit])
+	# dehors, à découvert : il voit, la zone te couvre, il réagit
+	_set_studio_door(game, false)
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	await get_tree().create_timer(0.3).timeout
+	_check(game.police_can_see("police_1", game.player.global_position, game.ARREST_SIGHT) and game.vision_covers("police_1", game.player.global_position), "dans la rue, à 4 m : il te voit et la zone te couvre")
+	# volets et rideaux ouverts : il voit à travers la vitre ; rideaux fermés : plus rien
+	var at_window := Vector3(1.9, 0.05, -2.2)
+	c.shutters_open = true
+	c.curtains_closed = false
+	game.world.set_shutters(true)
+	cop.global_position = Vector3(1.9, 0.0, 3.0)
+	_check(game.police_can_see("police_1", at_window, game.ARREST_SIGHT), "fenêtre dégagée : il voit à travers la vitre")
+	c.curtains_closed = true
+	_check(not game.police_can_see("police_1", at_window, game.ARREST_SIGHT), "rideaux fermés : il ne voit plus à l'intérieur")
+	c.curtains_closed = false
+	c.shutters_open = false
+	game.world.set_shutters(false)
+	_check(not game.police_can_see("police_1", at_window, game.ARREST_SIGHT), "volets fermés : il ne voit plus à l'intérieur")
+	# cohérence : dessin = détection, à plusieurs endroits du quartier
+	var agree := 0
+	var total := 0
+	var bad: Array = []
+	for spot in [Vector3(6.0, 0.0, 2.0), Vector3(-4.0, 0.0, 5.0), Vector3(14.0, 0.0, 8.0), Vector3(0.0, 0.0, 0.3)]:
+		cop.global_position = spot
+		game._rings["police_1"]["r"] = game.ARREST_SIGHT
+		game._rebuild_vision("police_1")
+		var reach: PackedFloat32Array = game._rings["police_1"]["reach"]
+		for i in range(0, game.VISION_RAYS, 3):
+			var ang := TAU * float(i) / float(game.VISION_RAYS)
+			var dir := Vector3(cos(ang), 0.0, sin(ang))
+			for d in [reach[i] - 0.4, reach[i] + 0.4]:
+				if d <= 0.2 or d > game.ARREST_SIGHT - 0.2:
+					continue
+				var p: Vector3 = spot + dir * d
+				total += 1
+				if game.vision_covers("police_1", p) == game.police_can_see("police_1", p, game.ARREST_SIGHT):
+					agree += 1
+				elif bad.size() < 3:
+					bad.append("(%.1f, %.1f)" % [p.x, p.z])
+	_check(total > 100 and agree == total, "zone dessinée = détection sur %d/%d points %s" % [agree, total, bad])
+	game.life.paused = false
+
+
+# Textes autorisés à décrire un personnage, relus un par un : pages de récit plein écran (photos ratées, retour
+# en voiture, souvenirs, fins), objectifs, messages écrits par un personnage, journal.
+const NARRATION_OK := [
+	"Yanis t'attend sur le quai.",                       # objectif : où aller
+	"C'est Maryse. Le vendeur de la Graineterie",        # message écrit par Maryse
+	"Yanis lance le retardateur et part trop tard",      # carte plein écran (photo ratée)
+	"Deuxième essai. Yanis glisse sur le sable",         # carte plein écran (photo ratée)
+	"Yanis chante faux",                                 # carte plein écran (retour en voiture)
+	"Malo qui éclate de rire, un matin",                 # carte plein écran (souvenirs)
+	"Il ne note plus : il menace.",                      # journal de l'histoire avec Malo
+	"Yanis t'appelle",                                   # titre du dialogue (l'appel entrant)
+]
+const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd"]
+
+
+func _test_narration(_game: Node) -> void:
+	# Règle : ce qu'un personnage fait, le jeu le montre (geste, déplacement, regard, son). Aucun texte affiché ne le
+	# raconte (« Malo ouvre son carnet », « Il rit », « Les agents courent vers toi »). La parole (« Nom : « … » »)
+	# et les consignes au joueur restent permises. Ce test relit tous les scripts du jeu.
+	var names := "Loïc|Malo|Yanis|Nino|Inès|Maryse|Théo|Nora|Léna|Yoann|Sam|Ruben|Gaspard|Roxane|M\\. Kerbrat|Le policier|Les policiers|Un policier|Un agent|L'agent|Les agents|Les deux agents|La patrouille|Une patrouille|Le vendeur|La vendeuse|Le commerçant|Le gérant|La pharmacienne|Les passants|Le public|Un type|Une silhouette|L'acheteur|Il|Elle|Ils|Elles"
+	var skipv := "faut|te|vous|reste|manque|y|est|était|sera|fait|suffit|s'agit|n'y|ne|n'est|paraît|pleut|a|ont|avait|avaient|s'est|t'a|m'a|m'ont|t'ont|l'a|nous|t'en"
+	var rx := RegEx.new()
+	rx.compile("(?:^|[.!?…»]\\s+|\\\\n)(?:" + names + ")\\s+(?!:)(?!(?:" + skipv + ")\\b)[a-zàâçéèêëîïôûùüÿœ'’]+")
+	var lit := RegEx.new()
+	lit.compile("\"((?:[^\"\\\\\\n]|\\\\.){12,})\"")
+	var quotes := RegEx.new()
+	quotes.compile("«[^»]*»")
+	var found: Array = []
+	var files := 0
+	for f in DirAccess.get_files_at("res://scripts"):
+		if not f.ends_with(".gd") or NARRATION_SKIP_FILES.has(f):
+			continue
+		files += 1
+		var lines := FileAccess.get_file_as_string("res://scripts/" + f).split("\n")
+		for i in range(lines.size()):
+			var l: String = lines[i]
+			if l.strip_edges().begins_with("#") or l.contains("log.append(") or l.contains("log.has("):
+				continue
+			for m in lit.search_all(l):
+				var t: String = m.get_string(1)
+				if NARRATION_OK.any(func(ok): return t.contains(ok)):
+					continue
+				var out := quotes.sub(t, "«»", true)
+				var h := rx.search(out)
+				if h != null:
+					found.append("%s:%d « %s »" % [f, i + 1, h.get_string().strip_edges().left(60)])
+	_check(files > 20, "%d scripts relus" % files)
+	_check(found.is_empty(), "aucun texte ne raconte le geste d'un personnage (%d) %s" % [found.size(), "\n      " + "\n      ".join(found.slice(0, 12))])
+	# le détecteur attrape bien ce qu'on lui reproche
+	var probe := ["Loïc jette un œil vers la vitrine avant de tendre la main.", "« Bonjour. » Il rit déjà en le disant.", "Les deux agents courent vers toi."]
+	var ok_probe := ["Malo : « D'accord. Je note ça. »", "Il te faut 3 unités.", "Une patrouille t'a vu avec de la weed en main."]
+	_check(probe.all(func(t): return rx.search(quotes.sub(t, "«»", true)) != null), "le détecteur repère une action racontée")
+	_check(ok_probe.all(func(t): return rx.search(quotes.sub(t, "«»", true)) == null), "la parole, les consignes et le journal restent permis")
+
+
+func _maybe_shot(name: String) -> void:
+	# capture d'écran seulement si --shots-dir=<dossier> est donné (lancé avec un affichage, pas en --headless)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots-dir="):
+			await _frames(9)
+			await _shot(name)
+
+
+func _test_ko(game: Node) -> void:
+	# Lot 3 : les coups restent ; au bout de quelques coups un passant tombe KO, on peut le porter et le déposer
+	# ailleurs ; il se relève plus tard. Un agent qui voit la scène t'arrête, sans tirer. Pas de tir hors scène.
+	await _frames(5)
+	game.debt_end_enabled = false
+	var w = game.world
+	var key := ""
+	for k in w.actor_keys():
+		if game.koable(str(k)) and w.actor(k) != null and w.actor(k).is_visible_in_tree():
+			key = str(k)
+			break
+	_check(key != "", "un passant à frapper (%s)" % key)
+	if key == "":
+		return
+	game.life.paused = true            # les agents restent où le test les place
+	for cop in ["police_1", "police_2"]:
+		w.actor(cop).global_position = Vector3(-60.0, 0.0, 40.0)          # loin : personne ne voit la scène
+	var n: Node3D = w.actor(key)
+	game.player.global_position = n.global_position + Vector3(0, 0.05, 1.3)
+	_look_actor(game, key)
+	await _frames(3)
+	var res := ""
+	for i in range(game.KO_HITS):
+		game.debug_rolls = [false, false]
+		_look_actor(game, key)
+		await _frames(2)
+		res = game.attack()
+	_check(res == "ko" and game.ko.has(key) and w.ko.has(key), "au %de coup, le passant tombe KO" % game.KO_HITS)
+	_check(absf(n.rotation.x + PI / 2.0) < 0.05 and n.global_position.y < 0.3, "il est allongé au sol")
+	_size_from_args()
+	game.player.set_view(1)
+	await _maybe_shot("ko_au_sol")
+	game.player.set_view(0)
+	_check(not game.npc_ai.has(key), "KO : il ne se bat plus")
+	await _frames(3)
+	_check(game._interaction_now()[1] == "Porter (inconscient)", "invite : le porter (%s)" % game._interaction_now()[1])
+	_check(game.interact() == "carry" and game.carried_body == key and game.player.carrying, "il est sur ton épaule")
+	await _frames(3)
+	_check(n.global_position.y > 0.6 and n.global_position.distance_to(game.player.global_position) < 2.1, "le corps suit le joueur (hauteur %.2f m)" % n.global_position.y)
+	_check(game._interaction_now()[1] == "Déposer le corps", "invite : le déposer")
+	game.player.set_view(1)
+	await _maybe_shot("ko_porte")
+	game.player.set_view(0)
+	var from: Vector3 = game.player.global_position
+	game.player.global_position = game.find_free_position(from + Vector3(4.0, 0.0, 0.0))
+	await _frames(3)
+	_check(game.interact() == "drop" and game.carried_body == "" and not game.player.carrying, "déposé")
+	_check(n.global_position.distance_to(from) > 2.5 and n.global_position.y < 0.3, "il est au sol, à l'endroit où tu l'as déposé")
+	game.ko[key] = 0.01
+	await _frames(4)
+	_check(not game.ko.has(key) and not w.ko.has(key) and absf(n.rotation.x) < 0.05, "plus tard, il se relève")
+	# témoin : un agent qui voit le coup final vient t'arrêter, sans arme
+	var key2 := key
+	var n2: Node3D = w.actor(key2)
+	game.hits[key2] = 0
+	n2.global_position = Vector3(0.0, 0.0, 4.5)                 # au milieu de la chaussée, à découvert
+	w.actor("police_1").global_position = Vector3(5.0, 0.0, 4.5)
+	game.player.global_position = n2.global_position + Vector3(0, 0.05, 1.3)
+	for i in range(game.KO_HITS):
+		game.debug_rolls = [false, false]
+		_look_actor(game, key2)
+		await _frames(2)
+		game.attack()
+	var st: Dictionary = game.npc_ai.get("police_1", {})
+	_check(game.ko.has(key2) and bool(st.get("arrest", false)) and not bool(st.get("gun", false)), "un agent a tout vu : il vient t'arrêter (sans tirer)")
+	_check(game.camp.heat_of(game.zone) >= Campaign.B.HEAT_KO, "chaleur du quartier en hausse (%d)" % game.camp.heat_of(game.zone))
+	game._calm_all()
+	if game.dialog_open:
+		game._close_dialog()
+	game._arrest_cd = 0.0
+	game.ko[key2] = 0.01
+	await _frames(3)
+	# frapper un agent : arrestation, pas de pistolet (les tirs sont réservés aux scènes de braquage)
+	var cop: Node3D = w.actor("police_1")
+	cop.global_position = Vector3(6.0, 0.0, 2.0)                 # sur le trottoir, loin du passant : c'est bien l'agent qu'on vise
+	_look_actor(game, "police_1")
+	await _frames(3)
+	game.debug_rolls = [false, false]
+	game.attack()
+	var sc: Dictionary = game.npc_ai.get("police_1", {})
+	_check(bool(sc.get("arrest", false)) and not bool(sc.get("gun", false)), "agent frappé : il t'arrête, il ne tire pas")
+	game._calm_all()
+	game.life.paused = false
+	# chaleur : plus de fouilles, baisse la nuit, sauvegardée, affichée sur la carte
+	var cc = game.camp
+	cc.heat = {}
+	var low: float = game.search_chance()
+	cc.add_heat(game.zone, 90)
+	_check(game.search_chance() > low + 0.3, "quartier brûlant : fouilles bien plus probables (%.0f %% → %.0f %%)" % [low * 100.0, game.search_chance() * 100.0])
+	var hz = Campaign.new()
+	hz.add_heat("cdg", 40)
+	hz.new_day(2)
+	_check(hz.heat_of("cdg") == 40 - Campaign.B.HEAT_DECAY, "la chaleur retombe chaque nuit (%d)" % hz.heat_of("cdg"))
+	var hs = Campaign.new()
+	hs.from_dict(hz.to_dict())
+	_check(hs.heat_of("cdg") == hz.heat_of("cdg"), "chaleur conservée dans la sauvegarde")
+	var ho = Campaign.new()
+	ho.from_dict({"money": 10})
+	_check(ho.heat.is_empty(), "ancienne sauvegarde : aucun quartier chaud")
+	game._show_map_full("")
+	await _frames(3)
+	_check(game.ui._map_net != null and int(game.ui._map_net.heat.get(game.zone, 0)) >= 90, "carte agrandie : la chaleur du quartier est affichée")
+	await _maybe_shot("carte_chaleur")
+	cc.heat = {}
+
+
 func _test_seeds(game: Node) -> void:
 	# Prix centralisés, graines (classique + variétés), boutique de République, parcours graine → plant → lot → vente.
 	await _frames(5)
@@ -2341,7 +2602,7 @@ func _test_shots(game: Node) -> void:
 	game._refresh()
 	await _frames(60)
 	var r1: float = float(game._rings["police_1"]["r"])
-	_check(game.player.held_id == "brume" and r1 > 8.0 and absf(game._rings["police_1"]["root"].scale.x - r1 / game.ARREST_SIGHT) < 0.05, "weed en main : cercle à la portée de repérage (%.1f m)" % r1)
+	_check(game.player.held_id == "brume" and r1 > 8.0 and _max_reach(game) > r1 - 0.3, "weed en main : zone à la portée de repérage (%.1f m)" % r1)
 	c.pot = {"state": "ready", "yield": 5, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
 	await _frames(5)
 	_check(game._window_zones[0].visible, "plant visible de la rue : zone rouge devant les fenêtres")
@@ -2362,7 +2623,9 @@ func _test_rings(game: Node) -> void:
 	var c1: Node3D = game.world.actor("police_1")
 	var ring: Dictionary = game._rings.get("police_1", {})
 	_check(not ring.is_empty() and ring["root"].get_parent() == c1, "cercle de vision attaché au policier")
-	_check(is_equal_approx((ring["root"].get_child(0).mesh as CylinderMesh).top_radius, game.ARREST_SIGHT), "rayon = portée de repérage (%.0f m)" % game.ARREST_SIGHT)
+	ring["r"] = game.ARREST_SIGHT
+	game._rebuild_vision("police_1")
+	_check(ring["root"].mesh is ArrayMesh and absf(_max_reach(game) - game.ARREST_SIGHT) < 0.05, "portée max = portée de repérage (%.0f m), coupée par les murs" % game.ARREST_SIGHT)
 	game.player.global_position = Vector3(c1.global_position.x + 4.0, 0.05, 5.0)
 	await _frames(5)
 	_check(ring["root"].visible and ring["root"].is_visible_in_tree(), "cercle visible en patrouille")
@@ -4120,7 +4383,7 @@ func _epi_run(game: Node, ending: int, tone_friend := 6) -> Array:
 	game.interact()
 	_check(game.busy and not game.dialog_open, "Yanis va tirer une chaise (scène jouée, pas une carte)")
 	await _wait_secs(func(): return game.dialog_open, 25.0)
-	_check(st.log.has("assis") and st.chair.global_position.distance_to(cp) > 0.3 and "tire une chaise" in " ".join(st.said), "il tire la chaise pour toi, puis s'assoit en face")
+	_check(st.log.has("assis") and st.chair.global_position.distance_to(cp) > 0.3 and "Assieds-toi" in " ".join(st.said), "il tire la chaise pour toi, puis s'assoit en face")
 	var meal_n := await _epi_dialogs(game)
 	_check(meal_n == 3 and game.epi["step"] == "beach", "repas en terrasse (%d échanges), puis la mer" % meal_n)
 	await _wait_secs(func(): return st.yanis_at_tripod(), 40.0)
@@ -4236,7 +4499,7 @@ func _test_fins(game: Node) -> void:
 	var txt1 := ""
 	for e in l1:
 		txt1 += str(e["text"]) + " "
-	_check("Je note tout" in txt1 and "écharpe verte" in txt1 and l1.any(func(e): return e["photo"] == "ok"), "fin 1 : la voix de Malo, l'impact, puis la photo prise avant")
+	_check("Je note tout" in txt1 and game.epi_stage.log.has("Malo") and l1.any(func(e): return e["photo"] == "ok"), "fin 1 : la voix de Malo, Malo apparaît, puis la photo prise avant")
 	_check(str(l1[l1.size() - 1]["title"]).begins_with("FIN 1") and "meurt" in str(l1[l1.size() - 1]["text"]), "fin 1 : « %s »" % l1[l1.size() - 1]["title"])
 	_check(game.ui.card_buttons.size() == 2 and SaveManager.endings_seen().has(1), "fin 1 enregistrée, retour menu ou reprise avant le départ")
 	var l2: Array = await _epi_run(game, 2)
@@ -4566,15 +4829,12 @@ func _test_violence(game: Node) -> void:
 	_check(game._look_target(game.HIT_DIST) == "police_1", "le policier est visé")
 	game.debug_rolls = [false, false]
 	_check(game.attack() == "hit" and "Plus un geste" in game.ui._toast_text, "coup de poing sur un policier : « %s »" % game.ui._toast_text)
-	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and w._weapon_of("police_1", true).visible, "il s'énerve tout de suite et sort un pistolet (sans tirage)")
+	# lot 3 : hors scène de braquage, pas de tir : l'agent frappé t'arrête
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["arrest"] and not game.npc_ai["police_1"]["gun"], "il s'énerve tout de suite et veut t'arrêter (pas de pistolet hors scène)")
 	_check(c.has_decision("hit_police") and int(c.police["assaults"]) == 1, "agression enregistrée")
-	var cop: Node3D = w.actor("police_1")
-	var px: float = minf(cop.global_position.x + 8.0, 18.0)
-	game.player.global_position = Vector3(px, 0.05, 3.0)
-	var hp: float = game.health
-	_check(await _wait_until(func(): return game.health < hp), "il se venge à distance")
-	_check(is_equal_approx(hp - game.health, 2.0), "une balle retire 2 coeurs (%.1f -> %.1f)" % [hp, game.health])
 	game._calm_all()
+	if game.dialog_open:
+		game._close_dialog()
 	game.health = 10.0
 	await _frames(3)
 	# ---- tout le monde est frappable
@@ -4716,7 +4976,7 @@ func _test_violence(game: Node) -> void:
 	game._spy_cd = 0.0
 	game._check_window_spy(3.0)
 	game.day = spy_day
-	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["gun"] and not game.npc_ai["police_1"]["arrest"] and game.npc_ai["police_1"]["breach"], "revu un autre jour après l'avertissement : il dégaine et va tirer")
+	_check(game.npc_ai.has("police_1") and game.npc_ai["police_1"]["arrest"] and not game.npc_ai["police_1"]["gun"] and game.npc_ai["police_1"]["breach"], "revu un autre jour après l'avertissement : il entre pour t'arrêter (sans tirer)")
 	var sv = c.get_script().new()
 	sv.from_dict(c.to_dict())
 	_check(int(sv.police["spy_warned_day"]) == spy_day, "avertissement du guet conservé dans la sauvegarde")
@@ -7514,8 +7774,20 @@ func _test_parcours1(game: Node) -> void:
 	_aim(game, "laverie")
 	await _frames(3)
 	var ms0: int = c.money
-	_check(not game.try_sell() and game.dialog_open and game.ui.dialog_speaker == "Loïc" and game.ui.cinematic(), "première vente : Loïc hésite, en cinématique")
-	_check("patrouille" in game.ui.dialog_text, "une patrouille passe au loin")
+	_check(not game.try_sell() and game.ui.cinematic(), "première vente : la scène se joue en cinématique")
+	await _frames(10)
+	var cars: Array = game.stage.cars()
+	_check(cars.size() == 1, "une voiture de patrouille traverse vraiment la rue")
+	var car_x0: float = cars[0].global_position.x if not cars.is_empty() else 0.0
+	var heard := ""
+	var t_scene := Time.get_ticks_msec()
+	while not game.dialog_open and Time.get_ticks_msec() - t_scene < 15000:
+		if game.ui.dialog_speaker == "Loïc" and game.ui.dialog_text != "" and heard == "":
+			heard = game.ui.dialog_text
+		await get_tree().process_frame
+	_check(heard == "« Attends… »", "Loïc dit « Attends… » pendant qu'elle passe (sous-titre : %s)" % heard)
+	_check(not cars.is_empty() and (not is_instance_valid(cars[0]) or cars[0].global_position.x > car_x0 + 10.0), "la voiture avance dans la rue")
+	_check(game.dialog_open and game.ui.dialog_speaker == "Loïc" and game.ui.dialog_text.begins_with("«") and game.ui.dialog_text.ends_with("»"), "puis il parle, et le dialogue ne contient que sa parole")
 	_check(game.voice_key.begins_with("loic_") and FileAccess.get_file_as_string("res://tools/voices/manifest.json").contains(game.voice_key), "la réplique de Loïc est au manifeste des voix (%s)" % game.voice_key)
 	game.choose_dialog(0)
 	await _frames(3)
@@ -8947,7 +9219,7 @@ func _test_carnet(game: Node) -> void:
 	_check(game.interact() == "malo_page" and game.dialog_open and "Tu n'as rien lu" in game.ui.dialog_text, "Malo reprend sa page et tente de garder son sérieux")
 	game.choose_dialog(0)
 	await _frames(3)
-	_check("éclate de rire" in game.ui._toast_text and c.malo["page"]["outcome"] == "rapportee" and c.malo["page"]["state"] == "done", "puis il éclate de rire et referme son carnet")
+	_check("Deux sur cinq" in game.ui._toast_text and c.malo["page"]["outcome"] == "rapportee" and c.malo["page"]["state"] == "done", "puis il éclate de rire et referme son carnet")
 	_check(p.controls_enabled, "le joueur reprend la main")
 	# 4. une seule fois, même après rechargement
 	var saved: Dictionary = c.to_dict()
@@ -9378,7 +9650,7 @@ func _test_chaise(game: Node) -> void:
 	_check(_pick_sub(game, "Garde-la-moi") and c.yanis_chair["outcome"] == "oublie_renoue" and "toujours bons" in game.ui._toast_text, "on renoue : « %s »" % game.ui._toast_text)
 	# 4. Montpellier : « Tu la vois mieux, en vrai ? », puis un silence
 	game._epi_meal(3)
-	_check(game.dialog_open and "vert passé" in game.ui.dialog_text, "à la terrasse, Yanis montre son balcon du menton")
+	_check(game.dialog_open and "Mon balcon" in game.ui.dialog_text and game.ui.dialog_text.begins_with("«"), "à la terrasse, Yanis montre son balcon (geste et parole, sans narration)")
 	_pick_sub(game, "Regarder")
 	await _wait_secs(func(): return "Tu la vois mieux" in game.ui._toast_text, 3.0)
 	_check("Tu la vois mieux, en vrai ?" in game.ui._toast_text and game.busy, "« Tu la vois mieux, en vrai ? »")

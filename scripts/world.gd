@@ -658,6 +658,48 @@ func npc_lunge(key: String, toward: Vector3, gun := false) -> void:
 		mot.play_full("ual_pistol_shoot" if gun else "ual_punch")
 
 
+var ko := {}                         # clé -> true : passant au sol, inconscient (ni animation ni collision)
+
+
+func set_ko(key: String, on: bool) -> void:
+	# Passant KO : il tombe à plat (animation figée, plus de collision) ; on peut le porter. Réveillé, il se relève.
+	var n := actor(key)
+	if n == null:
+		return
+	var m: NpcMotion = motion_of.get(key)
+	for c in n.get_children():
+		if c is StaticBody3D:
+			for cs in c.get_children():
+				if cs is CollisionShape3D:
+					(cs as CollisionShape3D).set_deferred("disabled", on)
+	if _hit_tweens.has(key) and (_hit_tweens[key] as Tween).is_valid():
+		(_hit_tweens[key] as Tween).kill()           # le recul du dernier coup ne le déplace plus
+	if on:
+		ko[key] = true
+		if m != null:
+			m.set_tick_enabled(false)
+			if m.ap != null:
+				m.ap.pause()
+		lay_down(key, n.global_position)
+	else:
+		ko.erase(key)
+		n.rotation = Vector3(0.0, n.rotation.y, 0.0)
+		n.global_position.y = 0.0
+		if m != null:
+			m.set_tick_enabled(true)
+			if m.ap != null and m.ap.assigned_animation != "":
+				m.ap.play()
+
+
+func lay_down(key: String, at: Vector3) -> void:
+	# allongé au sol, dans l'axe où il regardait
+	var n := actor(key)
+	if n == null:
+		return
+	n.rotation = Vector3(-PI / 2.0, n.rotation.y, 0.0)
+	n.global_position = Vector3(at.x, 0.16, at.z)
+
+
 func set_angry(key: String, angry: bool, armed: bool, gun := false) -> void:
 	var tag := _tag_of(key)
 	if tag != null:
@@ -1922,6 +1964,8 @@ func update_npc_anims(delta: float, player_pos := Vector3.ZERO) -> void:
 		if not is_instance_valid(m) or not is_instance_valid(m.actor):
 			continue
 		var n: Node3D = m.actor
+		if ko.has(m.key):
+			continue                     # au sol, inconscient : pas d'animation
 		var far: float = n.global_position.distance_to(player_pos)
 		var on: bool = n.is_visible_in_tree() and far < (38.0 if m.light else 60.0)
 		if on != m.is_processing_enabled_tick:

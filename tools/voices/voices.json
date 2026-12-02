@@ -1,13 +1,64 @@
 {
 	"model_id": "eleven_multilingual_v2",
 	"output_format": "mp3_44100_128",
-	"defaults": {"stability": 0.45, "similarity_boost": 0.8, "style": 0.2, "use_speaker_boost": true},
+	"defaults": {
+		"stability": 0.45,
+		"similarity_boost": 0.8,
+		"style": 0.2,
+		"use_speaker_boost": true
+	},
 	"voices": {
-		"yanis": {"voice_id": "5Qfm4RqcAer0xoyWtoHC", "name": "Maxime (jeune, conversation)", "settings": {"stability": 0.4, "style": 0.3}},
-		"malo": {"voice_id": "DbbNuBL7lf62XwY7arQb", "name": "Hugo (jeune, assuré)"},
-		"nino": {"voice_id": "1a3lMdKLUcfcMtvN772u", "name": "Antoine (jeune, parisien)"},
-		"ines": {"voice_id": "m5U7XCsc8v988k2RJAqN", "name": "Manon (jeune femme)"},
-		"loic": {"voice_id": "rgFgMEXfdGwXCYio7I0J", "name": "Olivier (posé, chaleureux)"},
-		"police": {"voice_id": "wyZnrAs18zdIj8UgFSV8", "name": "Martin (grave)", "settings": {"stability": 0.6, "style": 0.0}}
+		"yanis": {
+			"voice_id": "5Qfm4RqcAer0xoyWtoHC",
+			"name": "Maxime (jeune, conversation)",
+			"settings": {
+				"stability": 0.4,
+				"style": 0.3
+			}
+		},
+		"malo": {
+			"voice_id": "DbbNuBL7lf62XwY7arQb",
+			"name": "Hugo (jeune, assuré)"
+		},
+		"nino": {
+			"voice_id": "1a3lMdKLUcfcMtvN772u",
+			"name": "Antoine (jeune, parisien)"
+		},
+		"ines": {
+			"voice_id": "m5U7XCsc8v988k2RJAqN",
+			"name": "Manon (jeune femme)"
+		},
+		"loic": {
+			"voice_id": "rgFgMEXfdGwXCYio7I0J",
+			"name": "Olivier (posé, chaleureux)"
+		},
+		"police": {
+			"voice_id": "wyZnrAs18zdIj8UgFSV8",
+			"name": "Martin (grave)",
+			"settings": {
+				"stability": 0.6,
+				"style": 0.0
+			}
+		},
+		"maryse": {
+			"voice_id": "McVZB9hVxVSk3Equu8EH",
+			"name": "Audrey (femme, posée)"
+		},
+		"homme": {
+			"voice_id": "AfbuxQ9DVtS4azaxN1W7",
+			"name": "Léo (homme, décontracté) : clients, commerçants, passants"
+		},
+		"femme": {
+			"voice_id": "FvmvwvObRqIHojkEGh5N",
+			"name": "Chicadi (jeune femme) : clientes, commerçantes, passantes"
+		},
+		"ancien": {
+			"voice_id": "wyZnrAs18zdIj8UgFSV8",
+			"name": "Martin (grave, posé) : M. Kerbrat",
+			"settings": {
+				"stability": 0.7,
+				"style": 0.0
+			}
+		}
 	}
 }

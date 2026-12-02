@@ -274,7 +274,8 @@ func _cut() -> void:
 
 func _call_player() -> void:
 	log.append("Nino appelle")
-	_story("Nino, depuis le bord de la scène, te fait signe : « Hé ! L'enceinte de secours, au stand de l'asso, de l'autre côté ! Vite ! »", 6.0)
+	game.stage.face_player("nino", 6.0, "g_beckon")
+	_story("Nino : « Hé ! L'enceinte de secours, au stand de l'asso, de l'autre côté ! Vite ! »", 6.0)
 
 
 func take_speaker() -> String:
@@ -310,7 +311,7 @@ func plug() -> String:
 	var loops := ceilf((_ct + 0.01) / LOOP) + 1.0
 	_end_at = loops * LOOP
 	log.append("final relancé")
-	_story("Tu enfonces la prise. Le son revient d'un coup, énorme. Le public se retourne vers toi en hurlant le refrain.", 5.0)
+	_story("Tu enfonces la prise.", 5.0)
 	for k in _audience():
 		var ag = life.get_agent(k)
 		if ag == null or life.is_parked(k):
@@ -367,9 +368,10 @@ func _finish(outcome: String) -> void:
 	log.append("fin : " + outcome)
 	if seen:
 		if outcome == "aide":
-			_story("Dernier accord. L'esplanade applaudit. Nino, au micro : « Applaudissez qui vous savez ! » Il te montre du doigt.", 6.0)
+			game.stage.face_player("nino", 6.0, "g_hand_out")
+			_story("Nino : « Applaudissez qui vous savez ! »", 6.0)
 		else:
-			_story("Le refrain s'éteint sur la dernière syllabe, tenue par toute l'esplanade. Puis les applaudissements. Nino : « Pas besoin de sono. Ce quartier, c'est une chorale. »", 7.0)
+			_story("Nino : « Pas besoin de sono. Ce quartier, c'est une chorale. »", 7.0)
 	game.camp.decide("concert_" + outcome, game.day, "Le concert de Charles-de-Gaulle : %s." % ("tu as rapporté l'enceinte de secours" if outcome == "aide" else "la foule a fini la chanson a cappella"))
 	_nino_routine("free")
 
@@ -469,7 +471,7 @@ func _make_way() -> void:
 		life.set_routine(k, [{"to": pos + perp * s * 1.05, "act": "look", "face": atan2(-to.x, -to.z), "dur": 1.0e6, "label": "s'écarte pour laisser passer"}])
 		if not log.has("un passage se libère"):
 			log.append("un passage se libère")
-			_story("« Pardon, pardon… » Devant toi, le public s'écarte sans cesser de chanter.", 3.5)
+			_story("Toi : « Pardon, pardon… »", 3.5)
 
 
 func _lights_update(delta: float) -> void:
@@ -626,7 +628,7 @@ func nino_line() -> String:
 		"porte":
 			return "Nino : « Ici, au bord de la scène ! Branche-la ! »"
 		"final", "voix":
-			return "Nino chante trop fort pour t'entendre."
+			return "Trop de bruit : impossible de te faire entendre pendant qu'il chante."
 	var st := state()
 	if str(st["state"]) == "done" and not bool(st.get("nino", false)) and int(st["day"]) < game.day:
 		st["nino"] = true

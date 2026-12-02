@@ -120,6 +120,16 @@ const CONFIDE_FRIENDSHIP := 4          # amitié minimale pour oser se confier �
 const LAST_EVENING_HOUR := 18          # la dernière soirée commence à cette heure la veille du départ
 const EPILOGUE_MINUTES := 14 * 60      # heure fixe de l'épilogue à Montpellier
 
+# ---------- chaleur policière par quartier (lot 3) ----------
+const HEAT_DECAY := 15                # la chaleur d'un quartier baisse chaque nuit
+const HEAT_SEEN_WEED := 15            # une patrouille t'a vu avec de la weed en main
+const HEAT_KO := 25                   # un passant mis KO sous les yeux d'un agent
+const HEAT_CARRY := 25                # vu en train de porter quelqu'un
+const HEAT_HIT_COP := 30              # un agent frappé
+const HEAT_ROB := 35                  # un braquage
+const SEARCH_CHANCE_MIN := 0.10       # fouille quand on parle à un agent avec de la weed : quartier calme…
+const SEARCH_CHANCE_MAX := 0.60       # …quartier brûlant
+
 # ---------- poursuite policière (perception réelle, distincte de la pression policière de l'histoire) ----------
 const COP_VIEW_DIST := 22.0           # portée de vue d'un policier (joueur debout)
 const COP_VIEW_DIST_CROUCH := 12.0    # accroupi : bien moins visible
