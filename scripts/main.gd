@@ -1764,11 +1764,19 @@ func _clear_view(from: Vector3, to: Vector3, ignore: Node) -> bool:
 			return true
 		var col: Object = hit["collider"]
 		var pane: Node = (col as Node).get_parent() if col is Node else null
-		if pane != null and pane.has_meta("glass_x"):
+		if pane != null and pane.has_meta("glass_x") and not glass_opaque(pane):
 			origin = hit["position"] + (to - origin).normalized() * 0.1
 			continue
 		return false
 	return false
+
+
+func glass_opaque(pane: Node) -> bool:
+	# Une fenêtre du studio derrière des volets ou des rideaux fermés ne laisse pas passer le regard.
+	var sx: float = float(pane.get_meta("glass_x"))
+	if not world.window_panes.has(sx):
+		return false
+	return not camp.shutters_open or camp.curtains_closed
 
 
 func _set_pursuit(state: String) -> void:
@@ -1888,9 +1896,7 @@ func _check_arrest(delta: float) -> void:
 		var a: Node3D = world.actor(key)
 		if a == null or npc_ai.has(key) or not a.is_visible_in_tree():
 			continue
-		var d: Vector3 = a.global_position - player.global_position
-		d.y = 0.0
-		if d.length() <= ARREST_SIGHT and not _wall_blocks(a.global_position, player.global_position):
+		if police_can_see(key, player.global_position, ARREST_SIGHT):
 			seen = true
 	if seen:
 		_sight_t += delta
@@ -1911,42 +1917,67 @@ func _check_arrest(delta: float) -> void:
 			ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
 
 
+const VISION_RAYS := 96              # rayons du champ de vue dessiné au sol (même calcul que la détection)
+const VISION_H := 1.3                # hauteur des rayons : buste de l'agent vers buste du joueur
+const VISION_EDGE := 0.09
+
+
+func police_can_see(key: String, point: Vector3, radius: float) -> bool:
+	# Ce que l'agent voit, au sol comme pour la détection : à portée, et aucun mur entre lui et le point
+	# (les vitres laissent passer le regard). La zone dessinée au sol est exactement l'ensemble de ces points.
+	var cop: Node3D = world.actor(key)
+	if cop == null:
+		return false
+	var flat := Vector2(point.x - cop.global_position.x, point.z - cop.global_position.z)
+	if flat.length() > radius:
+		return false
+	if flat.length() < 0.05:
+		return true
+	var from := Vector3(cop.global_position.x, cop.global_position.y + VISION_H, cop.global_position.z)
+	var to := Vector3(point.x, cop.global_position.y + VISION_H, point.z)
+	return _clear_view(from, to, player)
+
+
+func vision_reach(key: String, angle: float, radius: float) -> float:
+	# Distance jusqu'où l'agent voit dans une direction (premier mur opaque, ou la portée).
+	var cop: Node3D = world.actor(key)
+	if cop == null:
+		return 0.0
+	var dir := Vector3(cos(angle), 0.0, sin(angle))
+	var from := Vector3(cop.global_position.x, cop.global_position.y + VISION_H, cop.global_position.z)
+	var to := from + dir * radius
+	var space := player.get_world_3d().direct_space_state
+	var origin := from
+	for i in range(4):
+		var q := PhysicsRayQueryParameters3D.create(origin, to, 1, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return radius
+		var col: Object = hit["collider"]
+		var pane: Node = (col as Node).get_parent() if col is Node else null
+		if pane != null and pane.has_meta("glass_x") and not glass_opaque(pane):
+			origin = hit["position"] + dir * 0.1
+			continue
+		var hp: Vector3 = hit["position"]
+		return Vector2(hp.x - from.x, hp.z - from.z).length()
+	return radius
+
+
 func _build_police_rings() -> void:
-	# Cercle au sol autour de chaque patrouilleur : distance à laquelle il repère de la weed en main (ARREST_SIGHT).
+	# Champ de vue au sol autour de chaque patrouilleur, coupé par les murs : là où il te verrait.
 	for key in ["police_1", "police_2"]:
 		var cop: Node3D = world.actor(key)
 		if cop == null:
 			continue
-		var root := Node3D.new()
+		var root := MeshInstance3D.new()
 		root.name = "VisionPolice"
-		root.position = Vector3(0, 0.085, 0)
-		cop.add_child(root)
-		var disc := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = ARREST_SIGHT
-		cm.bottom_radius = ARREST_SIGHT
-		cm.height = 0.004
-		cm.radial_segments = 64
-		cm.rings = 1
-		disc.mesh = cm
+		root.top_level = true
+		root.mesh = ArrayMesh.new()
+		root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var dm := _ring_material(0.10)
-		disc.material_override = dm
-		root.add_child(disc)
-		var edge := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = ARREST_SIGHT - 0.09
-		tm.outer_radius = ARREST_SIGHT
-		tm.rings = 64
-		tm.ring_segments = 3
-		edge.mesh = tm
-		edge.scale = Vector3(1.0, 0.02, 1.0)
 		var em := _ring_material(0.55)
-		edge.material_override = em
-		root.add_child(edge)
-		for mi in [disc, edge]:
-			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_rings[key] = {"root": root, "disc": dm, "edge": em, "a_disc": 0.10, "a_edge": 0.55, "r": NEAR_AWARE}
-		root.scale = Vector3(NEAR_AWARE / ARREST_SIGHT, 1.0, NEAR_AWARE / ARREST_SIGHT)
+		cop.add_child(root)
+		_rings[key] = {"root": root, "disc": dm, "edge": em, "r": NEAR_AWARE, "t": 0.0, "reach": PackedFloat32Array()}
 	# zones devant les fenêtres du studio (où un agent qui passe voit le plant si volets et rideaux sont ouverts)
 	for sx in [-1.9, 1.9]:
 		var zn := MeshInstance3D.new()
@@ -1986,16 +2017,72 @@ func _update_police_rings() -> void:
 	for key in _rings:
 		var r: Dictionary = _rings[key]
 		var cop: Node3D = world.actor(key)
-		var root: Node3D = r["root"]
+		var root: MeshInstance3D = r["root"]
 		root.visible = cop != null and cop.is_visible_in_tree() and not npc_ai.has(key) and not epilogue
 		if not root.visible:
 			continue
 		r["r"] = lerpf(float(r["r"]), target_r, 0.12)
-		var k: float = float(r["r"]) / ARREST_SIGHT
-		root.scale = Vector3(k, 1.0, k)
 		var col := Color(1.0, 0.2, 0.15) if danger else Color(1.0, 0.75, 0.2)
 		(r["disc"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.11 if danger else 0.06)
 		(r["edge"] as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.65 if danger else 0.4)
+		r["t"] = float(r["t"]) - get_process_delta_time()
+		if float(r["t"]) <= 0.0:
+			r["t"] = 0.08
+			_rebuild_vision(key)
+
+
+func _rebuild_vision(key: String) -> void:
+	# Éventail de rayons : chaque bord s'arrête au premier mur, comme le regard de l'agent.
+	var r: Dictionary = _rings[key]
+	var cop: Node3D = world.actor(key)
+	var root: MeshInstance3D = r["root"]
+	var rad := float(r["r"])
+	var reach := PackedFloat32Array()
+	reach.resize(VISION_RAYS)
+	for i in range(VISION_RAYS):
+		reach[i] = vision_reach(key, TAU * float(i) / float(VISION_RAYS), rad)
+	r["reach"] = reach
+	r["center"] = cop.global_position
+	root.global_transform = Transform3D(Basis.IDENTITY, Vector3(cop.global_position.x, cop.global_position.y + 0.085, cop.global_position.z))
+	var fan := PackedVector3Array()
+	var edge := PackedVector3Array()
+	for i in range(VISION_RAYS):
+		var j := (i + 1) % VISION_RAYS
+		var a0 := TAU * float(i) / float(VISION_RAYS)
+		var a1 := TAU * float(j) / float(VISION_RAYS)
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		var p0: Vector3 = d0 * reach[i]
+		var p1: Vector3 = d1 * reach[j]
+		fan.append_array([Vector3.ZERO, p1, p0])
+		var q0: Vector3 = d0 * maxf(0.0, reach[i] - VISION_EDGE)
+		var q1: Vector3 = d1 * maxf(0.0, reach[j] - VISION_EDGE)
+		edge.append_array([q0, p1, p0, q0, q1, p1])
+	var am := ArrayMesh.new()
+	for pts in [fan, edge]:
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = pts
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(0, r["disc"])
+	am.surface_set_material(1, r["edge"])
+	root.mesh = am
+
+
+func vision_covers(key: String, point: Vector3) -> bool:
+	# Le point est-il dans la zone dessinée au sol ? (sert aux tests : dessin = détection)
+	if not _rings.has(key) or (_rings[key]["reach"] as PackedFloat32Array).is_empty():
+		return false
+	var r: Dictionary = _rings[key]
+	var c: Vector3 = r["center"]
+	var v := Vector2(point.x - c.x, point.z - c.z)
+	var ang := fposmod(atan2(v.y, v.x), TAU)
+	var f := ang / TAU * float(VISION_RAYS)
+	var i := int(floor(f)) % VISION_RAYS
+	var j := (i + 1) % VISION_RAYS
+	var reach: PackedFloat32Array = r["reach"]
+	var lim := lerpf(reach[i], reach[j], f - floor(f))
+	return v.length() <= lim
 
 
 func _check_window_spy(delta: float) -> void:

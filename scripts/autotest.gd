@@ -283,6 +283,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_contracts(game)
 		"cinematique":
 			await _test_cinematic(game)
+		"vision":
+			await _test_vision(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -2013,6 +2015,90 @@ func _test_cinematic(game: Node) -> void:
 	_check(n_lines > 40, "répliques des appels de Yanis recensées (%d)" % n_lines)
 
 
+func _max_reach(game: Node) -> float:
+	var m := 0.0
+	for v in game._rings["police_1"]["reach"]:
+		m = maxf(m, v)
+	return m
+
+
+func _set_studio_door(game: Node, open: bool) -> void:
+	game.camp.door["open"] = open
+	game.world.set_door(open)
+
+
+func _test_vision(game: Node) -> void:
+	# La zone dessinée au sol autour d'un agent = ce qu'il voit vraiment : les murs la coupent, et la détection
+	# utilise le même calcul. Dans le studio, porte ouverte ou fermée, il ne te voit pas : ni zone rouge, ni poursuite.
+	await _frames(5)
+	game.debt_end_enabled = false
+	game.life.paused = true
+	var c = game.camp
+	var cop: Node3D = game.world.actor("police_1")
+	var other: Node3D = game.world.actor("police_2")
+	other.global_position = Vector3(40.0, 0.0, 30.0)
+	cop.global_position = Vector3(6.0, 0.0, 2.0)            # sur le trottoir, devant la façade du studio
+	c.shutters_open = false
+	game.world.set_shutters(false)
+	game.inventory.add("brume", 3)
+	game.inventory.select(0)
+	game._refresh()
+	var inside := Vector3(0.0, 0.05, -4.0)
+	for door_open in [false, true]:
+		_set_studio_door(game, door_open)
+		game.player.global_position = inside
+		await get_tree().create_timer(0.3).timeout
+		var tag := "porte %s" % ("ouverte" if door_open else "fermée")
+		_check(not game.police_can_see("police_1", inside, game.ARREST_SIGHT), "%s : l'agent dehors ne voit pas dans le studio" % tag)
+		_check(not game.vision_covers("police_1", inside), "%s : pas de zone rouge sous tes pieds dans le studio" % tag)
+		game._sight_t = 0.0
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 2500:
+			await get_tree().process_frame
+		_check(not game.npc_ai.has("police_1") and game.pursuit == "none", "%s : weed en main chez toi, personne ne te recherche (%s)" % [tag, game.pursuit])
+	# dehors, à découvert : il voit, la zone te couvre, il réagit
+	_set_studio_door(game, false)
+	game.player.global_position = Vector3(2.0, 0.05, 3.0)
+	await get_tree().create_timer(0.3).timeout
+	_check(game.police_can_see("police_1", game.player.global_position, game.ARREST_SIGHT) and game.vision_covers("police_1", game.player.global_position), "dans la rue, à 4 m : il te voit et la zone te couvre")
+	# volets et rideaux ouverts : il voit à travers la vitre ; rideaux fermés : plus rien
+	var at_window := Vector3(1.9, 0.05, -2.2)
+	c.shutters_open = true
+	c.curtains_closed = false
+	game.world.set_shutters(true)
+	cop.global_position = Vector3(1.9, 0.0, 3.0)
+	_check(game.police_can_see("police_1", at_window, game.ARREST_SIGHT), "fenêtre dégagée : il voit à travers la vitre")
+	c.curtains_closed = true
+	_check(not game.police_can_see("police_1", at_window, game.ARREST_SIGHT), "rideaux fermés : il ne voit plus à l'intérieur")
+	c.curtains_closed = false
+	c.shutters_open = false
+	game.world.set_shutters(false)
+	_check(not game.police_can_see("police_1", at_window, game.ARREST_SIGHT), "volets fermés : il ne voit plus à l'intérieur")
+	# cohérence : dessin = détection, à plusieurs endroits du quartier
+	var agree := 0
+	var total := 0
+	var bad: Array = []
+	for spot in [Vector3(6.0, 0.0, 2.0), Vector3(-4.0, 0.0, 5.0), Vector3(14.0, 0.0, 8.0), Vector3(0.0, 0.0, 0.3)]:
+		cop.global_position = spot
+		game._rings["police_1"]["r"] = game.ARREST_SIGHT
+		game._rebuild_vision("police_1")
+		var reach: PackedFloat32Array = game._rings["police_1"]["reach"]
+		for i in range(0, game.VISION_RAYS, 3):
+			var ang := TAU * float(i) / float(game.VISION_RAYS)
+			var dir := Vector3(cos(ang), 0.0, sin(ang))
+			for d in [reach[i] - 0.4, reach[i] + 0.4]:
+				if d <= 0.2 or d > game.ARREST_SIGHT - 0.2:
+					continue
+				var p: Vector3 = spot + dir * d
+				total += 1
+				if game.vision_covers("police_1", p) == game.police_can_see("police_1", p, game.ARREST_SIGHT):
+					agree += 1
+				elif bad.size() < 3:
+					bad.append("(%.1f, %.1f)" % [p.x, p.z])
+	_check(total > 100 and agree == total, "zone dessinée = détection sur %d/%d points %s" % [agree, total, bad])
+	game.life.paused = false
+
+
 func _test_seeds(game: Node) -> void:
 	# Prix centralisés, graines (classique + variétés), boutique de République, parcours graine → plant → lot → vente.
 	await _frames(5)
@@ -2341,7 +2427,7 @@ func _test_shots(game: Node) -> void:
 	game._refresh()
 	await _frames(60)
 	var r1: float = float(game._rings["police_1"]["r"])
-	_check(game.player.held_id == "brume" and r1 > 8.0 and absf(game._rings["police_1"]["root"].scale.x - r1 / game.ARREST_SIGHT) < 0.05, "weed en main : cercle à la portée de repérage (%.1f m)" % r1)
+	_check(game.player.held_id == "brume" and r1 > 8.0 and _max_reach(game) > r1 - 0.3, "weed en main : zone à la portée de repérage (%.1f m)" % r1)
 	c.pot = {"state": "ready", "yield": 5, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
 	await _frames(5)
 	_check(game._window_zones[0].visible, "plant visible de la rue : zone rouge devant les fenêtres")
@@ -2362,7 +2448,9 @@ func _test_rings(game: Node) -> void:
 	var c1: Node3D = game.world.actor("police_1")
 	var ring: Dictionary = game._rings.get("police_1", {})
 	_check(not ring.is_empty() and ring["root"].get_parent() == c1, "cercle de vision attaché au policier")
-	_check(is_equal_approx((ring["root"].get_child(0).mesh as CylinderMesh).top_radius, game.ARREST_SIGHT), "rayon = portée de repérage (%.0f m)" % game.ARREST_SIGHT)
+	ring["r"] = game.ARREST_SIGHT
+	game._rebuild_vision("police_1")
+	_check(ring["root"].mesh is ArrayMesh and absf(_max_reach(game) - game.ARREST_SIGHT) < 0.05, "portée max = portée de repérage (%.0f m), coupée par les murs" % game.ARREST_SIGHT)
 	game.player.global_position = Vector3(c1.global_position.x + 4.0, 0.05, 5.0)
 	await _frames(5)
 	_check(ring["root"].visible and ring["root"].is_visible_in_tree(), "cercle visible en patrouille")
