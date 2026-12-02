@@ -81,6 +81,12 @@ func run(game: Node, mode: String) -> void:
 	if not ["violence", "tirs", "tirs_vue", "collisions"].has(mode):
 		game._spy_cd = 1.0e9
 	game.debt_end_enabled = mode == "decouvert"
+	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
+	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
+		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
+		if not bool(game.camp.opening["loic"]):
+			game.camp.skip_opening(game.day)
+			game._refresh()
 	game.yanis_chair.enabled = mode in ["chaise", "shots_chaise", "fins", "evenements"]     # l'appel de la veille du loyer ne vient pas gêner les autres tests
 	match mode:
 		"laverie", "arret":
@@ -3911,10 +3917,13 @@ func _test_journee(game: Node) -> void:
 	await _frames(3)
 	var C := Campaign
 	var a := C.new()
+	var ids0: Array = a.daily["tasks"].map(func(t): return t["id"])
+	_check(not ids0.any(func(i): return str(i).begins_with("deliver:")), "réveil du jour 1 : aucune livraison avant que Loïc écrive (%s)" % ", ".join(ids0))
+	a.loic_writes(1)                       # volets ouverts : Loïc écrit
 	var ids: Array = []
 	for t in a.daily["tasks"]:
 		ids.append(t["id"])
-	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs (%s)" % [ids.size(), ", ".join(ids)])
+	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and not ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs, seule la commande de Loïc (%s)" % [ids.size(), ", ".join(ids)])
 	_check(not a.daily_all_done(1), "jour 1 : il reste des choses à faire")
 	# tout accomplir
 	a.money = 100
@@ -5268,6 +5277,22 @@ func _test_missions(game: Node) -> void:
 	_check(c.money == -50 and c.missions.is_empty(), "départ : −50 €, aucune mission")
 	# 1. la première mission arrive quand l'introduction est lue (téléphone refermé)
 	_read_all(game)
+	game.toggle_phone()
+	game.toggle_phone()
+	await _frames(3)
+	_check(c.mission_active() == "", "pas de mission de commerce avant la première vente")
+	var nw = Campaign.new()
+	nw.from_dict({})
+	_check(not bool(nw.opening["loic"]) and nw.demands.is_empty(), "partie neuve : Loïc n'a pas encore écrit, aucune commande")
+	var od = Campaign.new()
+	od.from_dict({"money": 120})
+	_check(bool(od.opening["loic"]) and bool(od.opening["outside"]) and not od.demands.is_empty(), "ancienne sauvegarde : début de partie déjà joué, commandes du jour")
+	var rt = Campaign.new()
+	rt.loic_writes(1)
+	var rt2 = Campaign.new()
+	rt2.from_dict(rt.to_dict())
+	_check(bool(rt2.opening["loic"]) and not bool(rt2.opening["outside"]), "début de partie conservé dans la sauvegarde")
+	c.customers["laverie"]["deliveries"] = 1      # première vente faite : les missions arrivent ensuite
 	game.toggle_phone()
 	game.toggle_phone()
 	await _frames(3)
@@ -7437,19 +7462,18 @@ func _test_parcours1(game: Node) -> void:
 	_check("téléphone" in game.ui._toast_text, "message d'accueil avec les touches : « %s »" % game.ui._toast_text.left(80))
 	_plog(game, "réveil")
 	_check("notifications" in game._objective(), "objectif 1 : regarder ses notifications")
-	# 1. notifications d'accueil, puis message de Maryse
+	# 1. notifications d'accueil : la banque et Yanis, rien d'autre
+	_check(c.unread() <= 2 and c.demands.is_empty(), "réveil : %d message(s), aucune commande avant les volets" % c.unread())
 	await _read_unread(game, "accueil")
 	await _frames(3)
-	_check(c.mission_active() == "laverie" and c.unread() == 1, "les messages lus, Maryse écrit (mission laverie)")
+	_check(c.mission_active() == "" and c.unread() == 0, "pas de mission de commerce au réveil")
 	_plog(game, "après accueil")
-	await _read_unread(game, "Maryse")
-	_plog(game, "après Maryse")
-	_check(c.map_target == "laverie" and "Mission :" in game.map_guidance(), "la carte guide vers la laverie")
 	# 2. appel de Yanis ; le téléphone ne s'ouvre pas par-dessus l'appel
 	game.toggle_phone()
 	await _frames(2)
 	game.call_yanis()
 	_check(game.dialog_open and "Élodie" in game.ui.dialog_text, "appel de Yanis : il dit ton prénom")
+	_check(game.ui.cinematic(), "appel de Yanis : cinématique")
 	game.toggle_phone()
 	_check(not game.phone_open, "pendant l'appel, le téléphone ne se rouvre pas")
 	var steps := 0
@@ -7459,11 +7483,15 @@ func _test_parcours1(game: Node) -> void:
 		await _frames(1)
 	_check(not game.dialog_open and c.yanis_called_day == 1 and p.controls_enabled, "appel terminé (%d échanges), contrôles rendus" % steps)
 	_plog(game, "après Yanis")
-	# 3. volets et récolte, comme indiqué
-	if "volets" in game._objective():
-		_look_at_point(game, game.world.spots["shutters"]["point"], 1.5)
-		await _frames(3)
-		_check(game.interaction_text == "Ouvrir les volets" and game.interact() == "shutters", "volets ouverts")
+	_check(not game.minimap_ready() and not game.ui._map_panel.visible, "dans le studio : pas de minicarte, écran épuré")
+	# 3. volets : Loïc écrit, c'est la seule commande du jour
+	_check("volets" in game._objective(), "objectif : ouvrir les volets (%s)" % game._objective())
+	_look_at_point(game, game.world.spots["shutters"]["point"], 1.5)
+	await _frames(3)
+	_check(game.interaction_text == "Ouvrir les volets" and game.interact() == "shutters", "volets ouverts")
+	await get_tree().create_timer(3.0).timeout
+	_check(c.unread() == 1 and c.notif("loic_premier").size() > 0 and c.demands.keys() == ["laverie"], "Loïc écrit : sa commande est la seule (%s)" % [c.demands.keys()])
+	await _read_unread(game, "Loïc")
 	_plog(game, "après volets")
 	if game._objective().begins_with("Récolte"):
 		_look_at_point(game, game.world.spots["pot"]["point"], 1.2)
@@ -7473,7 +7501,34 @@ func _test_parcours1(game: Node) -> void:
 		if game.dialog_open:
 			game._close_dialog()
 	_plog(game, "après récolte")
-	_check(game._objective() == "Mission : " + str(c.mission_step("laverie")["text"]), "HUD : la ligne d'objectif donne la mission, comme la carte")
+	_check("accepte une demande" in game._objective(), "objectif : accepter la commande de Loïc (%s)" % game._objective())
+	# 4. première vente, en scène : Loïc hésite, une patrouille passe
+	game.toggle_phone()
+	game.accept_offer("laverie")
+	game.toggle_phone()
+	await _frames(2)
+	_check(game._objective().begins_with("Rejoins"), "objectif : rejoindre Loïc (%s)" % game._objective())
+	p.global_position = game.find_free_position(Vector3(0.0, 0.05, 0.6))
+	await get_tree().create_timer(0.7).timeout
+	_check(game.minimap_ready(), "première sortie : la minicarte apparaît")
+	_aim(game, "laverie")
+	await _frames(3)
+	var ms0: int = c.money
+	_check(not game.try_sell() and game.dialog_open and game.ui.dialog_speaker == "Loïc" and game.ui.cinematic(), "première vente : Loïc hésite, en cinématique")
+	_check("patrouille" in game.ui.dialog_text, "une patrouille passe au loin")
+	_check(game.voice_key.begins_with("loic_") and FileAccess.get_file_as_string("res://tools/voices/manifest.json").contains(game.voice_key), "la réplique de Loïc est au manifeste des voix (%s)" % game.voice_key)
+	game.choose_dialog(0)
+	await _frames(3)
+	_check(c.first_sale_done() and c.money > ms0, "vente conclue : %s" % Campaign.fmt(c.money - ms0))
+	print("  première vente à %02d:%02d (jour %d)" % [int(game.minutes) / 60, int(game.minutes) % 60, game.day])
+	if game.dialog_open:
+		game._close_dialog()
+	for i in range(5):
+		await _frames(2)
+	_check(c.mission_active() == "laverie", "après la première vente, Maryse propose sa mission")
+	await _read_unread(game, "Maryse")
+	_plog(game, "après Maryse")
+	_check(c.map_target == "laverie" and "Mission :" in game.map_guidance(), "la carte guide vers la laverie")
 	# 4. mission laverie, à pied en suivant la carte
 	p.global_position = game.find_free_position(Vector3(0.0, 0.05, -3.2))
 	await _frames(3)
@@ -7507,7 +7562,7 @@ func _test_parcours1(game: Node) -> void:
 	_plog(game, "réveil jour 2")
 	await _read_unread(game, "matin 2")
 	_plog(game, "jour 2, messages lus")
-	_check("Graineterie" in game._objective(), "HUD : objectif graineterie")
+	_check("Graineterie" in game.map_guidance() and (not game._objective().begins_with("Mission") or "Graineterie" in game._objective()), "carte : mission graineterie (une commande passe devant dans l'objectif : %s)" % game._objective().left(60))
 	# 6. graineterie : métro puis comptoir
 	await _take_metro(game, "aller")
 	_check(game.zone == "republique", "descente à République")
@@ -7518,7 +7573,7 @@ func _test_parcours1(game: Node) -> void:
 	_dialog_pick(game, "Merci.")
 	await _frames(2)
 	_plog(game, "échantillon reçu")
-	_check(game._objective().begins_with("Mission : Rentre au studio"), "HUD : objectif retour au bac")
+	_check("Rentre au studio" in game.map_guidance(), "carte : retour au bac")
 	# 7. retour au studio et bac
 	await _take_metro(game, "retour")
 	_check(game.zone == "gares", "retour à Gares")

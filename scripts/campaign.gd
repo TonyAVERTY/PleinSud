@@ -122,6 +122,7 @@ var contracts: Dictionary = _contract_defaults()   # contrats de quartier : offr
 var missions: Dictionary = {}          # missions de découverte : id -> {"state": "active" | "done", "step", "day", "done_day"}
 var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
+var opening := {"loic": false, "outside": false}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
 
 
 func _init() -> void:
@@ -146,6 +147,7 @@ func _init() -> void:
 	police = _police_defaults()
 	departure = _departure_defaults()
 	_make_demands(1)
+	demands = {}                      # jour 1 : personne ne commande avant que Loïc écrive (volets ouverts)
 	build_daily(1)
 
 
@@ -465,6 +467,35 @@ func _referrals_day(day: int, ev: Array) -> void:
 
 func _place_of(k: String) -> String:
 	return {"sainte_anne": "place Sainte-Anne", "cdg": "esplanade Charles-de-Gaulle", "republique": "sur les quais de République", "gares": "près de la gare"}.get(str(B.CUSTOMERS[k].get("zone", "")), "dans le coin")
+
+
+func loic_writes(day: int) -> void:
+	# Volets ouverts le premier matin : Loïc, de la laverie, écrit. Sa commande est la seule du jour.
+	if bool(opening["loic"]):
+		return
+	opening["loic"] = true
+	add_notif("loic_premier", "Loïc", "Loïc",
+		"Salut, c'est Loïc, de la laverie en face. On m'a dit que tu pouvais dépanner… Juste deux sachets, rien de plus. Je suis à la laverie ce matin. Discret, hein.")
+	_make_demands(day)
+	for k in demands.keys():
+		if k != "laverie":
+			demands.erase(k)
+	build_daily(day)                  # la commande de Loïc entre dans les objectifs du jour
+
+
+func skip_opening(day: int) -> void:
+	# Début de partie considéré comme joué (Loïc a écrit, studio déjà quitté) : commandes du jour comme d'habitude.
+	opening = {"loic": true, "outside": true}
+	if demands.is_empty():
+		_make_demands(day)
+		build_daily(day)
+
+
+func first_sale_done() -> bool:
+	for k in customers:
+		if int(customers[k]["deliveries"]) > 0:
+			return true
+	return false
 
 
 func _make_demands(day: int) -> void:
@@ -877,6 +908,7 @@ func _malo_tick(day: int) -> void:
 
 func new_day(day: int) -> Array:
 	var ev := settle(day)
+	opening["loic"] = true            # volets jamais ouverts le jour 1 : les commandes reprennent normalement
 	if act < 2 and day >= B.ACT2_DAY and rent_paid_count >= 1:
 		act = 2
 		ev.append("Acte 2 : « Tout le monde se connaît ».")
@@ -1739,7 +1771,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -1816,6 +1848,9 @@ func from_dict(d: Dictionary) -> void:
 	rent_due_day = int(d.get("rent_due_day", B.RENT_FIRST_DAY))
 	rent_paid_count = int(d.get("rent_paid_count", 0))
 	shutters_open = bool(d.get("shutters_open", false))
+	# partie neuve (état vide) : le début de partie reste à jouer ; ancienne sauvegarde : il est derrière
+	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
+	_merge(opening, d.get("opening", {}))
 	curtains_closed = bool(d.get("curtains_closed", false))
 	windows_broken = (d.get("windows_broken", []) as Array).duplicate()
 	var p: Variant = d.get("pot", null)
@@ -1833,7 +1868,7 @@ func from_dict(d: Dictionary) -> void:
 				demands[k] = {"qty": int(e.get("qty", 2)), "unit": int(e.get("unit", 0)), "state": str(e["state"]),
 					"accepted_at": float(e.get("accepted_at", 0.0)), "special": str(e.get("special", "")),
 					"deadline": float(e.get("deadline", 0.0)), "min_quality": int(e.get("min_quality", 0))}
-	if demands.is_empty() and not d.has("demands"):
+	if demands.is_empty() and not d.has("demands") and not d.is_empty():
 		_make_demands(1)
 	var nt: Variant = d.get("notifs", null)
 	if typeof(nt) == TYPE_ARRAY and not nt.is_empty():

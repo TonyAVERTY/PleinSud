@@ -719,7 +719,7 @@ func _apply_visibility() -> void:
 	if _save_panel != null:
 		_save_panel.visible = _save_time > 0.0 and not _phone_open
 	if _map_panel != null:
-		_map_panel.visible = GameSettings.map_on and _game != null and not _map_blocked()
+		_map_panel.visible = GameSettings.map_on and _game != null and _game.minimap_ready() and not _map_blocked()
 		_place_objective()
 	if _bar_panel != null:
 		_bar_panel.visible = not ((dialog_panel != null and dialog_panel.visible) or (phone != null and phone.visible) or (fitting_panel != null and fitting_panel.visible))
