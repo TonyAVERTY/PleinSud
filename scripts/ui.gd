@@ -853,6 +853,7 @@ func show_map_full(d: Dictionary) -> void:
 	_map_net.route = d.get("route", [])
 	_map_net.highlight = str(d.get("highlight", ""))
 	_map_net.marks = d.get("marks", {})
+	_map_net.heat = d.get("heat", {})
 	_map_net.queue_redraw()
 	for c in _map_list.get_children():
 		_map_list.remove_child(c)
@@ -1049,6 +1050,8 @@ func _fmt_tree(n: Node) -> void:
 
 
 func toast(text: String, seconds := 6.0) -> void:
+	if _game != null and _game.has_method("say_line"):
+		_game.say_line(text)            # « Nom : « … » » : la réplique est dite (avant la mise en forme : prénom, accords)
 	text = fmt(text)
 	_toast_text = text
 	_toast_label.text = text

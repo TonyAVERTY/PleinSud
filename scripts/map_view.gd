@@ -18,6 +18,7 @@ var discovered: Array = []   # vide = tout est découvert (écran du métro)
 var route: Array = []        # étapes de Transit.route() : segments surlignés
 var min_size := Vector2(640, 340)
 var legend := true
+var heat := {}           # quartier -> chaleur policière (0 à 100) : halo rouge autour de la station
 var _t := 0.0
 
 
@@ -76,6 +77,14 @@ func _draw() -> void:
 		if id == highlight:
 			var pulse := 0.5 + 0.5 * sin(_t * 4.0) if not GameSettings.reduce_motion else 0.6
 			draw_arc(c, (26.0 + pulse * 6.0) * k, 0.0, TAU, 40, Color(1.0, 0.75, 0.2, 0.9), 3.0, true)
+		var h := int(heat.get(id, 0))
+		if h > 0 and known:
+			# chaleur policière : halo rouge, d'autant plus large et dense que la police a vu de choses ici
+			var hc := Color(1.0, 0.75 - 0.55 * h / 100.0, 0.2, 0.18 + 0.5 * h / 100.0)
+			draw_circle(c, (18.0 + 16.0 * h / 100.0) * k, hc)
+			var hl := "Police : " + ("calme" if h < 20 else ("surveillé" if h < 50 else ("chaud" if h < 80 else "brûlant")))
+			var hw := font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 2).x
+			draw_string(font, Vector2(clampf(c.x - hw * 0.5, 4.0, size.x - hw - 4.0), c.y + 56.0 * k), hl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 2, hc.lightened(0.3))
 		draw_circle(c, 15.0 * k, Color(0.12, 0.14, 0.19) if known else Color(0.1, 0.11, 0.13))
 		draw_arc(c, 15.0 * k, 0.0, TAU, 32, col2, 3.0, true)
 		var nm := Transit.station_name(id)

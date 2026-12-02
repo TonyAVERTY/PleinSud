@@ -7,16 +7,23 @@ extends RefCounted
 
 const DIR := "res://assets/voices/"
 
-# interlocuteur affiché -> voix (le plus long préfixe l'emporte)
+# interlocuteur affiché -> voix (le plus long préfixe l'emporte). Toute personne qui parle a une voix.
 const SPEAKERS := {
 	"Yanis": "yanis", "Yanis t'appelle": "", "Message vocal · Yanis": "yanis", "Montpellier": "yanis", "La voiture de Yanis": "yanis",
 	"Le balcon": "yanis", "La plage": "yanis", "La terrasse": "yanis",
 	"Malo": "malo", "Une page de carnet": "malo",
-	"Nino": "nino", "Inès": "ines", "Loïc": "loic",
-	"Arrestation": "police", "Contrôle de police": "police", "Patrouille": "police", "Audition": "police", "Fouille": "police",
+	"Nino": "nino", "Inès": "ines", "Loïc": "loic", "Maryse": "maryse",
+	"Arrestation": "police", "Contrôle de police": "police", "Patrouille": "police", "Policier": "police", "Audition": "police", "Fouille": "police",
+	# clients, commerçants, passants : voix d'homme ou de femme
+	"Théo": "homme", "Yoann": "homme", "Ruben": "homme", "Gaspard": "homme", "Numéro inconnu": "homme", "Inconnu": "homme",
+	"Commerçant": "homme", "Vendeur": "homme", "M. Kerbrat": "ancien", "Passant": "homme", "Dylan": "homme",
+	"Nora": "femme", "Léna": "femme", "Sam": "femme", "Roxane": "femme", "Pharmacienne": "femme", "Vendeuse": "femme", "Passante": "femme",
 }
-# moments de l'histoire mis en scène sans voix propre
-const SILENT_STORY := ["Braquage", "Yanis t'appelle"]
+# moments qui font avancer l'histoire : ils passent en cinématique (avec ou sans voix)
+const STORY := ["Yanis", "Message vocal · Yanis", "Montpellier", "La voiture de Yanis", "Le balcon", "La plage", "La terrasse",
+	"Malo", "Une page de carnet", "Nino", "Inès", "Loïc", "Arrestation", "Contrôle de police", "Patrouille", "Audition", "Fouille",
+	"Braquage", "Yanis t'appelle"]
+const NOT_STORY := ["Loïc · ", "Nino · ", "Inès · ", "Malo · "]       # simple échange avec un client ou un ami (pas un moment de l'histoire)
 
 static var _gender_re: RegEx
 static var _capture_path := "?"
@@ -33,7 +40,22 @@ static func voice_of(speaker: String) -> String:
 
 
 static func is_story(speaker: String) -> bool:
-	return voice_of(speaker) != "" or SILENT_STORY.has(speaker)
+	for k in NOT_STORY:
+		if speaker.begins_with(k):
+			return false
+	for k in STORY:
+		if speaker.begins_with(k):
+			return true
+	return false
+
+
+static func speaker_of_line(text: String) -> String:
+	# « Nom : « … » » en tête d'une ligne affichée (toast) : qui parle. « » si ce n'est pas une réplique.
+	var i := text.find(" : «")
+	if i <= 0 or i > 40 or text.substr(0, i).contains("\n"):
+		return ""
+	var who := text.substr(0, i).strip_edges()
+	return "" if who == "Toi" else who
 
 
 static func spoken(text: String, kind: String) -> String:

@@ -257,7 +257,7 @@ func update(delta: float) -> void:
 				a.owner = ext
 				a.v = 0.0
 			continue
-		if a.owner in ["combat", "stagger"]:
+		if a.owner in ["combat", "stagger", "ko"]:
 			# la colère est retombée : il repart de là où il est, sans glisser
 			a.owner = "life"
 			a.path = PackedVector3Array()
@@ -300,6 +300,8 @@ func update(delta: float) -> void:
 
 
 func _external(a: Agent) -> String:
+	if game.world.ko.has(a.key):
+		return "ko"                       # au sol (ou porté) : la vie de rue ne le déplace plus
 	if game.npc_ai.has(a.key) or game.world.rennes.hostile.has(a.key):
 		return "combat"
 	if game.world.is_staggered(a.key):

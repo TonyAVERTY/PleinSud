@@ -47,7 +47,7 @@ func ring() -> void:
 	state()["day"] = game.day
 	log.append("Yanis appelle")
 	GameSettings.play_sfx("phone")
-	game.open_dialog("Yanis t'appelle", "Le téléphone vibre dans ta poche. « Yanis », avec la photo de classe en fond d'écran. Demain matin, le loyer part.",
+	game.open_dialog("Yanis t'appelle", "Appel entrant : Yanis.\nDemain matin, le loyer part.",
 		[{"label": "Décrocher.", "do": "chair:pickup"}, {"label": "Répondre par message : « Je te rappelle après. »", "do": "chair:later"}], false)
 
 
@@ -110,9 +110,10 @@ func _call_start(kind: String) -> void:
 func _show_chair() -> void:
 	GameSettings.play_sfx("chaise")
 	var kind := str(state().get("kind", "pickup"))
-	var lead := "Un raclement de pieds sur du carrelage. « Attends, je retourne le téléphone. »" if kind != "renoue" \
-		else "Il retourne le téléphone sans rien dire."
-	game.open_dialog("Yanis · appel", lead + " À l'écran, son balcon : une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. « Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là. »",
+	var txt := "« Attends, je retourne le téléphone… Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là. »"
+	if kind == "renoue":
+		txt = "« Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là. »"
+	game.open_dialog("Yanis · appel", txt,
 		[{"label": "« Elle est moche. Je l'adore. »", "do": "chair:end"}, {"label": "« Garde-la-moi. »", "do": "chair:end"}], false)
 
 
@@ -143,7 +144,7 @@ func end_of_day() -> void:
 		st["outcome"] = "oublie"
 		game.camp.decide("yanis_chaise_oublie", game.day, "Tu avais promis de rappeler Yanis. Tu as oublié.")
 		game.camp.add_notif("yanis_vocal_%d" % (game.day + 1), "Yanis", "Message vocal · 0:14",
-			"Un raclement de pieds de chaise sur du carrelage. Un souffle. « Je voulais juste te montrer. Enfin… demain, si t'as le temps. »")
+			"Message vocal (0:14) : « Je voulais juste te montrer. Enfin… demain, si t'as le temps. »")
 		log.append("vocal")
 		_voice_t = VOICE_DELAY
 
@@ -153,7 +154,7 @@ func _play_voice() -> void:
 	game.camp.read_notif("yanis_vocal_%d" % game.day)
 	GameSettings.play_sfx("chaise")
 	log.append("vocal écouté")
-	game.open_dialog("Message vocal · Yanis", "Arrivé à 0 h 41. Quatorze secondes. D'abord un raclement de pieds de chaise sur du carrelage, un souffle, puis sa voix, plus basse que d'habitude :\n\n« Je voulais juste te montrer. Enfin… demain, si t'as le temps. »",
+	game.open_dialog("Message vocal · Yanis", "Arrivé à 0 h 41 · 0:14\n\n« Je voulais juste te montrer. Enfin… demain, si t'as le temps. »",
 		[{"label": "Le rappeler.", "do": "chair:voice_call"}, {"label": "Plus tard.", "do": "chair:voice_later"}], false)
 
 
@@ -181,7 +182,8 @@ func mtp_dialog() -> bool:
 	# à la terrasse, avant de parler du balcon : Yanis le montre du menton
 	if not shown():
 		return false
-	game.open_dialog("La terrasse", "Yanis lève le menton vers le bout de la place : son balcon, la table bistro, la guirlande. Deux chaises. La deuxième, vert passé, devant la porte-fenêtre.",
+	game.stage.face_player("yanis", 5.0, "g_hand_out")
+	game.open_dialog("La terrasse", "« Regarde, au bout de la place. Mon balcon : la table bistro, la guirlande. Et deux chaises. La deuxième, c'est la tienne. »",
 		[{"label": "Regarder.", "do": "chair:mtp"}], false)
 	return true
 
