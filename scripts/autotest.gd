@@ -289,6 +289,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_narration(game)
 		"ko":
 			await _test_ko(game)
+		"production":
+			await _test_production(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -2158,6 +2160,175 @@ func _test_narration(_game: Node) -> void:
 	var ok_probe := ["Malo : « D'accord. Je note ça. »", "Il te faut 3 unités.", "Une patrouille t'a vu avec de la weed en main."]
 	_check(probe.all(func(t): return rx.search(quotes.sub(t, "«»", true)) != null), "le détecteur repère une action racontée")
 	_check(ok_probe.all(func(t): return rx.search(quotes.sub(t, "«»", true)) == null), "la parole, les consignes et le journal restent permis")
+
+
+func _test_production(game: Node) -> void:
+	# Lot 4 : bacs, placard, appartement, matériel, électricité, perquisition, vol, livreurs ; la weed devient le revenu principal.
+	await _frames(5)
+	game.debt_end_enabled = false
+	var B := Campaign.B
+	var c = game.camp
+	var now: float = Campaign.abs_time(game.day, game.minutes)
+	# 1. boutique : achat, plafond, argent
+	c.money = 2000
+	_check(c.total_slots() == 1, "départ : un seul bac")
+	_check(c.shop_buy("bac") and c.shop_buy("bac") and not c.shop_buy("bac"), "deux bacs de plus au studio, pas un troisième")
+	_check(c.slot_count("studio") == 2 and c.total_slots() == 3, "trois plants au studio")
+	_check(c.shop_buy("lampe") and c.slot_yield("studio") == B.GROW_BASE["studio"] + B.LAMP_BONUS, "lampe : +%d unités par plant" % B.LAMP_BONUS)
+	_check(c.shop_buy("placard") and c.slot_count("placard") == B.PLACARD_SLOTS, "placard de culture : %d plants" % B.PLACARD_SLOTS)
+	_check(c.shop_buy("engrais") and c.shop_buy("arrosage") and c.slot_quality() == mini(B.QUALITY_BASE + B.QUALITY_ENGRAIS + B.QUALITY_ARROSAGE, 100), "engrais et arrosage : qualité %d" % c.slot_quality())
+	c.money = 0
+	_check(c.shop_can_buy("bac") != "", "plus rien à acheter sans argent ou sans place")
+	# 2. dans le studio : bacs et placard posés, on plante et on récolte
+	game._sync_world()
+	await _frames(3)
+	_check(game.world._grow_nodes.has("bac2") and game.world._grow_nodes.has("bac3") and game.world._grow_nodes.has("placard"), "bacs et placard visibles dans le studio")
+	c.classic_seeds = 10
+	_check(c.plant_all("studio", now) == 2 and c.plant_all("placard", now) == 2 and c.classic_seeds == 6, "quatre plants lancés, une graine chacun")
+	_check(c.growing_count("studio") >= 2 and c.ready_count("studio", now) == 0, "ils poussent")
+	var later := now + B.GROW_MINUTES + 1.0
+	var q0: int = c.total_qty()
+	var got: int = c.harvest_all("placard", later, game.day)
+	_check(got == 2 * c.slot_yield("placard") and c.total_qty() == q0 + got, "récolte du placard : %d unités" % got)
+	_check(c.harvest_all("studio", later, game.day, 10) == 0, "sac trop plein : la récolte attend sur pied")
+	# 3. le guet de la fenêtre voit aussi les bacs du studio
+	c.pot = {"state": "empty", "yield": 0, "ready_at": 0.0, "ingredients": [], "care": 0, "care_day": 0}
+	_check(c.growing_count("studio") == 2, "bacs supplémentaires en croissance : visibles par la fenêtre")
+	# 4. électricité : payée, ou courant coupé (le placard ne pousse plus)
+	var e = Campaign.new()
+	e.money = 1000
+	e.shop_buy("placard")
+	e.classic_seeds = 2
+	e.plant_all("placard", 0.0)
+	var r0: float = float(e.slots("placard")[0]["ready_at"])
+	var m0: int = e.money
+	var ev: Array = []
+	e._production_day(7, ev)
+	_check(e.money == m0 - e.power_cost() and not bool(e.grow["power_cut"]), "facture d'électricité payée (%s)" % Campaign.fmt(e.power_cost()))
+	e.money_c = B.OVERDRAFT_LIMIT_CENTS
+	e._production_day(14, ev)
+	_check(bool(e.grow["power_cut"]) and float(e.slots("placard")[0]["ready_at"]) > r0, "impayée : courant coupé, le placard ne pousse plus")
+	# 5. perquisition quand le quartier est brûlant
+	var p = Campaign.new()
+	p.money = 1000
+	p.shop_buy("bac")
+	p.classic_seeds = 1
+	p.plant_all("studio", 0.0)
+	p.heat["gares"] = 100
+	var raided := false
+	for d in range(2, 30):
+		var ev2: Array = []
+		p.heat["gares"] = 100
+		p._production_day(d, ev2)
+		if ev2.any(func(t): return "Perquisition" in t):
+			raided = true
+			break
+	_check(raided and p.growing_count("studio") == 0 and p.money < 1000 - B.SHOP["bac"]["price"], "quartier brûlant : perquisition, plants saisis, amende")
+	# 6. vol par un rival quand tu deviens gros
+	var v = Campaign.new()
+	v.grow["bacs"] = 3
+	v.grow["placard"] = true
+	v.add_lot([], 60, 40, 1)
+	var stolen := false
+	for d in range(2, 80):
+		var ev3: Array = []
+		v._production_day(d, ev3)
+		if ev3.any(func(t): return "Cambriolage" in t):
+			stolen = true
+			break
+	_check(stolen and v.total_qty() == 20, "gros producteur : un rival vole la moitié du stock")
+	# 7. livreurs : ils servent les commandes avec ton stock et gardent leur commission
+	var l = Campaign.new()
+	l.act = 2
+	l.skip_opening(5)
+	l.add_lot([], 60, 60, 5)
+	l.hire_courier("ines", 5)
+	var ml: int = l.money
+	var ev4: Array = []
+	l.couriers_deliver(6, Campaign.abs_time(6, 480.0), ev4)
+	_check(ev4.size() >= 1 and l.money > ml and l.total_qty() < 60, "Inès livre le matin : %s" % (ev4[0] if not ev4.is_empty() else "-"))
+	_check(int(l.grow["couriers"]["ines"]["sales"]) <= int(B.COURIERS["ines"]["per_day"]), "pas plus de %d livraisons par jour" % int(B.COURIERS["ines"]["per_day"]))
+	# 8. contrats : l'appartement et Kev se gagnent ; un contrat d'action tous les 2-3 jours
+	var a = Campaign.new()
+	a.act = 2
+	a.contract_offer("appart", 12, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+	a.contract_accept(int(a.contracts["offers"][-1]["oid"]), 12)
+	a.contract_advance()
+	a.contract_advance()
+	_check(bool(a.grow["appart"]) and a.slot_count("appart") == B.APPART_SLOTS and not a.notif("appart_12").is_empty(), "contrat de Dylan : l'appartement de République (4 plants)")
+	a.contract_offer("recrue", 13, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+	a.contract_accept(int(a.contracts["offers"][-1]["oid"]), 13)
+	a.contract_advance()
+	a.contract_advance()
+	_check(a.grow["couriers"].has("kev"), "contrat : Kev livre pour toi")
+	var rh = Campaign.new()
+	rh.act = 2
+	var actions: Array = []
+	for d in range(6, 22):
+		var id: String = rh.contract_pick(d)
+		if id != "":
+			rh.contract_offer(id, d, ["a", "b"], ["A", "B"], ["G", "G"])
+			rh.contract_accept(int(rh.contracts["offers"][-1]["oid"]), d)
+			rh.contract_complete()
+			if preload("res://scripts/contracts.gd").danger_of(id) >= 1:
+				actions.append(d)
+	var gaps_ok := actions.size() >= 4
+	for i in range(1, actions.size()):
+		gaps_ok = gaps_ok and int(actions[i]) - int(actions[i - 1]) <= 3
+	_check(gaps_ok, "un contrat d'action tous les 2-3 jours (jours %s)" % [actions])
+	# 9. sauvegarde
+	var sv = Campaign.new()
+	sv.from_dict(a.to_dict())
+	_check(bool(sv.grow["appart"]) and sv.grow["couriers"].has("kev"), "production conservée dans la sauvegarde")
+	var old = Campaign.new()
+	old.from_dict({"money": 5})
+	_check(old.total_slots() == 1 and old.grow["couriers"].is_empty(), "ancienne sauvegarde : un seul bac, pas de livreur")
+	# 10. économie : bien équipé, la weed devient le revenu principal
+	var res: Array = _sim_production(11)
+	print("  production : ", res[2])
+	_check(int(res[0]) > int(res[1]), "revenu de la weed (%s) supérieur aux contrats (%s) sur 60 jours" % [Campaign.fmt(int(res[0])), Campaign.fmt(int(res[1]))])
+
+
+func _sim_production(seed_val: int) -> Array:
+	# Joueur qui réinvestit : bacs, lampe, placard, livreurs ; il prend aussi chaque contrat proposé.
+	var K := preload("res://scripts/contracts.gd")
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_val
+	var c = Campaign.new()
+	var weed := 0
+	var jobs := 0
+	var log: Array = []
+	for day in range(1, 61):
+		var m0: int = c.money
+		_sim_long_day(c, day)
+		var now := Campaign.abs_time(day, 480.0)
+		for loc in ["studio", "placard", "appart"]:
+			c.harvest_all(loc, now, day)
+			while c.classic_seeds < c.slot_count(loc) and c.buy_seed(preload("res://scripts/variants.gd").CLASSIC_ID):
+				pass
+			c.plant_all(loc, now)
+		for item in ["bac", "lampe", "placard", "engrais", "arrosage"]:
+			if c.money > 900:
+				c.shop_buy(item)
+		if day == 12:
+			c.hire_courier("ines", day)
+		var ev: Array = []
+		c.couriers_deliver(day, now + 60.0, ev)
+		weed += maxi(0, c.money - m0)
+		var mj: int = c.money
+		var id: String = c.contract_pick(day)
+		if id != "":
+			c.contract_offer(id, day, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+			c.contract_accept(int(c.contracts["offers"][-1]["oid"]), day)
+			if r.randf() < [1.0, 0.85, 0.7, 0.55][K.danger_of(id)]:
+				c.contract_complete()
+			else:
+				c.contract_fail()
+		jobs += maxi(0, c.money - mj)
+		if day % 10 == 0:
+			log.append("j%d:%s/%d plants" % [day, Campaign.fmt(c.money), c.total_slots()])
+		c.new_day(day + 1)
+	return [weed, jobs, " ".join(log)]
 
 
 func _maybe_shot(name: String) -> void:

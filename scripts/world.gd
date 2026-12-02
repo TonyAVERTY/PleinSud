@@ -1434,6 +1434,40 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 	front_glows.append(glow)
 
 
+var _grow_nodes := {}               # « bac2 », « bac3 », « placard » -> Node3D (créés à l'achat)
+const EXTRA_BACS := [Vector3(-2.45, 0.0, -4.05), Vector3(-2.5, 0.0, -2.15)]
+const PLACARD_POS := Vector3(2.45, 0.0, -1.85)
+
+
+func grow_visuals(bacs: int, placard: bool) -> void:
+	# Bacs supplémentaires et placard de culture du studio : posés (avec leur collision) une fois achetés.
+	spots["bacs_studio"] = {"point": Vector3(-2.3, 0.9, -3.1), "dot": 0.8}
+	spots["placard"] = {"point": Vector3(2.12, 1.2, -1.85), "dot": 0.85}
+	for i in range(EXTRA_BACS.size()):
+		var key := "bac%d" % (i + 2)
+		if bacs >= i + 2 and not _grow_nodes.has(key):
+			var n := Node3D.new()
+			n.position = EXTRA_BACS[i]
+			n.rotation.y = -PI / 2.0
+			add_child(n)
+			if model(n, "res://assets/props/tente.glb") != null:
+				model(n, "res://assets/props/plant.glb", Vector3(0, 0.43, 0), 0.4)
+			else:
+				_old_tent(n)
+			solid_box(EXTRA_BACS[i] + Vector3(0, 0.8, 0), Vector3(0.7, 1.6, 0.7))
+			_grow_nodes[key] = n
+	if placard and not _grow_nodes.has("placard"):
+		var p := Node3D.new()
+		p.position = PLACARD_POS
+		add_child(p)
+		box(p, Vector3(0, 1.0, 0), Vector3(0.6, 2.0, 0.8), Color(0.82, 0.8, 0.76), false)          # caisson
+		box(p, Vector3(-0.31, 1.0, 0), Vector3(0.03, 1.9, 0.76), Color(0.7, 0.68, 0.64), false)      # porte
+		box(p, Vector3(-0.33, 1.0, 0.3), Vector3(0.03, 0.2, 0.04), Color(0.2, 0.2, 0.2), false)      # poignée
+		box(p, Vector3(0, 2.05, 0), Vector3(0.2, 0.1, 0.2), Color(0.3, 0.3, 0.32), false)            # aération
+		solid_box(PLACARD_POS + Vector3(0, 1.0, 0), Vector3(0.6, 2.0, 0.8))
+		_grow_nodes["placard"] = p
+
+
 var storefronts: Array = []          # devantures du quartier : [{"id", "type", "name", "zone", "point", "door"}] (cibles des contrats)
 
 

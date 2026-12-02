@@ -10,7 +10,7 @@ const OFFER_DAYS := 2          # une offre non acceptée disparaît après ce d�
 const MAX_OFFERS := 2          # offres en attente au plus
 const ROB_FINE := 300          # amende en cas d'arrestation pendant un braquage (en plus de la garde à vue)
 
-const ORDER := ["courses", "ordonnance", "colis", "braquage_epicerie", "braquage_pharmacie"]
+const ORDER := ["courses", "ordonnance", "colis", "recrue", "appart", "braquage_epicerie", "braquage_pharmacie"]
 
 const DEFS := {
 	"courses": {
@@ -35,6 +35,22 @@ const DEFS := {
 		"steps": [
 			{"target": "store:cafe,librairie", "text": "Prends le colis à {s0} ({z0}).", "done": "Colis récupéré, plus lourd qu'il ne devrait. Évite les patrouilles.", "verb": "Prendre le colis"},
 			{"target": "store:epicerie,boulangerie,librairie", "text": "Dépose le colis à {s1} ({z1}). Évite les patrouilles.", "done": "Inconnu : « C'est bon. Disparais. »\nColis livré.", "verb": "Déposer le colis"},
+		],
+	},
+	"recrue": {
+		"title": "Kev cherche du boulot", "from": "Dylan", "danger": 1, "act": 2, "min_day": 8, "pay": [40, 60], "hot_from": 1, "once": true,
+		"offer": "Kev, un petit du quartier, veut bosser. Il t'attend à {s0} ({z0}). Passe le prendre, et livre avec lui un premier colis à {s1} ({z1}) pour voir s'il tient la route. S'il assure, il livre pour toi : 25 % par vente.",
+		"steps": [
+			{"target": "store:cafe,librairie", "text": "Retrouve Kev à {s0} ({z0}).", "done": "Kev : « C'est toi ? Dylan m'a parlé de toi. On y va. »", "verb": "Retrouver Kev"},
+			{"target": "store:epicerie,boulangerie", "text": "Livre le colis à {s1} ({z1}) avec Kev. Évite les patrouilles.", "done": "Kev : « Facile. Je livre pour toi quand tu veux. »\nKev livrera désormais tes commandes (25 % par vente).", "verb": "Livrer le colis"},
+		],
+	},
+	"appart": {
+		"title": "L'appart de République", "from": "Dylan", "danger": 2, "act": 2, "min_day": 10, "pay": [50, 80], "hot_from": 1, "once": true,
+		"offer": "Un pote part six mois. Son appart à République, quatre lampes déjà installées : il te le laisse pour 250 € la semaine si tu me rends un service. Un sac à prendre à {s0} ({z0}), à déposer à {s1} ({z1}). Ce qu'il y a dedans, tu ne veux pas le savoir.",
+		"steps": [
+			{"target": "store:cafe,librairie", "text": "Prends le sac de Dylan à {s0} ({z0}).", "done": "Sac récupéré. Évite les patrouilles.", "verb": "Prendre le sac"},
+			{"target": "store:epicerie,pharmacie,boulangerie", "text": "Dépose le sac à {s1} ({z1}).", "done": "Dylan : « Parfait. Les clés de l'appart t'attendent. »", "verb": "Déposer le sac"},
 		],
 	},
 	"braquage_epicerie": {
