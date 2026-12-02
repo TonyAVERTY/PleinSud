@@ -707,7 +707,7 @@ func prompt_key_text() -> String:
 
 
 func _apply_visibility() -> void:
-	hud_root.visible = not _pause_open and not _ended and not (fitting_panel != null and fitting_panel.visible) 		and not (stash_panel != null and stash_panel.visible)      # armoire : le sac est dans le panneau, le HUD s'efface
+	hud_root.visible = not _pause_open and not _ended and not _cine and not (fitting_panel != null and fitting_panel.visible) 		and not (stash_panel != null and stash_panel.visible)      # armoire : le sac est dans le panneau, le HUD s'efface
 	_money_panel.visible = not _phone_open
 	_notice_panel.visible = _notice_time > 0.0 and not _phone_open
 	_toast_panel.visible = _toast_text != "" and not _phone_open
@@ -1376,6 +1376,7 @@ func hide_stash() -> void:
 
 
 func _build_dialog() -> void:
+	_build_letterbox()
 	dialog_panel = Style.panel(Style.BG_PANEL, Style.BORDER, Style.R_MD, Vector2(0, 0))
 	dialog_panel.theme = Style.theme()
 	add_child(dialog_panel)
@@ -1614,6 +1615,51 @@ func hide_fitting() -> void:
 		fitting_panel.visible = false
 	_phone_open = false
 	_apply_visibility()
+
+
+# ---------- mode cinématique : bandes noires, HUD effacé (dialogues qui font avancer l'histoire) ----------
+
+const CINE_BAR := 0.11           # hauteur de chaque bande, en part de l'écran
+var _cine := false
+var _bars: Array = []
+var _cine_tw: Tween
+
+
+func _build_letterbox() -> void:
+	for i in range(2):
+		var r := ColorRect.new()
+		r.color = Color.BLACK
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.set_anchors_preset(Control.PRESET_TOP_WIDE if i == 0 else Control.PRESET_BOTTOM_WIDE)
+		r.offset_top = 0.0
+		r.offset_bottom = 0.0
+		r.visible = false
+		add_child(r)
+		_bars.append(r)
+
+
+func cinematic() -> bool:
+	return _cine
+
+
+func set_cinematic(on: bool) -> void:
+	if on == _cine or _bars.is_empty():
+		return
+	_cine = on
+	_apply_visibility()
+	var h: float = get_viewport().get_visible_rect().size.y * CINE_BAR
+	if _cine_tw != null and _cine_tw.is_valid():
+		_cine_tw.kill()
+	for r in _bars:
+		r.visible = true
+	_cine_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_cine_tw.tween_property(_bars[0], "offset_bottom", h if on else 0.0, 0.45)
+	_cine_tw.tween_property(_bars[1], "offset_top", -h if on else 0.0, 0.45)
+	if not on:
+		_cine_tw.chain().tween_callback(func():
+			if not _cine:
+				for r in _bars:
+					r.visible = false)
 
 
 func hide_dialog() -> void:

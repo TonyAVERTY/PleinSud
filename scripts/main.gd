@@ -17,6 +17,7 @@ const Chargement := preload("res://scripts/chargement.gd")
 const MapPlan := preload("res://scripts/map_plan.gd")
 const Missions := preload("res://scripts/missions.gd")
 const Contracts := preload("res://scripts/contracts.gd")
+const Voices := preload("res://scripts/voices.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
 var hero_name := "Alex"        # prénom choisi à la création
@@ -2929,6 +2930,7 @@ func open_dialog(speaker: String, text: String, choices: Array, cancel := true) 
 	_dialog = {"speaker": speaker, "choices": choices, "cancel": cancel}
 	dialog_open = true
 	_face_speaker(speaker)
+	_story_moment(speaker, text)
 	player.controls_enabled = false
 	_set_mouse(false)
 	var labels: Array = []
@@ -3051,6 +3053,104 @@ func _update_speaker_focus() -> void:
 		m.interest = player if (on or attending) else mate
 
 
+# ---------- moments de l'histoire : cinématique et voix ----------
+
+var _voice_player: AudioStreamPlayer
+var _cine_cam: Camera3D
+var _cine_cam_tw: Tween
+var voice_key := ""                 # dernière réplique jouée (ou cherchée) : clé du fichier de voix
+
+
+func _story_moment(speaker: String, text: String) -> void:
+	# Un dialogue qui fait avancer l'histoire passe en cinématique ; la réplique est dite si sa voix existe.
+	if not Voices.is_story(speaker):
+		_cine_end()
+		return
+	ui.set_cinematic(true)
+	_cine_shot(speaker)
+	_play_voice(Voices.voice_of(speaker), text)
+
+
+func _play_voice(voice: String, text: String) -> void:
+	if _voice_player == null:
+		_voice_player = AudioStreamPlayer.new()
+		_voice_player.bus = "Master"
+		add_child(_voice_player)
+	_voice_player.stop()
+	voice_key = ""
+	if voice == "":
+		return
+	var said := Voices.spoken(text, hero_kind)
+	if said == "":
+		return
+	voice_key = Voices.key(voice, said)
+	Voices.capture(voice_key, voice, said)
+	var st := Voices.stream(voice_key)
+	if st != null:
+		_voice_player.stream = st
+		_voice_player.play()
+
+
+func voice_playing() -> bool:
+	return _voice_player != null and _voice_player.playing
+
+
+func _speaker_node(speaker: String) -> Node3D:
+	for key in world.npc_tag:
+		var n: Node3D = world.actor(key)
+		if n != null and is_instance_valid(world.npc_tag[key]) and str(world.npc_tag[key].text) == speaker:
+			return n
+	return null
+
+
+func _cine_shot(speaker: String) -> void:
+	# Plan serré sur le visage de celui qui parle, légèrement de biais, avec une lente avancée.
+	# Au téléphone (personne à côté), on reste dans les yeux du joueur.
+	var n := _speaker_node(speaker)
+	if n == null:
+		return
+	var head: Vector3 = n.global_position + Vector3(0, 1.62, 0)
+	var eye: Vector3 = player.look_origin()
+	var flat := Vector3(head.x - eye.x, 0.0, head.z - eye.z)
+	var dist := flat.length()
+	if dist > 6.0 or dist < 0.4:
+		return
+	var dir := flat / dist
+	var right := dir.cross(Vector3.UP).normalized()
+	var from := eye + dir * clampf(dist - 1.35, 0.0, dist * 0.6) + right * 0.38 + Vector3(0, -0.04, 0)
+	if _cine_cam == null:
+		_cine_cam = Camera3D.new()
+		world.add_child(_cine_cam)
+	_cine_cam.fov = 40.0
+	_cine_cam.global_position = from
+	_cine_cam.look_at(head + Vector3(0, -0.06, 0), Vector3.UP)
+	_cine_cam.make_current()
+	if player.viewmodel != null:
+		player.viewmodel.visible = false
+	if _cine_cam_tw != null and _cine_cam_tw.is_valid():
+		_cine_cam_tw.kill()
+	_cine_cam_tw = create_tween()
+	_cine_cam_tw.tween_property(_cine_cam, "global_position", from + dir * 0.18, 9.0).set_trans(Tween.TRANS_SINE)
+
+
+func _cine_end_if_idle() -> void:
+	if not dialog_open:
+		_cine_end()
+
+
+func _cine_end() -> void:
+	if _voice_player != null:
+		_voice_player.stop()
+	if ui.cinematic():
+		ui.set_cinematic(false)
+	if _cine_cam != null and _cine_cam.current:
+		if _cine_cam_tw != null and _cine_cam_tw.is_valid():
+			_cine_cam_tw.kill()
+		player.cam.make_current()
+		if player.viewmodel != null:
+			player.viewmodel.visible = player.view_mode == 0
+
+
 func _face_speaker(speaker: String) -> void:
 	# Le regard du joueur se pose sur le visage de celui qui parle (si c'est un personnage proche).
 	for key in world.npc_tag:
@@ -3094,6 +3194,7 @@ func _close_dialog(keep_cursor := false) -> void:
 		return
 	dialog_open = false
 	ui.hide_dialog()
+	_cine_end_if_idle.call_deferred()
 	if not keep_cursor:
 		_resume_after_dialog()
 

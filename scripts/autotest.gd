@@ -275,6 +275,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_depart(game)
 		"contrats":
 			await _test_contracts(game)
+		"cinematique":
+			await _test_cinematic(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -1927,6 +1929,82 @@ func _test_contracts(game: Node) -> void:
 	var res: Array = _sim_contract_run(7)
 	print("  avec contrats : ", res[1], " | départ réuni au jour ", res[0])
 	_check(int(res[0]) >= B.ACT3_DAY and int(res[0]) <= 55, "en prenant des risques : %s réunis entre le jour %d et le jour 55 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, int(res[0])])
+
+
+func _test_cinematic(game: Node) -> void:
+	# Dialogues de l'histoire : bandes noires, HUD effacé, plan sur celui qui parle, voix si le fichier existe.
+	# Avec --voice-capture=<fichier>, exporte aussi toutes les répliques des appels de Yanis (deux genres).
+	await _frames(5)
+	var Vo := preload("res://scripts/voices.gd")
+	var YC := preload("res://scripts/yanis_calls.gd")
+	game.debt_end_enabled = false
+	# 1. texte prononcé : prénom retiré, accords selon le héros, répliques du joueur et mouette ignorées
+	_check(Vo.spoken("Eh, {prenom}, tu m'entends ?", "h") == "Eh, tu m'entends ?", "prénom du joueur retiré de la voix")
+	_check(Vo.spoken("C'est toi, {mon vieux|ma vieille} !", "f") == "C'est toi, ma vieille !", "accord au féminin")
+	_check(Vo.spoken("Toi : « Promis. »\n\nYanis : « Parfait. »", "h") == "Parfait.", "la réplique du joueur n'est pas lue")
+	_check(Vo.spoken("« Salut. »  (Une mouette invisible répond : « Couiiic ! »)", "h") == "Salut.", "la mouette n'est pas lue")
+	_check(Vo.spoken("Le policier te plaque contre le mur. « Vous nous suivez. »", "h") == "Vous nous suivez.", "narration : seule la parole est lue")
+	_check(Vo.spoken("Yanis : « Ça veut dire « oui » chez toi. »", "h") == "Ça veut dire « oui » chez toi.", "guillemets imbriqués : réplique entière")
+	_check(Vo.voice_of("Yanis · appel") == "yanis" and Vo.voice_of("Message vocal · Yanis") == "yanis" and Vo.voice_of("Malo") == "malo", "voix par personnage")
+	_check(not Vo.is_story("Bac de culture") and not Vo.is_story("Laverie Ker Écume") and Vo.is_story("Braquage"), "seuls les moments de l'histoire passent en cinématique")
+	var k1: String = Vo.key("yanis", "Bonjour.")
+	_check(k1 == Vo.key("yanis", "Bonjour.") and k1.begins_with("yanis_") and k1 != Vo.key("malo", "Bonjour."), "clé de voix stable (%s)" % k1)
+	# 2. cinématique : un appel de Yanis
+	game.open_dialog("Yanis · appel", "« Eh, {prenom}, tu m'entends ? »", [{"label": "Continuer", "do": "close"}], false)
+	await get_tree().create_timer(0.6).timeout
+	_check(game.ui.cinematic() and not game.ui.hud_root.visible, "appel de Yanis : bandes noires, HUD effacé")
+	_check(game.voice_key == Vo.key("yanis", "Eh, tu m'entends ?"), "la réplique cherche sa voix (%s)" % game.voice_key)
+	_check(game.voice_playing() == ResourceLoader.exists(Vo.path(game.voice_key)), "voix jouée si et seulement si le fichier existe")
+	game.choose_dialog(0)
+	await get_tree().create_timer(0.7).timeout
+	_check(not game.ui.cinematic() and game.ui.hud_root.visible and game.player.cam.current, "fin du dialogue : retour au jeu, caméra du joueur")
+	# 3. dialogue ordinaire : pas de cinématique
+	game.open_dialog("Bac de culture", "Le bac est vide.", [{"label": "OK", "do": "close"}])
+	await _frames(3)
+	_check(not game.ui.cinematic(), "dialogue ordinaire : pas de cinématique")
+	game.choose_dialog(0)
+	await _frames(3)
+	# 4. personnage présent : plan serré sur son visage
+	var key := ""
+	for k in game.world.npc_tag:
+		if game.world.actor(k) != null and is_instance_valid(game.world.npc_tag[k]):
+			key = k
+			break
+	if key != "":
+		var n: Node3D = game.world.actor(key)
+		var who: String = str(game.world.npc_tag[key].text)
+		game.player.global_position = n.global_position + Vector3(0, 0, 2.0)
+		await _frames(2)
+		game._cine_shot(who)
+		await _frames(3)
+		_check(game._cine_cam != null and game._cine_cam.current and not game.player.viewmodel.visible, "%s à 2 m : plan sur son visage" % who)
+		var to_face: Vector3 = (n.global_position + Vector3(0, 1.56, 0)) - game._cine_cam.global_position
+		_check((-game._cine_cam.global_transform.basis.z).dot(to_face.normalized()) > 0.98, "la caméra regarde le visage")
+		game._cine_end()
+		await _frames(2)
+		_check(game.player.cam.current, "caméra rendue au joueur")
+	# 5. export des répliques des appels de Yanis (deux genres)
+	var n_lines := 0
+	var chars := 0
+	var seen := {}
+	for kind in ["h", "f"]:
+		for i in range(4):
+			var sc: Dictionary = YC.scene(i, 0, 0, [])
+			for st in sc["steps"]:
+				var lines: Array = ["« %s »" % st["y"]]
+				for c in st["choices"]:
+					lines.append("Toi : « %s »\n\nYanis : « %s »" % [c["label"], c["reply"]])
+				for l in lines:
+					var said: String = Vo.spoken(l, kind)
+					var kk: String = Vo.key("yanis", said)
+					if seen.has(kk):
+						continue
+					seen[kk] = true
+					Vo.capture(kk, "yanis", said)
+					n_lines += 1
+					chars += said.length()
+	print("  appels scénarisés de Yanis : %d répliques, %d caractères" % [n_lines, chars])
+	_check(n_lines > 40, "répliques des appels de Yanis recensées (%d)" % n_lines)
 
 
 func _test_seeds(game: Node) -> void:
