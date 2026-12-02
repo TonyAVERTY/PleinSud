@@ -273,6 +273,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_economy(game)
 		"depart":
 			await _test_depart(game)
+		"contrats":
+			await _test_contracts(game)
 		"posture":
 			await _test_posture(game)
 		"manette":
@@ -1747,6 +1749,184 @@ func _test_depart(game: Node) -> void:
 	_check(game._goal_line().begins_with("Départ") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : objectif de départ (%s)" % game._goal_line())
 	game.camp.money = B.DEPARTURE_GOAL
 	_check(game._goal_line().begins_with("Million") and game.goal_target() == B.GOAL_MONEY, "HUD : somme réunie, le million redevient le rêve affiché")
+
+
+func _place_at_storefront(game: Node, sf: Dictionary) -> void:
+	# devant la vitrine, côté rue, le regard sur la devanture
+	var p = game.player
+	var door: Vector3 = sf["door"]
+	p.global_position = Vector3(door.x, 0.05, door.z)
+	var to: Vector3 = (sf["point"] as Vector3) - p.look_origin()
+	p.rotation.y = atan2(-to.x, -to.z)
+	p.set_pitch(atan2(to.y, Vector2(to.x, to.z).length()))
+
+
+func _sim_contract_run(seed_val: int) -> Array:
+	# Joueur qui cultive et prend chaque contrat proposé ; les braquages échouent parfois (amende, rien gagné).
+	var K := preload("res://scripts/contracts.gd")
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_val
+	var c = Campaign.new()
+	var reached := 0
+	var log: Array = []
+	for day in range(1, 91):
+		_sim_long_day(c, day)
+		var id: String = c.contract_pick(day)
+		if id != "":
+			c.contract_offer(id, day, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+			var o: Dictionary = c.contracts["offers"][-1]
+			c.contract_accept(int(o["oid"]), day)
+			var dg: int = K.danger_of(id)
+			if r.randf() < [1.0, 0.85, 0.7, 0.55][dg]:
+				c.contract_complete()
+			else:
+				c.contract_fail()
+				c.money -= ([0, 150, 150 + K.ROB_FINE, 150 + K.ROB_FINE][dg])
+		if reached == 0 and c.money >= Campaign.B.DEPARTURE_GOAL:
+			reached = day
+		if day % 10 == 0:
+			log.append("j%d:%s" % [day, Campaign.fmt(c.money)])
+		c.new_day(day + 1)
+	return [reached, " ".join(log), c]
+
+
+func _test_contracts(game: Node) -> void:
+	# Contrats de quartier : la paie suit le danger ; aider, livrer, braquer ; fuite, arrestation, sauvegarde.
+	await _frames(5)
+	var K := preload("res://scripts/contracts.gd")
+	var B := Campaign.B
+	var c = game.camp
+	game.debt_end_enabled = false
+	_check(Variants.unit_price([]) == 10, "un sachet de weed classique se vend toujours 10 €")
+	# 1. la paie monte avec le danger
+	var prev := -1
+	var ordered := true
+	for id in K.ORDER:
+		var p: Array = K.DEFS[id]["pay"]
+		if K.danger_of(id) > 0 and int(p[0]) <= prev:
+			ordered = false
+		prev = maxi(prev, int(p[1]))
+	_check(ordered, "plus le contrat est dangereux, plus il paie (fourchettes croissantes)")
+	_check(K.danger_text("braquage_pharmacie").contains("●●●") and K.danger_text("courses").contains("○○○"), "danger affiché : %s" % K.danger_text("colis"))
+	# 2. devantures du quartier : cibles possibles
+	var sfs: Array = game.world.storefronts
+	var types := {}
+	for sf in sfs:
+		types[sf["type"]] = true
+		if not game.world.spots.has(sf["id"]):
+			_check(false, "devanture sans point d'interaction : %s" % sf["id"])
+	_check(sfs.size() >= 6 and types.has("epicerie") and types.has("pharmacie"), "%d devantures, dont épiceries et pharmacies" % sfs.size())
+	# 3. calendrier des offres
+	var fresh = Campaign.new()
+	_check(fresh.contract_pick(1) == "", "pas de contrat le premier jour")
+	_check(fresh.contract_pick(2) == "courses", "jour 2 : Maryse demande un coup de main")
+	fresh.act = 1
+	_check(fresh.contract_pick(10) != "braquage_epicerie", "pas de braquage avant l'acte 2")
+	# 4. aider Maryse : offre -> acceptation -> deux étapes -> paie
+	c.contracts = Campaign._contract_defaults()
+	game.day = 2
+	game._contracts_new_day()
+	var off: Dictionary = c.contracts["offers"][-1] if not c.contracts["offers"].is_empty() else {}
+	_check(not off.is_empty() and off["id"] == "courses", "offre reçue par message : %s" % str(off.get("id", "-")))
+	var n: Dictionary = c.notif(str(off.get("nid", "")))
+	_check(not n.is_empty() and n["choices"].size() == 2 and str(n["text"]).contains("Danger"), "message avec danger, accepter / refuser")
+	game.answer_choice(str(off["nid"]), 0)
+	await _frames(2)
+	_check(c.contract_id() == "courses" and c.map_target == str(off["targets"][0]), "contrat accepté, la carte vise %s" % c.map_target)
+	for nn in c.notifs:
+		nn["read"] = true
+		if not nn.get("choices", []).is_empty():
+			nn["answered"] = true
+	var cards: Array = game._missions_view().filter(func(m): return m["id"] == "contrat")
+	_check(cards.size() == 1 and str(cards[0]["caption"]).contains("Danger") and bool(cards[0]["followed"]), "téléphone : fiche du contrat (%s)" % (str(cards[0]["caption"]) if not cards.is_empty() else "-"))
+	var sf0: Dictionary = game._storefront(str(off["targets"][0]))
+	_place_at_storefront(game, sf0)
+	await _frames(3)
+	var it: Array = game._interaction_now()
+	_check(it[1] == "Récupérer la commande de Maryse", "devant %s : « %s »" % [sf0["name"], it[1]])
+	game.interact()
+	await _frames(2)
+	_check(int(c.contracts["active"].get("step", 0)) == 1, "commande récupérée, étape suivante")
+	var m0: int = c.money
+	_look_at_point(game, game.world.spots["laverie_gerante"]["point"], 1.0)
+	await _frames(3)
+	game.interact()
+	await _frames(2)
+	_check(c.contracts["active"].is_empty() and c.money == m0 + int(off["pay"]) and int(c.contracts["done"]) == 1, "courses livrées : +%d €" % int(off["pay"]))
+	_check(int(off["pay"]) >= 20 and int(off["pay"]) <= 30, "aider rapporte peu (%d €)" % int(off["pay"]))
+	# 5. braquage : dialogue, caisse, alarme, fuite, butin
+	c.act = 2
+	game.day = 8
+	var tg: Array = game._contract_targets("braquage_epicerie")
+	c.contract_offer("braquage_epicerie", 8, tg[0], tg[1], tg[2])
+	var ro: Dictionary = c.contracts["offers"][-1]
+	game._contract_do("accept", int(ro["oid"]))
+	var sf1: Dictionary = game._storefront(str(ro["targets"][0]))
+	_place_at_storefront(game, sf1)
+	await _frames(3)
+	_check(game._interaction_now()[1] == "Braquer l'épicerie", "devant l'épicerie : braquer")
+	game.interact()
+	await _frames(2)
+	_check(game.dialog_open and game.ui.dialog_text.contains("alarme"), "on prévient avant de lancer le braquage")
+	game.choose_dialog(0)
+	await _frames(2)
+	_check(str(c.contracts["active"]["phase"]) == "hold" and not game._rob.is_empty(), "braquage lancé : il faut tenir devant la caisse")
+	var susp0: int = int(c.police["suspicion"])
+	game._rob["t"] = 0.05
+	await _frames(6)
+	_check(str(c.contracts["active"]["phase"]) == "escape", "caisse vidée : l'alarme part, il faut fuir")
+	_check(game.npc_ai.has("police_1") or game.npc_ai.has("police_2"), "la police donne la chasse")
+	var m1: int = c.money
+	_check(c.money == m1 and int(c.police["suspicion"]) >= susp0, "pas un euro tant que tu n'as pas semé la police")
+	game._calm_all()
+	c.contracts["active"]["origin"] = [game.player.global_position.x + 200.0, game.player.global_position.z]
+	await _frames(6)
+	_check(c.contracts["active"].is_empty() and c.money == m1 + int(ro["pay"]), "police semée, loin du magasin : butin de %d €" % int(ro["pay"]))
+	_check(int(ro["pay"]) >= 300, "un braquage rapporte gros (%d €)" % int(ro["pay"]))
+	# 6. arrêté pendant la fuite : butin perdu, amende alourdie
+	tg = game._contract_targets("braquage_epicerie")
+	c.contract_offer("braquage_epicerie", 9, tg[0], tg[1], tg[2])
+	game._contract_do("accept", int(c.contracts["offers"][-1]["oid"]))
+	c.contracts["active"]["phase"] = "escape"
+	c.contracts["active"]["origin"] = [game.player.global_position.x, game.player.global_position.z]
+	game._anger("police_1", false, false, true)
+	await _frames(2)
+	var m2: int = c.money
+	game._arrest()
+	_check(game.dialog_open and game.ui.dialog_text.contains("braquage"), "arrestation : le braquage est reconnu")
+	game.choose_dialog(0)
+	await get_tree().create_timer(2.5).timeout
+	_check(c.contracts["active"].is_empty() and int(c.contracts["failed"]) == 1, "contrat perdu")
+	_check(c.money == m2 - game.ARREST_FINE - K.ROB_FINE, "amende : %s (garde à vue + braquage)" % Campaign.fmt(m2 - c.money))
+	# 7. colis : la police s'y intéresse une fois en main
+	tg = game._contract_targets("colis")
+	_check(tg[2][0] != tg[2][1], "colis : prise et dépôt dans deux quartiers différents (%s → %s)" % [tg[2][0], tg[2][1]])
+	c.contract_offer("colis", 10, tg[0], tg[1], tg[2])
+	c.contract_accept(int(c.contracts["offers"][-1]["oid"]), 10)
+	_check(not c.contract_hot(), "colis pas encore pris : rien à craindre")
+	c.contract_advance()
+	_check(c.contract_hot(), "colis en main : une patrouille peut t'arrêter")
+	# 8. sauvegarde
+	var sv = Campaign.new()
+	sv.from_dict(c.to_dict())
+	_check(sv.contract_id() == "colis" and int(sv.contracts["active"]["step"]) == 1 and sv.contract_hot(), "contrat en cours conservé dans la sauvegarde")
+	var old = Campaign.new()
+	old.from_dict({"money": 50})
+	_check(old.contracts["active"].is_empty() and old.contracts["offers"].is_empty(), "ancienne sauvegarde : aucun contrat")
+	c.contract_fail()
+	game.contract_sync()
+	var left_pois: Array = game.world.map_pois.filter(func(p): return str(p["id"]).begins_with("vitrine_"))
+	_check(left_pois.is_empty(), "plus de contrat : les devantures quittent la carte")
+	# 9. offre périmée : plus de bouton
+	var e = Campaign.new()
+	e.act = 1
+	e.contract_offer("courses", 3, ["a", "b"], ["A", "B"], ["Gares", "Gares"])
+	e.contract_pick(3 + K.OFFER_DAYS)
+	_check(e.contracts["offers"].is_empty() and bool(e.notif("contrat_1")["answered"]), "offre non acceptée : elle expire")
+	# 10. économie : c'est le danger qui finance le départ
+	var res: Array = _sim_contract_run(7)
+	print("  avec contrats : ", res[1], " | départ réuni au jour ", res[0])
+	_check(int(res[0]) >= B.ACT3_DAY and int(res[0]) <= 55, "en prenant des risques : %s réunis entre le jour %d et le jour 55 (jour %d)" % [Campaign.fmt(B.DEPARTURE_GOAL), B.ACT3_DAY, int(res[0])])
 
 
 func _test_seeds(game: Node) -> void:

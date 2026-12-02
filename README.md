@@ -4,6 +4,8 @@ Jeu narratif à la première personne, Godot 4.7 (GDScript, rendu GL Compatibili
 
 Rennes, un studio, un solde à −50 € et un loyer dans cinq jours. Yanis, ton meilleur ami, t'attend dans le Sud. Le rêve, c'est le million. Pour partir, il suffit d'avoir de quoi vivre là-bas et un loyer à jour : à toi de choisir quand.
 
+Un sachet se vend 10 € : la weed paie le loyer, pas le départ. L'argent sérieux vient des contrats du quartier, reçus par message : aider un voisin rapporte quelques euros, livrer un colis sous le nez des patrouilles bien plus, braquer une épicerie ou une pharmacie encore plus, avec l'alarme, la poursuite et la garde à vue en cas d'échec.
+
 ## Lancer
 1. Ouvrir Godot 4.7 ou plus récent, « Importer », choisir `project.godot` de ce dossier.
 2. Appuyer sur F5.
@@ -23,6 +25,7 @@ Le dossier garde le nom interne du projet : `%APPDATA%\Godot\app_userdata\Kerdal
 ## Tests automatiques (bac à sable, sans toucher à tes sauvegardes)
 ```
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=depart
+godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=contrats
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=laverie
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=pause
 godot --headless --path . scenes/main.tscn -- --test-sandbox --autotest=settings

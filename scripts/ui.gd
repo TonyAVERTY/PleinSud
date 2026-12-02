@@ -1998,7 +1998,7 @@ func _daily_view(st: Dictionary) -> void:
 		var ch := HBoxContainer.new()
 		ch.add_theme_constant_override("separation", 6)
 		ch.add_child(Style.icon("map-pin", Style.FS_SMALL, Style.ACCENT))
-		ch.add_child(Style.caption("Mission · étape %d/%d" % [int(m["step"]) + 1, int(m["steps"])], Style.ACCENT))
+		ch.add_child(Style.caption(str(m.get("caption", "Mission · étape %d/%d" % [int(m["step"]) + 1, int(m["steps"])])), Style.ACCENT))
 		cv.add_child(ch)
 		cv.add_child(Style.bold(str(m["title"]), Style.FS_BODY, Style.TEXT))
 		cv.add_child(Style.wrap_label(str(m["text"]), Style.FS_CAPTION, Style.TEXT, 280))

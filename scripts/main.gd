@@ -16,6 +16,7 @@ const YanisCalls := preload("res://scripts/yanis_calls.gd")
 const Chargement := preload("res://scripts/chargement.gd")
 const MapPlan := preload("res://scripts/map_plan.gd")
 const Missions := preload("res://scripts/missions.gd")
+const Contracts := preload("res://scripts/contracts.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
 var hero_name := "Alex"        # prénom choisi à la création
@@ -239,6 +240,8 @@ var _spy_cd := 0.0
 var spy_warnings := 0             # avertissements du guet par la fenêtre (agent qui regarde sans intervenir)
 var _chase_on := false
 var _chase_arrested := false
+var _arrest_contract := false     # arrestation pendant un contrat risqué (colis, braquage)
+var _rob := {}                     # braquage en cours : {"t", "point", "tick"}
 var _arrest_plant := false
 var _siren_day := 0
 var dialog_open := false
@@ -391,6 +394,7 @@ func _ready() -> void:
 	_update_zone()
 	_discover(zone, false)
 	mission_sync()
+	contract_sync()
 	_missions_check.call_deferred()
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
@@ -434,6 +438,13 @@ func _missions_view() -> Array:
 		var st := camp.mission_step(id)
 		out.append({"id": id, "title": Missions.title_of(id), "done": m["state"] == "done", "step": int(m["step"]), "steps": steps.size(),
 			"text": str(st.get("text", "")), "poi": str(st.get("poi", "")), "followed": camp.map_target == str(st.get("poi", "-"))})
+	var cst := camp.contract_step()
+	if not cst.is_empty():
+		var cid := camp.contract_id()
+		var cpoi := _contract_poi(str(cst["target"]))
+		out.append({"id": "contrat", "title": Contracts.title_of(cid), "done": false, "step": int(camp.contracts["active"]["step"]),
+			"steps": Contracts.steps_of(cid).size(), "text": contract_text(), "poi": cpoi, "followed": camp.map_target == cpoi,
+			"caption": "Contrat · %s · %s" % [Campaign.fmt(int(camp.contracts["active"]["pay"])), Contracts.danger_text(cid)]})
 	return out
 
 
@@ -509,6 +520,8 @@ func _objective() -> String:
 	var mst := camp.mission_step(camp.mission_active())
 	if not mst.is_empty():
 		return "Mission : %s" % mst["text"]
+	if not camp.contract_step().is_empty():
+		return "Contrat : %s" % contract_text()
 	for k in camp.demands:
 		if camp.demands[k]["state"] == "new" and stock > 0:
 			return "Ouvre ton téléphone ([%s]) et accepte une demande. %s" % [tab, rent]
@@ -1288,6 +1301,8 @@ func _advance_day() -> void:
 	var ev := camp.new_day(day)
 	_sync_referrals()
 	mission_sync()
+	_contracts_new_day()
+	contract_sync()
 	if not ev.is_empty():
 		ui.toast(" ".join(ev), 7.0)
 		GameSettings.play_sfx("nope")
@@ -1862,7 +1877,8 @@ func _alert_cops(shooter: String) -> void:
 func _check_arrest(delta: float) -> void:
 	# Weed en main devant une patrouille : elle te repère et essaie de t'arrêter.
 	_arrest_cd = maxf(0.0, _arrest_cd - delta)
-	if epilogue or not _can_act() or _arrest_cd > 0.0 or player.held_id != "brume" or inventory.count("brume") <= 0:
+	var hot_job := camp.contract_hot() and _rob.is_empty() and str(camp.contracts["active"].get("phase", "go")) == "go"
+	if epilogue or not _can_act() or _arrest_cd > 0.0 or (not hot_job and (player.held_id != "brume" or inventory.count("brume") <= 0)):
 		_sight_t = 0.0
 		return
 	var seen := false
@@ -1887,7 +1903,10 @@ func _check_arrest(delta: float) -> void:
 		for key in ["police_1", "police_2"]:
 			_anger(key, false, false, true)
 		GameSettings.play_sfx("siren")
-		ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
+		if hot_job:
+			ui.toast("« Vous, là ! C'est quoi, ce carton ? Ne bougez pas ! » Les deux agents courent vers toi. Sème-les, ou le colis est perdu.", 8.0)
+		else:
+			ui.toast("« Vous, là ! Qu'est-ce que vous tenez ? Ne bougez pas ! » Les deux agents courent vers toi. Range ta weed et éloigne-toi, ou ils t'arrêteront.", 8.0)
 
 
 func _build_police_rings() -> void:
@@ -2045,6 +2064,12 @@ func _arrest() -> void:
 	_calm_all()
 	var carried := inventory.count("brume")
 	var txt := "Le policier te plaque contre le mur. « Vous aviez %d unité(s) sur vous. Vous nous suivez. » Garde à vue, amende, et la marchandise saisie." % carried
+	_arrest_contract = camp.contract_hot()
+	if _arrest_contract:
+		var robbed: bool = (Contracts.DEFS[camp.contract_id()] as Dictionary).has("rob")
+		txt = "Le policier te plaque contre le mur. « %s Vous nous suivez. » Garde à vue, amende%s." % [
+			"Le braquage, c'était vous. On a tout vu." if robbed else "Et ce carton, il est à qui ? On va l'ouvrir ensemble.",
+			", et le butin rendu" if robbed else ", et le colis saisi"]
 	if _arrest_plant:
 		txt = "Le policier te plaque contre le mur. « On a vu votre culture par la fenêtre. Vous nous suivez. » Garde à vue, amende, et le plant détruit."
 	open_dialog("Arrestation", txt, [{"label": "Suivre sans résister.", "do": "arrest_go"}], false)
@@ -2065,6 +2090,12 @@ func _arrest_sequence() -> void:
 		_arrest_plant = false
 		_sync_world()
 	camp.money -= ARREST_FINE
+	var contract_fine := 0
+	if _arrest_contract:
+		_arrest_contract = false
+		contract_fine = Contracts.ROB_FINE if Contracts.DEFS[camp.contract_id()].has("rob") else 0
+		camp.money -= contract_fine
+		_contract_drop()
 	_add_minutes(ARREST_MINUTES)
 	player.global_position = Vector3(0.0, 0.05, 0.6)
 	player.velocity = Vector3.ZERO
@@ -2073,7 +2104,7 @@ func _arrest_sequence() -> void:
 	await ui.fade_to(0.0, 0.7)
 	busy = false
 	_release_controls()
-	money_changed.emit(camp.money, -ARREST_FINE)
+	money_changed.emit(camp.money, -ARREST_FINE - contract_fine)
 	ui.toast("Garde à vue : trois heures perdues, %s d'amende, ta weed est saisie%s. Tu es relâché devant chez toi." % [Campaign.fmt(ARREST_FINE), " et ton plant détruit" if plant_lost else ""], 9.0)
 
 
@@ -2129,6 +2160,8 @@ func _die() -> void:
 	await ui.fade_to(1.0, 0.7)
 	var lost := death_penalty()
 	camp.money -= lost
+	if camp.contract_hot():
+		_contract_drop()
 	_wake_up("Tu t'effondres… Tu te réveilles dans ton studio. Tu as perdu %s (10 %% de ton argent)." % Campaign.fmt(lost) if lost > 0 else "Tu t'effondres… Tu te réveilles dans ton studio.")
 	player.global_position = RESPAWN_POS
 	player.velocity = Vector3.ZERO
@@ -3120,6 +3153,8 @@ func _do(action: String) -> void:
 			ui.toast("Fouille : %d unité(s) saisie(s), amende de %s, trente minutes perdues." % [carried, Campaign.fmt(SEARCH_FINE)], 8.0)
 		"arrest_go":
 			_arrest_sequence()
+		"contract":
+			_contract_do(arg, int(arg2))
 		"door":
 			_door_do(arg)
 		"ines_met":
@@ -3644,6 +3679,9 @@ func map_guidance() -> String:
 			return "Mission : %s" % mstep["text"]
 		var g := _guidance_core(t, d)
 		return "Mission : %s\n%s" % [mstep["text"], g]
+	var cst := camp.contract_step()
+	if not cst.is_empty() and _contract_poi(str(cst["target"])) == t["id"]:
+		return "Contrat : %s\n%s" % [contract_text(), _guidance_core(t, d)]
 	return _guidance_core(t, d)
 
 
@@ -3680,6 +3718,255 @@ func _discover(z: String, announce: bool) -> void:
 			if p["zone"] == z and p["kind"] == "shop":
 				names.append(p["name"])
 		ui.toast("Nouveau quartier sur ta carte : %s.%s" % [Transit.station_name(z), (" Commerces : %s." % ", ".join(names)) if not names.is_empty() else ""], 6.0)
+
+
+# ---------- contrats de quartier : plus c'est dangereux, plus ça paie ----------
+
+const CONTRACT_ZONES := ["gares", "cdg", "republique", "sainte_anne"]
+const CONTRACT_SPOT_POI := {"laverie_gerante": "laverie"}   # point d'interaction -> lieu de la carte
+
+
+func _contracts_new_day() -> void:
+	var id := camp.contract_pick(day)
+	if id == "":
+		return
+	var res := _contract_targets(id)
+	if res.is_empty():
+		return
+	camp.contract_offer(id, day, res[0], res[1], res[2])
+	ui.notify_message()
+
+
+func _storefront(id: String) -> Dictionary:
+	for sf in world.storefronts:
+		if sf["id"] == id:
+			return sf
+	return {}
+
+
+func _contract_targets(id: String) -> Array:
+	# Tire les devantures visées par chaque étape (une autre que la précédente, dans un autre quartier si possible).
+	var r := RandomNumberGenerator.new()
+	r.seed = day * 131 + int(camp.contracts["seq"])
+	var targets: Array = []
+	var names: Array = []
+	var zones: Array = []
+	var prev_zone := ""
+	for st in Contracts.steps_of(id):
+		var t := str(st["target"])
+		if t.begins_with("spot:"):
+			var sid := t.trim_prefix("spot:")
+			var p: Dictionary = world.poi(str(CONTRACT_SPOT_POI.get(sid, sid)))
+			targets.append(t)
+			names.append(str(p.get("name", sid)))
+			zones.append(Transit.station_name(str(p.get("zone", "gares"))))
+			prev_zone = str(p.get("zone", ""))
+			continue
+		var types := t.trim_prefix("store:").split(",")
+		var cands: Array = []
+		var elsewhere: Array = []
+		for sf in world.storefronts:
+			if types.has(sf["type"]) and CONTRACT_ZONES.has(sf["zone"]) and not targets.has(sf["id"]):
+				cands.append(sf)
+				if sf["zone"] != prev_zone:
+					elsewhere.append(sf)
+		if prev_zone != "" and not elsewhere.is_empty():
+			cands = elsewhere
+		if cands.is_empty():
+			return []
+		var pick: Dictionary = cands[r.randi() % cands.size()]
+		targets.append(pick["id"])
+		names.append(pick["name"])
+		zones.append(Transit.station_name(str(pick["zone"])))
+		prev_zone = str(pick["zone"])
+	return [targets, names, zones]
+
+
+func _contract_poi(target: String) -> String:
+	# Lieu de la carte d'une cible. Une devanture n'est inscrite sur la carte que tant qu'un contrat la vise.
+	if target.begins_with("spot:"):
+		var sid := target.trim_prefix("spot:")
+		return str(CONTRACT_SPOT_POI.get(sid, sid))
+	var sf := _storefront(target)
+	if sf.is_empty():
+		return ""
+	world.add_poi(target, sf["zone"], sf["name"], "Devanture · contrat en cours", "shop", sf["door"])
+	return target
+
+
+func contract_sync() -> void:
+	# Repère de la carte sur l'étape du contrat (une mission de découverte garde la priorité) ;
+	# les devantures qui ne sont plus visées quittent la carte.
+	var st := camp.contract_step()
+	var keep := ""
+	if not st.is_empty() and str(camp.contracts["active"].get("phase", "go")) == "go":
+		keep = _contract_poi(str(st["target"]))
+		if keep != "" and camp.mission_active() == "":
+			camp.map_target = keep
+	var left: Array = []
+	for p in world.map_pois:
+		if str(p["id"]).begins_with("vitrine_") and p["id"] != keep:
+			if camp.map_target == p["id"]:
+				camp.map_target = ""
+			continue
+		left.append(p)
+	world.map_pois = left
+	_route_t = -1.0
+
+
+func contract_text() -> String:
+	var st := camp.contract_step()
+	if st.is_empty():
+		return ""
+	var a: Dictionary = camp.contracts["active"]
+	if str(a.get("phase", "go")) == "hold":
+		return "Vide la caisse : reste devant (%d s)." % int(ceil(float(_rob.get("t", 0.0))))
+	if str(a.get("phase", "go")) == "escape":
+		return "L'alarme hurle. Éloigne-toi d'au moins %d m sans te faire prendre." % int(Contracts.DEFS[str(a["id"])]["rob"]["escape_m"])
+	return str(st["text"])
+
+
+func _contract_target_spot() -> String:
+	var st := camp.contract_step()
+	if st.is_empty():
+		return ""
+	var t := str(st["target"])
+	return t.trim_prefix("spot:") if t.begins_with("spot:") else t
+
+
+func _contract_verb(spot_id: String) -> String:
+	# Libellé de l'action si ce point d'interaction est la cible de l'étape en cours, sinon « ».
+	if spot_id == "" or spot_id != _contract_target_spot() or not _rob.is_empty():
+		return ""
+	if str(camp.contracts["active"].get("phase", "go")) != "go":
+		return ""
+	var pid := str(CONTRACT_SPOT_POI.get(spot_id, ""))
+	if pid != "" and not _inside_poi(pid):
+		return ""
+	return str(camp.contract_step().get("verb", "Agir"))
+
+
+func _contract_spot(id: String) -> String:
+	if _contract_verb(id) == "":
+		return ""
+	var cid := camp.contract_id()
+	var def: Dictionary = Contracts.DEFS[cid]
+	if def.has("rob"):
+		var sf := _storefront(id)
+		open_dialog("Braquage", "%s. Derrière la vitrine, le gérant compte sa caisse. Une fois lancé, plus de retour : %d secondes devant la caisse, puis l'alarme, puis la police%s." % [
+			sf.get("name", "La boutique"), int(def["rob"]["seconds"]), " armée" if bool(def["rob"]["armed"]) else ""],
+			[{"label": "Y aller", "do": "contract:rob:0"}, {"label": "Pas maintenant", "do": "close"}])
+		return "contract"
+	_contract_step_done(str(camp.contract_step()["done"]))
+	return "contract"
+
+
+func _contract_step_done(text: String) -> void:
+	var title := Contracts.title_of(camp.contract_id())
+	var pay := camp.contract_advance()
+	if pay >= 0:
+		money_changed.emit(camp.money, pay)
+		ui.toast("%s\nContrat rempli : %s (+%s)." % [text, title, Campaign.fmt(pay)], 8.0)
+		GameSettings.play_sfx("sale")
+	else:
+		ui.toast(text, 7.0)
+		GameSettings.play_sfx("click")
+	contract_sync()
+	_refresh()
+
+
+func _contract_do(kind: String, oid: int) -> void:
+	match kind:
+		"accept":
+			if camp.contract_accept(oid, day):
+				ui.toast("Contrat accepté : %s.\n%s" % [Contracts.title_of(camp.contract_id()), contract_text()], 7.0)
+				GameSettings.play_sfx("click")
+				contract_sync()
+			else:
+				camp.contract_decline(oid)
+				ui.toast("Un contrat à la fois : termine celui en cours. Offre laissée de côté.", 5.0)
+				GameSettings.play_sfx("nope")
+		"decline":
+			camp.contract_decline(oid)
+			ui.toast("Offre déclinée.", 2.5)
+		"rob":
+			_rob_start()
+
+
+func _rob_start() -> void:
+	var a: Dictionary = camp.contracts["active"]
+	if a.is_empty():
+		return
+	var def: Dictionary = Contracts.DEFS[str(a["id"])]
+	var sf := _storefront(_contract_target_spot())
+	if sf.is_empty():
+		return
+	a["phase"] = "hold"
+	_rob = {"t": float(def["rob"]["seconds"]), "point": sf["point"], "tick": -1}
+	camp.police["suspicion"] = int(camp.police["suspicion"]) + (2 if bool(def["rob"]["armed"]) else 1)
+	camp.decide("braquage_%d" % int(a["oid"]), day, "Braquage : %s (%s)." % [sf["name"], Transit.station_name(str(sf["zone"]))])
+	GameSettings.play_sfx("nope")
+	ui.toast("« La caisse ! Vite ! » Le gérant lève les mains. Reste devant la caisse.", 3.0)
+
+
+func _update_contract(delta: float) -> void:
+	var a: Dictionary = camp.contracts["active"]
+	if a.is_empty():
+		_rob = {}
+		return
+	if not _rob.is_empty():
+		var p: Vector3 = _rob["point"]
+		if Vector2(player.global_position.x - p.x, player.global_position.z - p.z).length() > 4.0 or dying:
+			# parti avant la fin : rien dans les poches, mais l'alarme est déjà partie
+			_rob = {}
+			camp.contract_fail()
+			_rob_alarm(Contracts.DEFS.get(str(a["id"]), {}).get("rob", {}).get("armed", false))
+			ui.toast("Tu as lâché la caisse à moitié vide. L'alarme hurle quand même : file !", 6.0)
+			contract_sync()
+			return
+		if busy or dialog_open:
+			return
+		_rob["t"] = float(_rob["t"]) - delta
+		var left := int(ceil(float(_rob["t"])))
+		if left != int(_rob["tick"]) and left > 0:
+			_rob["tick"] = left
+			ui.toast("Tu vides la caisse… %d s" % left, 1.2)
+		if float(_rob["t"]) <= 0.0:
+			a["phase"] = "escape"
+			a["origin"] = [p.x, p.z]
+			a["rob_zone"] = zone
+			_rob = {}
+			_rob_alarm(bool(Contracts.DEFS[str(a["id"])]["rob"]["armed"]))
+			ui.toast("C'est dans le sac. L'alarme se déclenche : éloigne-toi d'au moins %d m sans te faire prendre." % int(Contracts.DEFS[str(a["id"])]["rob"]["escape_m"]), 7.0)
+		return
+	if str(a.get("phase", "go")) == "escape" and not _chase_on and not busy:
+		var o: Array = a.get("origin", [0.0, 0.0])
+		var far := Vector2(player.global_position.x - float(o[0]), player.global_position.z - float(o[1])).length() >= float(Contracts.DEFS[str(a["id"])]["rob"]["escape_m"])
+		if far or zone != str(a.get("rob_zone", zone)):
+			var pay := camp.contract_complete()
+			money_changed.emit(camp.money, pay)
+			ui.toast("Personne derrière toi. Dans une cage d'escalier, tu comptes le butin : %s." % Campaign.fmt(pay), 8.0)
+			GameSettings.play_sfx("sale")
+			contract_sync()
+			_refresh()
+
+
+func _rob_alarm(armed: bool) -> void:
+	GameSettings.play_sfx("siren")
+	for k in ["police_1", "police_2"]:
+		if world.actor(k) == null:
+			continue
+		if armed:
+			_anger(k, false, true, false, false)
+		else:
+			_anger(k, false, false, true)
+
+
+func _contract_drop() -> void:
+	# Contrat perdu (arrestation, blessure grave) : le butin ou le colis ne revient pas.
+	_rob = {}
+	camp.contract_fail()
+	contract_sync()
 
 
 # ---------- missions de découverte ----------
@@ -4054,6 +4341,11 @@ func _sync_stock() -> void:
 
 
 func _use_spot(id: String) -> String:
+	var ch := _contract_spot(id)
+	if ch != "":
+		return ch
+	if id.begins_with("vitrine_"):
+		return ""
 	var mh := _mission_spot(id)
 	if mh != "":
 		return mh
@@ -4315,6 +4607,11 @@ func _interaction_now() -> Array:
 		"pickup":
 			return ["interact", "Ramasser : %s" % world.pickups[th["id"]]["name"]]
 		"spot":
+			var cverb := _contract_verb(str(th["id"]))
+			if cverb != "":
+				return ["interact", cverb]
+			if str(th["id"]).begins_with("vitrine_"):
+				return ["", ""]
 			match th["id"]:
 				"bed":
 					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Se reposer (attendre)"]
@@ -4460,6 +4757,7 @@ func _process(delta: float) -> void:
 	_update_npcs(delta)
 	_update_pursuit(delta)
 	_update_chase_music()
+	_update_contract(delta)
 	_update_speaker_focus()
 	_update_sale(delta)
 	_check_debt_end()

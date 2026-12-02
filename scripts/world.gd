@@ -1230,6 +1230,9 @@ func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color
 		upper_xs.append(sx)
 		sx += 3.0
 		sk += 1
+	for x in shops:
+		if shops[x][0] != "graines":
+			_add_storefront(str(shops[x][0]), str(shops[x][1]), x, face_z, normal)
 	_block_core(cx, w, d, h, face_z, normal, wall, shops)
 	_shell_row(cx, w, 0.0, 3.4, 1.05, 2.55, ground_xs, face_z, normal, wall)
 	# étages : une rangée de fenêtres tous les 3,1 m jusqu'au toit
@@ -1387,6 +1390,18 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	front_glows.append(glow)
+
+
+var storefronts: Array = []          # devantures du quartier : [{"id", "type", "name", "zone", "point", "door"}] (cibles des contrats)
+
+
+func _add_storefront(t: String, nm: String, x: float, face_z: float, normal: float) -> void:
+	# Chaque devanture devient un point d'interaction, actif seulement quand un contrat la vise.
+	var p := Vector3(x, 1.2, face_z + normal * 0.25)
+	var id := "vitrine_%d" % storefronts.size()
+	storefronts.append({"id": id, "type": t, "name": nm, "zone": Transit.zone_at(Vector3(x, 0.5, face_z + normal * 0.5)), "point": p,
+		"door": Vector3(x, 0.0, face_z + normal * 0.8)})
+	spots[id] = {"point": p, "dot": 0.9}
 
 
 func _planned_shop(x: float) -> Array:

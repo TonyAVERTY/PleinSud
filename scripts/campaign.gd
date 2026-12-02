@@ -7,6 +7,7 @@ const V := preload("res://scripts/variants.gd")
 const W := preload("res://scripts/wardrobe.gd")
 const Transit := preload("res://scripts/transit.gd")
 const M := preload("res://scripts/missions.gd")
+const K := preload("res://scripts/contracts.gd")
 
 var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
 var wardrobe_worn: Dictionary = W.DEFAULT_WORN.duplicate()   # tenue portée : emplacement -> article
@@ -117,6 +118,7 @@ var daily := {"day": 0, "tasks": []}      # objectifs du jour : {id, text, targe
 var earned_today := 0
 var visited_today: Array = []
 var map_discovered: Array = ["gares"]   # quartiers révélés sur la carte (Gares au départ)
+var contracts: Dictionary = _contract_defaults()   # contrats de quartier : offres, contrat en cours, bilan
 var missions: Dictionary = {}          # missions de découverte : id -> {"state": "active" | "done", "step", "day", "done_day"}
 var map_target := ""                   # repère suivi sur la carte (identifiant de lieu), "" = aucun
 var daily_flags := {}
@@ -191,7 +193,8 @@ func unread() -> int:
 func pending_choices() -> int:
 	var c := 0
 	for n in notifs:
-		if not n.get("answered", true) and not n.get("choices", []).is_empty():
+		# une offre de contrat est facultative : elle n'attend pas de réponse, elle expire
+		if not n.get("answered", true) and not n.get("choices", []).is_empty() and not str(n["id"]).begins_with("contrat_"):
 			c += 1
 	return c
 
@@ -972,6 +975,140 @@ func mission_advance(id: String, day: int) -> bool:
 	return false
 
 
+# ---------- contrats de quartier : plus c'est dangereux, plus ça paie ----------
+
+static func _contract_defaults() -> Dictionary:
+	return {"offers": [], "active": {}, "done": 0, "failed": 0, "seq": 0, "earned": 0, "last": {}}
+
+
+func contract_pick(day: int) -> String:
+	# Retire les offres expirées, puis choisit le contrat à proposer ce jour (« » si rien) :
+	# aucun si un contrat est en cours ou si assez d'offres attendent ; le moins récemment proposé d'abord,
+	# à égalité le plus dangereux (le quartier ouvre ses portes à mesure que l'histoire avance).
+	var keep: Array = []
+	for o in contracts["offers"]:
+		if day - int(o["day"]) < K.OFFER_DAYS:
+			keep.append(o)
+		else:
+			answer_notif(str(o["nid"]))
+	contracts["offers"] = keep
+	if not contracts["active"].is_empty() or keep.size() >= K.MAX_OFFERS:
+		return ""
+	var best := ""
+	var best_last := 0
+	for id in K.ORDER:
+		var d: Dictionary = K.DEFS[id]
+		if act < int(d["act"]) or day < int(d["min_day"]) or _contract_offered(id):
+			continue
+		var last := int(contracts["last"].get(id, -100))
+		if day - last < 3:
+			continue
+		if best == "" or last < best_last or (last == best_last and K.danger_of(id) > K.danger_of(best)):
+			best = id
+			best_last = last
+	return best
+
+
+func _contract_offered(id: String) -> bool:
+	for o in contracts["offers"]:
+		if o["id"] == id:
+			return true
+	return false
+
+
+func contract_offer(id: String, day: int, targets: Array, names: Array, zones: Array) -> String:
+	contracts["seq"] = int(contracts["seq"]) + 1
+	var oid := int(contracts["seq"])
+	var pay := K.roll_pay(id, day * 97 + oid)
+	var nid := "contrat_%d" % oid
+	contracts["offers"].append({"oid": oid, "id": id, "day": day, "pay": pay, "targets": targets.duplicate(), "names": names.duplicate(), "zones": zones.duplicate(), "nid": nid})
+	contracts["last"][id] = day
+	var d: Dictionary = K.DEFS[id]
+	add_notif(nid, str(d["from"]), K.title_of(id), K.fill(str(d["offer"]), names, zones, pay, id) + "\n" + K.danger_text(id),
+		[{"label": "J'accepte", "do": "contract:accept:%d" % oid}, {"label": "Pas pour moi", "do": "contract:decline:%d" % oid}])
+	return nid
+
+
+func contract_accept(oid: int, day: int) -> bool:
+	if not contracts["active"].is_empty():
+		return false
+	for o in contracts["offers"]:
+		if int(o["oid"]) == oid:
+			var a: Dictionary = o.duplicate(true)
+			a["step"] = 0
+			a["phase"] = "go"
+			a["accepted_day"] = day
+			contracts["active"] = a
+			contracts["offers"].erase(o)
+			return true
+	return false
+
+
+func contract_decline(oid: int) -> void:
+	for o in contracts["offers"]:
+		if int(o["oid"]) == oid:
+			contracts["offers"].erase(o)
+			return
+
+
+func contract_id() -> String:
+	return str(contracts["active"].get("id", ""))
+
+
+func contract_step() -> Dictionary:
+	# Étape en cours du contrat actif, avec sa cible tirée à l'offre et son texte rempli.
+	var a: Dictionary = contracts["active"]
+	if a.is_empty():
+		return {}
+	var steps := K.steps_of(str(a["id"]))
+	var i := int(a["step"])
+	if i >= steps.size():
+		return {}
+	var st: Dictionary = steps[i].duplicate()
+	st["target"] = str(a["targets"][i]) if i < a["targets"].size() else ""
+	st["text"] = K.fill(str(st["text"]), a["names"], a["zones"], int(a["pay"]), str(a["id"]))
+	return st
+
+
+func contract_hot() -> bool:
+	# Ce que tu portes (colis, butin) ou ce que tu viens de faire attire la police.
+	var a: Dictionary = contracts["active"]
+	if a.is_empty():
+		return false
+	if str(a["phase"]) in ["hold", "escape"]:
+		return true
+	var d: Dictionary = K.DEFS.get(str(a["id"]), {})
+	return d.has("hot_from") and int(a["step"]) >= int(d["hot_from"])
+
+
+func contract_advance() -> int:
+	# Étape validée. Retourne la paie si le contrat vient d'être terminé, sinon -1.
+	var a: Dictionary = contracts["active"]
+	if a.is_empty():
+		return -1
+	a["step"] = int(a["step"]) + 1
+	if int(a["step"]) < K.steps_of(str(a["id"])).size():
+		return -1
+	return contract_complete()
+
+
+func contract_complete() -> int:
+	var a: Dictionary = contracts["active"]
+	var pay := int(a["pay"])
+	money += pay
+	contracts["done"] = int(contracts["done"]) + 1
+	contracts["earned"] = int(contracts["earned"]) + pay
+	contracts["active"] = {}
+	return pay
+
+
+func contract_fail() -> void:
+	if contracts["active"].is_empty():
+		return
+	contracts["failed"] = int(contracts["failed"]) + 1
+	contracts["active"] = {}
+
+
 func _expire_promises(day: int, ev: Array) -> void:
 	for p in promises:
 		if p["status"] == "open" and day > int(p["due_day"]) and p["id"] != "malo_repair":
@@ -1611,7 +1748,7 @@ func to_dict() -> Dictionary:
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls, "yanis_chair": yanis_chair.duplicate(),
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
 		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
-		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true),
+		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true), "contracts": contracts.duplicate(true),
 	}
 
 
@@ -1777,6 +1914,8 @@ func from_dict(d: Dictionary) -> void:
 	has_crypto = bool(d.get("has_crypto", false))
 	police = _police_defaults()
 	_merge(police, d.get("police", {}))
+	contracts = _contract_defaults()
+	_merge(contracts, d.get("contracts", {}))
 	departure = _departure_defaults()
 	_merge(departure, d.get("departure", {}))
 	door = {"open": false, "locked": false}
