@@ -1977,6 +1977,13 @@ func _test_cinematic(game: Node) -> void:
 	game.choose_dialog(0)
 	await get_tree().create_timer(0.7).timeout
 	_check(not game.ui.cinematic() and game.ui.hud_root.visible and game.player.cam.current, "fin du dialogue : retour au jeu, caméra du joueur")
+	# une vraie réplique de Yanis : sa voix générée est jouée
+	var first: String = YC.scene(0, 0, 0, [])["steps"][0]["y"]
+	game.open_dialog("Yanis · appel", "« %s »" % first, [{"label": "Continuer", "do": "close"}], false)
+	await _frames(3)
+	_check(ResourceLoader.exists(Vo.path(game.voice_key)) and game.voice_playing(), "premier appel de Yanis : sa voix est jouée (%s)" % game.voice_key)
+	game.choose_dialog(0)
+	await _frames(3)
 	# 3. dialogue ordinaire : pas de cinématique
 	game.open_dialog("Bac de culture", "Le bac est vide.", [{"label": "OK", "do": "close"}])
 	await _frames(3)
