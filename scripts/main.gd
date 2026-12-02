@@ -517,15 +517,16 @@ func _objective() -> String:
 		rent = "Loyer : encore %s à réunir avant la fin du jour %d." % [Campaign.fmt(camp.goal_remaining()), camp.rent_due_day]
 	if stock <= 0 and (camp.pot["state"] == "empty" or stash.count("brume") > 0):
 		return _supply_objective("Plus de weed sur toi : ", " " + rent)
+	# une commande passe avant les missions facultatives : vendre, c'est ce qui paie le loyer
+	for k in camp.demands:
+		if camp.demands[k]["state"] == "new" and stock > 0:
+			return "Ouvre ton téléphone ([%s]) et accepte une demande. %s" % [tab, rent]
 	# mission de découverte en cours : même consigne que la carte et le téléphone
 	var mst := camp.mission_step(camp.mission_active())
 	if not mst.is_empty():
 		return "Mission : %s" % mst["text"]
 	if not camp.contract_step().is_empty():
 		return "Contrat : %s" % contract_text()
-	for k in camp.demands:
-		if camp.demands[k]["state"] == "new" and stock > 0:
-			return "Ouvre ton téléphone ([%s]) et accepte une demande. %s" % [tab, rent]
 	camp.ensure_daily(day)
 	var dp: Array = camp.daily_progress(day)
 	var nxt: Dictionary = camp.daily_next(day)
@@ -3256,6 +3257,10 @@ func _do(action: String) -> void:
 			_arrest_sequence()
 		"contract":
 			_contract_do(arg, int(arg2))
+		"first_sale":
+			_first_sale_seen = true
+			try_sell_for("laverie")
+			_missions_check.call_deferred()      # première vente faite : Maryse peut écrire
 		"door":
 			_door_do(arg)
 		"ines_met":
@@ -3821,6 +3826,38 @@ func _discover(z: String, announce: bool) -> void:
 		ui.toast("Nouveau quartier sur ta carte : %s.%s" % [Transit.station_name(z), (" Commerces : %s." % ", ".join(names)) if not names.is_empty() else ""], 6.0)
 
 
+# ---------- début de partie : Loïc, première vente, première sortie ----------
+
+var _first_sale_seen := false       # la première vente se joue une fois, en scène
+
+
+func _loic_buzz() -> void:
+	await get_tree().create_timer(2.5).timeout
+	if not finished:
+		GameSettings.play_sfx("phone")
+		ui.notify_message()
+		_refresh()
+
+
+func _first_sale_scene() -> void:
+	# Loïc hésite, regarde la rue ; une patrouille passe au loin. Le joueur comprend ce qu'il risque.
+	open_dialog("Loïc", "Loïc jette un œil vers la vitrine avant de tendre la main. Au bout de la rue, une voiture de patrouille passe au ralenti, gyrophare éteint. « Attends… » Elle tourne au coin. Il souffle. « Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis. »",
+		[{"label": "« Tranquille. Range ça vite. »", "do": "first_sale"}], false)
+
+
+func minimap_ready() -> bool:
+	# La minicarte apparaît à la première sortie du studio : au réveil, l'écran reste simple.
+	return bool(camp.opening["outside"])
+
+
+func _check_first_outing() -> void:
+	if bool(camp.opening["outside"]) or (zone == "gares" and _inside_poi("studio")):
+		return
+	camp.opening["outside"] = true
+	ui.toast("Dehors. La carte du quartier s'affiche ([%s] : la masquer ou l'afficher)." % GameSettings.key_text("toggle_map"), 6.0)
+	_refresh()
+
+
 # ---------- contrats de quartier : plus c'est dangereux, plus ça paie ----------
 
 const CONTRACT_ZONES := ["gares", "cdg", "republique", "sainte_anne"]
@@ -4098,8 +4135,8 @@ func mission_sync() -> void:
 
 
 func _missions_check() -> void:
-	# Première mission : proposée quand l'introduction est terminée (messages lus) ; les suivantes au réveil.
-	if not camp.missions.has(Missions.ORDER[0]) and camp.unread() == 0 and not fresh_intro_pending():
+	# Première mission : proposée après la première vente (facultative) ; les suivantes au réveil.
+	if not camp.missions.has(Missions.ORDER[0]) and not fresh_intro_pending() and camp.first_sale_done():
 		camp.mission_offer(Missions.ORDER[0], day)
 		mission_sync()
 		ui.notify_message()
@@ -4495,6 +4532,9 @@ func _use_spot(id: String) -> String:
 			var tip := "" if camp.curtains_closed else " Avec un plant dans le bac, pense aux rideaux : la rue voit à l'intérieur."
 			ui.toast("Tu ouvres les volets. Les toits de Rennes, la gare au loin, un train qui part." + tip, 7.0 if tip != "" else 5.0)
 			GameSettings.play_sfx("click")
+			if not bool(camp.opening["loic"]):
+				camp.loic_writes(day)
+				_loic_buzz.call_deferred()
 			_refresh()
 			return "shutters"
 		"curtains", "curtains_f1", "curtains_f2":
@@ -4663,6 +4703,9 @@ func try_sell() -> bool:
 		_refresh()
 		open_dialog("Patrouille", "Une patrouille surgit au moment de l'échange. « Contrôle de routine. On vous a vu donner quelque chose à ce monsieur. » L'acheteur s'éloigne déjà.",
 			[{"label": "« Je lui donnais l'heure. »", "do": "police_inc:calm"}, {"label": "(Prendre la fuite)", "do": "police_inc:run"}], false)
+		return false
+	if k == "laverie" and not camp.first_sale_done() and not _first_sale_seen:
+		_first_sale_scene()
 		return false
 	var before := camp.money
 	var now := Campaign.abs_time(day, minutes)
@@ -4847,6 +4890,7 @@ func _process(delta: float) -> void:
 	if _events_timer <= 0.0:
 		_events_timer = 0.5
 		_check_events()
+		_check_first_outing()
 	world.follow(player.global_position)
 	gares.update(delta)              # scènes de la rue de Gares (donne les routines, ne déplace personne)
 	quartiers.update(delta)          # marché et concert, bus, terrasse : la vie continue même quand on est ailleurs
