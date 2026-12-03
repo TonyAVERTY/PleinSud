@@ -1389,7 +1389,7 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 	box(self, Vector3(hinge_x - 0.03, 0.04, inner.call(0.75)), Vector3(0.06, 0.06, 1.25), fr, false)
 	# intérieur : sol, murs clairs, plafond, lumière
 	var room_c: float = inner.call(depth * 0.5)
-	box(self, Vector3(x, 0.012, room_c), Vector3(SHOP_W - 0.02, 0.02, depth - 0.1), Color(0.55, 0.42, 0.3), false)
+	box(self, Vector3(x, 0.05, room_c), Vector3(SHOP_W - 0.02, 0.02, depth - 0.1), Color(0.55, 0.42, 0.3), false)
 	box(self, Vector3(x - SHOP_W * 0.5 + 0.02, 1.4, room_c), Vector3(0.04, 2.8, depth - 0.1), Color(0.86, 0.84, 0.76), false)
 	box(self, Vector3(x + SHOP_W * 0.5 - 0.02, 1.4, room_c), Vector3(0.04, 2.8, depth - 0.1), Color(0.86, 0.84, 0.76), false)
 	box(self, Vector3(x, 1.4, inner.call(depth - 0.02)), Vector3(SHOP_W, 2.8, 0.04), Color(0.62, 0.74, 0.55), false)
@@ -1531,7 +1531,7 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		return
 	var yaw := 0.0 if normal > 0.0 else PI
 	var model_type := "epicerie" if type == "graines" else type          # la graineterie réutilise l'intérieur de l'épicerie (étagères)
-	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.01, face_z - normal * 0.1), yaw, 32.0)   # 1 cm au-dessus du trottoir : sols et plafonds sans scintillement
+	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.045, face_z - normal * 0.1), yaw, 32.0)   # le sol du kit (+0,5 cm) doit dépasser le dessus des pavés (4 cm) : sinon ils transparaissent dans la boutique
 	if kit != null:
 		for c in kit.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil

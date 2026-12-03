@@ -55,6 +55,21 @@ def synthesize(key, voice_id, text, cfg, settings):
             raise
 
 
+CLEAN_FILTER = "highpass=f=90,afftdn=nr=18:nf=-45:tn=1,agate=threshold=0.02:ratio=3:attack=5:release=120,lowpass=f=14000"
+
+
+def clean_voice(path):
+    """Retire le souffle de micro de la voix générée (nécessite ffmpeg ; sans lui le fichier reste tel quel)."""
+    import shutil, subprocess
+    if not shutil.which("ffmpeg"):
+        return
+    tmp = path + ".tmp.mp3"
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-af", CLEAN_FILTER,
+                        "-codec:a", "libmp3lame", "-b:a", "128k", tmp])
+    if r.returncode == 0:
+        os.replace(tmp, path)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", default=os.path.join(ROOT, "tools", "voices", "manifest.json"))
@@ -99,8 +114,10 @@ def main():
         # « pool » : plusieurs voix humaines, une tirée pour chaque réplique (stable : même réplique, même voix)
         vid = v["pool"][int(hashlib.md5(key.encode()).hexdigest(), 16) % len(v["pool"])] if "pool" in v else v["voice_id"]
         audio = synthesize(api_key, vid, text, cfg, settings)
-        with open(os.path.join(args.out, key + ".mp3"), "wb") as f:
+        path = os.path.join(args.out, key + ".mp3")
+        with open(path, "wb") as f:
             f.write(audio)
+        clean_voice(path)
         spent += len(text)
         print("  %s (%d car.) : %s" % (key, len(text), text[:70]))
     print("Fait : %d caractères utilisés. Ouvre le projet dans Godot (ou godot --headless --import) pour importer les fichiers." % spent)

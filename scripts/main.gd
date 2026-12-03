@@ -416,6 +416,7 @@ func _ready() -> void:
 	mission_sync()
 	contract_sync()
 	_missions_check.call_deferred()
+	_grab_controls_after_load.call_deferred()
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
 	for a in OS.get_cmdline_user_args():
@@ -819,6 +820,18 @@ func _set_mouse(captured: bool) -> void:
 func _menus_open() -> bool:
 	# un écran ou une séquence qui garde la main : le joueur ne bouge pas derrière
 	return creating_hero or fitting_open or finished or phone_open or pause_open or busy or metro_open or dialog_open or card_open or map_open or stash_open
+
+
+func _grab_controls_after_load() -> void:
+	# Après l'écran de chargement, la capture de la souris posée dans _ready peut être ignorée par le système :
+	# on la reprend une fois la scène affichée, pour ne pas devoir passer par Échap.
+	for _i in 3:
+		await get_tree().process_frame
+	if is_inside_tree() and not _menus_open():
+		player.controls_enabled = true
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			mouse_captured = false
+		_set_mouse(true)
 
 
 func _release_controls() -> void:

@@ -761,6 +761,9 @@ func _start_yield(a: Agent, b: Agent) -> void:
 
 func _yielding(a: Agent, dt: float) -> void:
 	var pos: Vector3 = a.node.global_position
+	if a.path.is_empty():
+		a.yield_to = null          # chemin vidé pendant l'attente : on reprend une planification normale
+		return
 	var target: Vector3 = a.path[a.path.size() - 1]
 	var d := _flat(pos, target)
 	a.yield_t += dt
