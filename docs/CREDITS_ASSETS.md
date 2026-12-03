@@ -92,3 +92,4 @@ postcard_set_01, stationery_supplies, desk_lamp_arm_01.
 
 Pharmacie : les boîtes de médicaments et flacons sont générés par `tools/blender/props/build_boutiques.py` (noms de produits fictifs, textures dessinées avec Pillow) ; seule la caisse enregistreuse vient de Poly Haven.
 Librairie : les livres (dos et couvertures, titres fictifs) sont générés par `tools/blender/props/build_boutiques.py` ; Poly Haven fournit seulement les cartes postales, la papeterie, la lampe et la caisse.
+Épicerie, boulangerie, café : paquets, conserves, bocaux, bouteilles, pains, tasses, machine à café, ardoises sont générés par `tools/blender/props/packlib.py` (noms de produits fictifs) ; Poly Haven fournit les fruits, caisses, gâteaux, croissants, chaises, tabourets, plante, bouilloire et caisse enregistreuse.
