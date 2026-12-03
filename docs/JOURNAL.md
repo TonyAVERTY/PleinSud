@@ -654,3 +654,8 @@
 - Boutiques : deux lumières chaudes par commerce (de jour) et un vendeur à son comptoir (café, pharmacie, boulangerie, épicerie). Positions déduites des plans du kit, jamais vues en jeu : à contrôler (vendeur dans un meuble ?). Pas de vendeur à la librairie, faute de comptoir.
 - Performances : rien n'a pu être mesuré (pas de Godot ici). Ajouts légers (cinq lecteurs audio, une voiture, dix lumières dans les boutiques) ; mesure à faire avec `--autotest=perf_place --detail`.
 - Test `ambiance`. Non exécuté.
+
+## 2026-12-03 — Lot 8 (début) : découpage de main.gd
+- Extraits de `main.gd`, avec des fonctions de délégation du même nom (aucun appel existant ne change) : `scripts/besoins.gd` (faim et fatigue : avertissements, ralentissement, perte de forces) et `scripts/commerces.gd` (données des cinq commerces et achats au comptoir). `SHOPS` reste accessible dans `main.gd` par alias.
+- Circulation dans les autres quartiers : non faite. Charles-de-Gaulle (esplanade), République (quais) et Sainte-Anne (place) sont piétons dans la carte : il n'y a pas de route à y suivre.
+- Changer d'appartement et événements de rue avec figurants animés : reportés, à reprendre une fois le jeu lancé et les lots 0 à 7 vérifiés en vrai (intérieur modélisé et scènes animées ne se jugent qu'à l'écran).

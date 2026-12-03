@@ -26,6 +26,8 @@ const StreetEvents := preload("res://scripts/street_events.gd")
 const Progress := preload("res://scripts/progress.gd")
 const Ambiance := preload("res://scripts/ambiance.gd")
 const Traffic := preload("res://scripts/traffic.gd")
+const Besoins := preload("res://scripts/besoins.gd")
+const Commerces := preload("res://scripts/commerces.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
@@ -335,6 +337,8 @@ func _ready() -> void:
 	sounds.name = "SonsDeRue"
 	add_child(sounds)
 	sounds.setup(self)
+	besoins = Besoins.new(self)
+	commerces = Commerces.new(self)
 	ambiance = Ambiance.new()
 	ambiance.name = "Ambiance"
 	add_child(ambiance)
@@ -4275,41 +4279,8 @@ func minimap_ready() -> bool:
 
 # ---------- faim et fatigue ; commerces du quartier (achats au comptoir) ----------
 
-var _starve_t := 0.0
-var _needs_shown := ""
-var _needs_warned := {"faim": false, "fatigue": false}
-var _shop_name := ""
-var _shop_zone := ""
 
-const SHOPS := {
-	"cafe": {"text": "Le comptoir sent le café brûlé. Les conversations baissent d'un ton quand tu entres.", "items": [
-		{"name": "Un café noir", "price": 3, "fatigue": 25.0, "faim": 5.0},
-		{"name": "Un croque-monsieur", "price": 7, "faim": 35.0},
-		{"name": "Écouter les conversations", "price": 0, "rumor": true}]},
-	"epicerie": {"text": "Des cageots, une caisse enregistreuse, un gérant qui compte la monnaie deux fois.", "items": [
-		{"name": "Un sandwich", "price": 5, "faim": 30.0},
-		{"name": "Des fruits", "price": 3, "faim": 15.0, "heal": 0.5},
-		{"name": "Une boisson énergisante", "price": 4, "fatigue": 30.0}]},
-	"boulangerie": {"text": "Odeur de pain chaud. Une file de trois personnes, qui se tait en te voyant.", "items": [
-		{"name": "Une baguette", "price": 2, "faim": 20.0},
-		{"name": "Un pain au chocolat", "price": 3, "faim": 15.0},
-		{"name": "Un jambon-beurre", "price": 5, "faim": 35.0}]},
-	"pharmacie": {"text": "Lumière blanche, comptoir en verre. La pharmacienne te regarde un peu trop longtemps.", "items": [
-		{"name": "Des vitamines", "price": 8, "fatigue": 20.0},
-		{"name": "Des pansements", "price": 6, "heal": 2.0},
-		{"name": "Un antidouleur", "price": 10, "heal": 3.0}]},
-	"librairie": {"text": "Des piles de livres, une odeur de papier. Le libraire lève à peine les yeux.", "items": [
-		{"name": "Un roman noir", "price": 9, "fatigue": 12.0, "collect": "roman_noir"},
-		{"name": "Le journal du quartier", "price": 2, "rumor": true, "collect": "journal_quartier"}]},
-}
-const SHOP_RUMORS := [
-	"« Les flics ont fait deux descentes cette semaine, du côté de la gare. »",
-	"« Il paraît qu'un gars du quartier s'est fait racketter. Il n'a rien dit à personne. »",
-	"« Dylan a de nouveaux amis. Je ne sais pas si c'est bon signe. »",
-	"« Quelqu'un a vu un fourgon sans plaques rôder du côté de République. »",
-	"« Les loyers montent. Ceux qui ne suivent pas, on ne les revoit plus. »",
-	"« Le gérant de l'épicerie dort avec une batte sous le comptoir. Il en parle trop. »",
-]
+const SHOPS := Commerces.SHOPS          # alias : les données sont dans scripts/commerces.gd
 
 
 func _profile_view() -> Dictionary:
@@ -4431,94 +4402,19 @@ func _street_choice(id: String, idx: int) -> void:
 
 
 func _update_needs() -> void:
-	if finished or epilogue or player == null:
-		return
-	var faim := float(camp.needs["faim"])
-	var fat := float(camp.needs["fatigue"])
-	var key := "%d/%d" % [int(ceil(faim / 20.0)), int(ceil(fat / 20.0))]
-	if key != _needs_shown:
-		_needs_shown = key
-		ui.set_needs(faim, fat)
-	player.needs_mult = (0.88 if faim < Balance.NEED_CRITICAL else 1.0) * (0.85 if fat < Balance.NEED_CRITICAL else 1.0)
-	for n in ["faim", "fatigue"]:
-		var v := float(camp.needs[n])
-		if v < Balance.NEED_LOW and not bool(_needs_warned[n]):
-			_needs_warned[n] = true
-			ui.toast("Tu as faim : une boulangerie, une épicerie, un café…" if n == "faim" else "La fatigue te rattrape : un café, des vitamines, ou rentre te reposer.", 6.0)
-		elif v >= Balance.NEED_LOW + 10.0:
-			_needs_warned[n] = false
-	if faim <= 0.0 and not busy and not _menus_open():
-		_starve_t += 0.5                       # ce rappel tombe deux fois par seconde réelle = une demi-minute de jeu
-		if _starve_t >= Balance.STARVE_MINUTES:
-			_starve_t = 0.0
-			if health > 1.0:
-				health = maxf(1.0, health - 0.5)
-				health_changed.emit(health)
-				ui.toast("Le ventre vide te fait tourner la tête. Tu perds des forces.", 4.0)
-	else:
-		_starve_t = 0.0
+	besoins.update()
 
 
 func _shop_open(id: String) -> String:
-	var sf := _storefront(id)
-	if sf.is_empty() or not SHOPS.has(str(sf["type"])):
-		return ""
-	_shop_name = str(sf["name"])
-	_shop_zone = str(sf["zone"])
-	_shop_dialog(str(sf["type"]))
-	return "shop"
+	return commerces.open(id)
 
 
 func _shop_dialog(type: String) -> void:
-	var d: Dictionary = SHOPS[type]
-	var ch: Array = []
-	var i := 0
-	for it in d["items"]:
-		var label := str(it["name"])
-		if int(it["price"]) > 0:
-			label += " (%d €)" % camp.price_with_rep(_shop_zone, int(it["price"]))
-		ch.append({"label": label, "do": "shop:%s:%d" % [type, i]})
-		i += 1
-	ch.append({"label": "Ressortir.", "do": "close"})
-	open_dialog(_shop_name, "%s Solde : %s." % [str(d["text"]), Campaign.fmt(camp.money)], ch)
+	commerces.dialog(type)
 
 
 func _shop_buy(type: String, idx: int) -> void:
-	if not SHOPS.has(type) or idx < 0 or idx >= (SHOPS[type]["items"] as Array).size():
-		return
-	var it: Dictionary = SHOPS[type]["items"][idx]
-	var price := camp.price_with_rep(_shop_zone, int(it["price"]))
-	if price > 0:
-		if camp.would_breach(price):
-			ui.toast("Tu ne peux pas te le permettre sans passer sous ton découvert.", 4.0)
-			_shop_dialog(type)
-			return
-		camp.money -= price
-		GameSettings.play_sfx("sale")
-		_gain_skill("debrouille")
-	if it.has("collect"):
-		_unlock(str(it["collect"]))
-	var said := PackedStringArray()
-	if it.has("faim"):
-		camp.eat(float(it["faim"]))
-		said.append("Ton ventre se calme.")
-		if high.munchies:
-			high.eat_snack()
-			said.append("La fringale est passée.")
-	if it.has("fatigue"):
-		camp.rest_up(float(it["fatigue"]))
-		said.append("Tu te sens un peu moins vidé.")
-	if it.has("heal"):
-		health = minf(MAX_HEALTH, health + float(it["heal"]))
-		health_changed.emit(health)
-		said.append("Tu te sens mieux.")
-	if bool(it.get("rumor", false)):
-		said.append(SHOP_RUMORS[(day + idx * 2 + int(minutes / 60.0)) % SHOP_RUMORS.size()])
-	if not said.is_empty():
-		ui.toast(" ".join(said), 6.0)
-	_update_needs()
-	SessionLog.write("achat", "%s : %s" % [type, str(it["name"])])
-	_shop_dialog(type)
+	commerces.buy(type, idx)
 
 
 func _imprevu_choice(verdict: String, key: String, amount: int) -> void:
@@ -4860,6 +4756,8 @@ var _toast_voice_off := false
 var _said_memory := {}
 var ambiance: Node
 var traffic: Node
+var besoins: RefCounted
+var commerces: RefCounted
 
 
 func _talk_context() -> Dictionary:
