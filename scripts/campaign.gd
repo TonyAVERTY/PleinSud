@@ -593,7 +593,7 @@ func loic_writes(day: int) -> void:
 
 func skip_opening(day: int) -> void:
 	# Début de partie considéré comme joué (Loïc a écrit, studio déjà quitté) : commandes du jour comme d'habitude.
-	opening = {"loic": true, "outside": true}
+	opening = {"loic": true, "outside": true, "dette": "skip"}
 	if demands.is_empty():
 		_make_demands(day)
 		build_daily(day)
@@ -1386,7 +1386,7 @@ func _dylan_day(day: int, ev: Array) -> void:
 	# Le jour 3, Dylan donne suite à la dette du premier soir. Ce que tu as répondu ne s'efface pas.
 	if day != 3:
 		return
-	match str(opening["dette"]):
+	match str(opening.get("dette", "")):
 		"pay":
 			add_notif("dylan_suite", "Dylan", "Dylan", "On est quittes pour la dette. Pas pour le reste : j'aurai bientôt du travail pour quelqu'un qui sait se taire. Reste joignable.")
 		"weed":
@@ -2347,7 +2347,7 @@ func from_dict(d: Dictionary) -> void:
 	rent_paid_count = int(d.get("rent_paid_count", 0))
 	shutters_open = bool(d.get("shutters_open", false))
 	# partie neuve (état vide) : le début de partie reste à jouer ; ancienne sauvegarde : il est derrière
-	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
+	opening = {"loic": not d.is_empty(), "outside": not d.is_empty(), "dette": ""}
 	_merge(opening, d.get("opening", {}))
 	_merge(needs, d.get("needs", {}))
 	_merge(rep, d.get("rep", {}))

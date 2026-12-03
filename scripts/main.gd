@@ -1218,7 +1218,7 @@ func call_yanis() -> void:
 		toggle_phone()
 	GameSettings.play_sfx("phone")
 	var sc := YanisCalls.scene(camp.yanis_calls, camp.money, camp.yanis_friendship, camp.memories)
-	var rx := YanisCalls.reaction({"dette": str(camp.opening["dette"]), "heat": camp.heat_of("gares"), "money": camp.money}, camp.daily_flags)
+	var rx := YanisCalls.reaction({"dette": str(camp.opening.get("dette", "")), "heat": camp.heat_of("gares"), "money": camp.money}, camp.daily_flags)
 	if not rx.is_empty():
 		camp.daily_flags["yr_%s" % str(rx["key"])] = 1
 		(sc["steps"] as Array).push_front(rx["step"])
@@ -4331,7 +4331,7 @@ func _check_street_event() -> void:
 		_street_t = 0.0 if int(camp.street["day"]) == day else _street_t
 		return
 	var hour := minutes / 60.0
-	if hour < 9.0 or hour >= 21.0 or _inside_poi("studio") or camp.last_evening(day, minutes) or str(camp.opening["dette"]) == "offered":
+	if hour < 9.0 or hour >= 21.0 or _inside_poi("studio") or camp.last_evening(day, minutes) or str(camp.opening.get("dette", "")) == "offered":
 		return
 	_street_t += 0.5
 	if _street_t < 75.0 + float((day * 37) % 60):          # entre 75 s et 135 s dehors, libre, avant qu'il arrive quelque chose
@@ -4461,7 +4461,7 @@ const DETTE_WEED := 8
 
 func _check_dette() -> void:
 	# Une seule fois, le jour 1 (jamais sur une ancienne partie déjà avancée), sans rien interrompre.
-	if day != 1 or str(camp.opening["dette"]) != "" or minutes < DETTE_HOUR * 60.0 or _menus_open() or epilogue:
+	if day != 1 or str(camp.opening.get("dette", "")) != "" or minutes < DETTE_HOUR * 60.0 or _menus_open() or epilogue:
 		return
 	camp.opening["dette"] = "offered"
 	_dette_dialog()
@@ -4761,7 +4761,7 @@ var commerces: RefCounted
 
 
 func _talk_context() -> Dictionary:
-	return {"hour": minutes / 60.0, "dette": str(camp.opening["dette"]), "heat": camp.heat_of(zone), "act": camp.act,
+	return {"hour": minutes / 60.0, "dette": str(camp.opening.get("dette", "")), "heat": camp.heat_of(zone), "act": camp.act,
 		"malo_grave": camp.malo_grave(), "windows": camp.windows_broken.size(), "customers": camp.customers, "ignored": int(camp.street["ignored"])}
 
 
