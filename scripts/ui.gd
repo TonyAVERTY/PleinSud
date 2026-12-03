@@ -2322,7 +2322,7 @@ func _bank_view(st: Dictionary) -> void:
 		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), Style.FS_CAPTION, Style.TEXT_2))
 	card.add_child(v)
 	phone_body.add_child(card)
-	phone_body.add_child(Style.wrap_label("Pour partir plein Sud : %s de côté, loyer à jour, et Yanis te propose une date (à partir de l'acte 3). Le million, c'est le rêve : personne ne t'oblige à l'attendre." % Campaign.fmt(Campaign.B.DEPARTURE_GOAL), Style.FS_CAPTION, Style.TEXT_2, 300))
+	phone_body.add_child(Style.wrap_label("Pour partir plein Sud : %s de côté, loyer à jour, et Yanis te propose une date (à partir de l'acte 3). Pas besoin de plus : le but, c'est de partir, pas de s'enrichir." % Campaign.fmt(Campaign.B.DEPARTURE_GOAL), Style.FS_CAPTION, Style.TEXT_2, 300))
 	if int(st["act"]) >= 3:
 		phone_body.add_child(Style.caption("Achats"))
 		var bc := Button.new()

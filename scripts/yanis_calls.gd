@@ -34,7 +34,7 @@ static func scene(index: int, money: int, friendship: int, memories: Array) -> D
 						{"label": "Il tient grâce aux trois vis en trop.", "f": 1, "reply": "Alors tu es la vis en trop. Et je t'adore."}]},
 				{"y": "Dis, c'est quoi, ton objectif, là-bas ? Je veux dire : le vrai.",
 					"choices": [
-						{"label": "Un million, et je te rejoins.", "f": 2, "reply": "Un million ?! Tu es complètement {taré|tarée}. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi."},
+						{"label": "De quoi te rejoindre, et c'est tout.", "f": 2, "reply": "Rien que ça ? … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans un sou que riche et en morceaux."},
 						{"label": "Payer mon loyer, pour commencer.", "f": 1, "reply": "C'est déjà énorme. Un pas à la fois, comme quand on a appris à faire du vélo. Je te tenais la selle, tu te rappelles ? Je ne l'ai jamais lâchée avant que tu me dises de le faire."}]}]}
 		2:
 			return {"memory": "la nuit où il a dormi sur ton canapé quand ton père était à l'hôpital", "steps": [
@@ -60,10 +60,10 @@ static func scene(index: int, money: int, friendship: int, memories: Array) -> D
 					"choices": [
 						{"label": "Je n'ai jamais oublié cette phrase.", "f": 2, "reply": "Moi non plus. C'est pour ça que je suis parti avant toi : pour te préparer la place."},
 						{"label": "On était naïfs.", "f": 0, "reply": "On était libres. Ce n'est pas pareil. Je veux que tu le sois de nouveau."}]},
-				{"y": "Un million, c'est un chiffre, pour moi. Ce que je veux, moi, c'est que tu arrives vivant. Tu entends ? Vivant, et avec le sourire. Le reste, on s'en fiche.",
+				{"y": "L'argent, c'est un chiffre, pour moi. Ce que je veux, moi, c'est que tu arrives vivant. Tu entends ? Vivant, et avec le sourire. Le reste, on s'en fiche.",
 					"choices": [
 						{"label": "Vivant, et avec le sourire. Promis.", "f": 2, "reply": "Tu viens de me faire pleurer dans un atelier de vélos. Merci. Je raccroche avant de dire une bêtise."},
-						{"label": "Il me faut quand même ce million.", "f": 1, "reply": "Alors fais-le, ce million. Mais fais-le en un seul morceau."}]}]}
+						{"label": "Il me faut quand même de quoi tenir.", "f": 1, "reply": "Alors fais-le, ce petit tas. Mais fais-le en un seul morceau."}]}]}
 	return _generic(index, money, friendship, memories)
 
 
@@ -72,10 +72,8 @@ static func _generic(index: int, money: int, friendship: int, memories: Array) -
 	if not memories.is_empty():
 		mem = str(memories[index % memories.size()])
 	var tier := "Tu as commencé, c'est déjà beaucoup. Chaque euro, c'est une marche vers la mer."
-	if money >= 1000000:
-		tier = "Tu as le million ?! Dis-moi que ce n'est pas une blague. Dis-moi que tu viens."
-	elif money >= B.DEPARTURE_GOAL:
-		tier = "Tu as de quoi venir. Le million, c'était un chiffre pour se donner du courage. Moi, je préfère t'avoir maintenant."
+	if money >= B.DEPARTURE_GOAL:
+		tier = "Tu as de quoi venir. Moi, je préfère t'avoir maintenant que plus tard."
 	elif money >= B.DEPARTURE_GOAL / 2:
 		tier = "La moitié du chemin. J'ai regardé les trains : il y en a un tous les matins à 7 h 12."
 	elif money >= 3000:

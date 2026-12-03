@@ -131,6 +131,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_pause(game)
 		"depart_souris":
 			await _test_start_controls(game)
+		"dette":
+			await _test_dette(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -1774,7 +1776,7 @@ func _test_depart(game: Node) -> void:
 	game.camp.money = B.DEPARTURE_GOAL - 1
 	_check(game._goal_line().begins_with("Départ") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : objectif de départ (%s)" % game._goal_line())
 	game.camp.money = B.DEPARTURE_GOAL
-	_check(game._goal_line().begins_with("Million") and game.goal_target() == B.GOAL_MONEY, "HUD : somme réunie, le million redevient le rêve affiché")
+	_check(game._goal_line().begins_with("Prêt à partir") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : somme réunie, « prêt à partir » (pas de million)")
 
 
 func _place_at_storefront(game: Node, sf: Dictionary) -> void:
@@ -10446,3 +10448,50 @@ func _test_start_controls(game: Node) -> void:
 	_check(game._state_line().contains("controles=true"), "l'état de démarrage est lisible dans le journal")
 	DirAccess.remove_absolute(path)
 	_finish("depart_souris")
+
+
+func _test_dette(game: Node) -> void:
+	# Le coup dur du jour 1 : la dette de Dylan, trois issues, une seule fois.
+	await _frames(6)
+	game.camp.opening["dette"] = ""
+	game.day = 1
+	game.minutes = 12.0 * 60.0
+	game._check_dette()
+	_check(not game.dialog_open, "avant 17 h : rien")
+	game.minutes = 17.0 * 60.0 + 1.0
+	game._check_dette()
+	_check(game.dialog_open and str(game.camp.opening["dette"]) == "offered", "17 h, jour 1 : Dylan réclame la dette")
+	_check(not bool(game._dialog.get("cancel", true)), "on ne peut pas fermer le dialogue sans choisir")
+	# paiement
+	var m0: int = game.camp.money
+	game.choose_dialog(0)
+	_check(game.camp.money == m0 - game.DETTE_EUROS and str(game.camp.opening["dette"]) == "pay", "payer : %d € retirés" % game.DETTE_EUROS)
+	_check(game.camp.has_decision("dette_dylan"), "la décision est enregistrée")
+	game._check_dette()
+	_check(not game.dialog_open, "une seule fois")
+	# weed insuffisante : le dialogue revient
+	game.camp.opening["dette"] = "offered"
+	game._dette_dialog()
+	var before_stock: int = game.inventory.count("brume")
+	game.inventory.remove("brume", before_stock)
+	game.choose_dialog(1)
+	_check(game.dialog_open, "pas assez de weed : la question est reposée")
+	game.inventory.add("brume", 8)
+	game.camp.add_lot([], 60, 8, 1)
+	game._close_dialog()
+	game._dette_dialog()
+	game.choose_dialog(1)
+	_check(str(game.camp.opening["dette"]) == "weed" and game.inventory.count("brume") == 0, "weed : %d unités remises" % game.DETTE_WEED)
+	# refus : vitre brisée, chaleur
+	game.camp.opening["dette"] = "offered"
+	var heat0: int = game.camp.heat_of("gares")
+	game._dette_dialog()
+	game.choose_dialog(2)
+	_check(str(game.camp.opening["dette"]) == "refuse" and game.camp.heat_of("gares") > heat0, "refus : chaleur policière en hausse")
+	_check(not game.world.broken_windows.is_empty() and game.camp.windows_broken.size() > 0, "refus : une vitre du studio est brisée")
+	# jamais sur une partie avancée
+	game.camp.opening["dette"] = ""
+	game.day = 9
+	game._check_dette()
+	_check(not game.dialog_open, "jour 9 : pas de dette")
+	_finish("dette")

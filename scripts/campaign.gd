@@ -126,7 +126,7 @@ var grow: Dictionary = _grow_defaults()   # production : bacs, placard, appartem
 var day_stats := {"start_money": B.START_MONEY, "sales": 0}   # bilan du soir : argent au réveil, ventes du jour
 var announced := {}                    # moments forts déjà annoncés la veille : id -> jour
 var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
-var opening := {"loic": false, "outside": false}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+var opening := {"loic": false, "outside": false, "dette": ""}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
 
 
 func _init() -> void:
@@ -1922,9 +1922,7 @@ func offer_departure(day: int) -> void:
 	act = 4
 	departure["state"] = "offered"
 	departure["offer_day"] = day
-	var lead := "Tu as le million et ton loyer est à jour, tu m'as dit que ce serait le signal."
-	if money < B.GOAL_MONEY:
-		lead = "Tu as %s de côté et ton loyer est à jour. Pas le million, je sais. Mais le million, c'était un chiffre pour se donner du courage. Toi, c'est maintenant que je te veux ici." % fmt(money)
+	var lead := "Tu as %s de côté et ton loyer est à jour. Tu m'as dit que ce serait le signal. Moi, c'est maintenant que je te veux ici." % fmt(money)
 	if int(departure["declined"]) > 0:
 		lead = "Je te repose la question, parce que je tiens à toi. Tu as %s. Chaque jour de plus là-haut, c'est un jour de risque en plus." % fmt(money)
 	add_notif("yanis_depart_%d_%d" % [day, int(departure["declined"])], "Yanis", "Yanis",

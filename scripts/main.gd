@@ -497,14 +497,14 @@ func _sync_world() -> void:
 
 
 func _goal_line() -> String:
-	# Tant que la somme pour partir n'est pas réunie, c'est elle qu'on suit ; ensuite, le million redevient le rêve affiché.
+	# Le but : réunir de quoi partir plein Sud. Une fois la somme réunie, il reste à régler le loyer et à répondre à Yanis.
 	if camp.money < Balance.DEPARTURE_GOAL:
 		return "Départ : %s / %s" % [Campaign.fmt(camp.money), Campaign.fmt(Balance.DEPARTURE_GOAL)]
-	return "Million : %s / %s" % [Campaign.fmt(camp.money), Campaign.fmt(Balance.GOAL_MONEY)]
+	return "Prêt à partir : %s" % Campaign.fmt(camp.money)
 
 
 func goal_target() -> int:
-	return Balance.DEPARTURE_GOAL if camp.money < Balance.DEPARTURE_GOAL else Balance.GOAL_MONEY
+	return Balance.DEPARTURE_GOAL
 
 
 func _objective() -> String:
@@ -2717,7 +2717,7 @@ func _epi_release() -> void:
 
 # ---------- découvert maximal : fin de partie « abandon » ----------
 
-const DEBT_END_TEXT := "Tu as abandonné ton objectif de devenir millionnaire."
+const DEBT_END_TEXT := "Tu as renoncé à partir plein Sud."
 
 
 var debt_end_enabled := true      # les tests qui ne portent pas sur la dette le coupent (leurs amendes dépassent −200 €)
@@ -3039,9 +3039,9 @@ func _show_ending(id: int) -> void:
 	camp.departure["ending"] = id
 	SaveManager.record_ending(id)
 	var data := {
-		1: ["FIN 1 — La dernière photo", "Le protagoniste meurt. Il avait %s, un ami, et une photo prise quelques secondes avant." % ("un million" if camp.money >= Balance.GOAL_MONEY else Campaign.fmt(camp.money))],
+		1: ["FIN 1 — La dernière photo", "Le protagoniste meurt. Il avait %s, un ami, et une photo prise quelques secondes avant." % Campaign.fmt(camp.money)],
 		2: ["FIN 2 — À ta place", "Yanis est mort pour toi. Sur le balcon évoqué dans son tout premier message, il y a deux chaises. Une seule est occupée."],
-		3: ["FIN 3 — Plein Sud", ("Tu as le million" if camp.money >= Balance.GOAL_MONEY else "Tu n'as pas le million. Tu as %s" % Campaign.fmt(camp.money)) + ", un ami, une vue sur la mer. Il y a deux chaises sur le balcon, et tout le monde peut ouvrir la porte, avec un peu d'adresse."]}
+		3: ["FIN 3 — Plein Sud", ("Tu as %s" % Campaign.fmt(camp.money)) + ", un ami, une vue sur la mer. Il y a deux chaises sur le balcon, et tout le monde peut ouvrir la porte, avec un peu d'adresse."]}
 	_card(data[id][0], data[id][1], "", ["Menu principal", "Reprendre avant le départ"], func(i):
 		if i == 0:
 			go_to_menu()
@@ -3583,6 +3583,8 @@ func _do(action: String) -> void:
 	match a:
 		"close":
 			pass
+		"dette":
+			_dette_choice(arg)
 		"chair":
 			yanis_chair.do(arg)
 		"sleep_go":
@@ -4241,6 +4243,62 @@ func _first_sale_scene() -> void:
 func minimap_ready() -> bool:
 	# La minicarte apparaît à la première sortie du studio : au réveil, l'écran reste simple.
 	return bool(camp.opening["outside"])
+
+
+# ---------- le coup dur du premier jour : une dette qui n'est pas la tienne ----------
+
+const DETTE_HOUR := 17.0           # le premier soir, quand le joueur n'est occupé par rien d'autre
+const DETTE_EUROS := 120
+const DETTE_WEED := 8
+
+
+func _check_dette() -> void:
+	# Une seule fois, le jour 1 (jamais sur une ancienne partie déjà avancée), sans rien interrompre.
+	if day != 1 or str(camp.opening["dette"]) != "" or minutes < DETTE_HOUR * 60.0 or _menus_open() or epilogue:
+		return
+	camp.opening["dette"] = "offered"
+	_dette_dialog()
+
+
+func _dette_dialog() -> void:
+	open_dialog("Dylan",
+		"Le type qui avait ton studio avant toi me devait %d €. Il a disparu, le bail est à ton nom : la dette aussi. Je suis devant ton immeuble. Tu règles maintenant, ou on s'arrange autrement. Ce soir, personne ne me demandera rien." % DETTE_EUROS,
+		[{"label": "Je paie %d €." % DETTE_EUROS, "do": "dette:pay"},
+		{"label": "Je te donne de la weed (%d unités)." % DETTE_WEED, "do": "dette:weed"},
+		{"label": "Je ne te dois rien. Tu te trompes de personne.", "do": "dette:refuse"}], false)
+
+
+func _dette_choice(kind: String) -> void:
+	match kind:
+		"pay":
+			if camp.would_breach(DETTE_EUROS):
+				ui.toast("Ça te ferait passer sous le découvert autorisé : la partie s'arrêterait là.", 5.0)
+				_dette_dialog()
+				return
+			camp.money -= DETTE_EUROS
+			camp.decide("dette_dylan", day, "Tu as payé la dette de l'ancien locataire.")
+			ui.toast("Dylan prend l'argent sans compter. « Voilà. Rien de personnel. » Il ne te quitte pas des yeux jusqu'au coin de la rue.", 7.0)
+		"weed":
+			if inventory.count("brume") < DETTE_WEED:
+				ui.toast("Tu n'as pas assez de weed sur toi (%d unités). Récolte le bac du studio, ou choisis autre chose." % DETTE_WEED, 6.0)
+				_dette_dialog()
+				return
+			camp.take(DETTE_WEED, -1)
+			_sync_stock()
+			camp.decide("dette_dylan", day, "Tu as payé la dette en weed : Dylan sait ce que tu as.")
+			ui.toast("Dylan soupèse le sachet, hoche la tête. « Il y en a d'autres comme toi dans le quartier. On se reparlera. »", 7.0)
+		_:
+			camp.add_heat("gares", 20)
+			var broke := false
+			for sx in world.window_panes.keys():
+				if world.break_window(float(sx)):
+					camp.windows_broken = world.broken_windows.duplicate()
+					broke = true
+					break
+			camp.decide("dette_dylan", day, "Tu as refusé de payer : Dylan a brisé une vitre.")
+			ui.toast(("Dylan sourit. « Comme tu veux. » Quelques secondes plus tard, une vitre de ton studio vole en éclats. La rue a vu. La police aussi, peut-être." if broke else "Dylan sourit. « Comme tu veux. » Il s'éloigne lentement. La rue a tout vu."), 8.0)
+	camp.opening["dette"] = kind
+	SessionLog.write("coup_dur", "dette de Dylan : %s" % kind)
 
 
 func _check_first_outing() -> void:
@@ -5687,6 +5745,7 @@ func _process(delta: float) -> void:
 		_events_timer = 0.5
 		_check_events()
 		_check_first_outing()
+		_check_dette()
 		_update_strong_moments()
 	world.follow(player.global_position)
 	gares.update(delta)              # scènes de la rue de Gares (donne les routines, ne déplace personne)

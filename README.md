@@ -2,7 +2,7 @@
 
 Jeu narratif à la première personne, Godot 4.7 (GDScript, rendu GL Compatibility).
 
-Rennes, un studio, un solde à −50 € et un loyer dans cinq jours. Yanis, ton meilleur ami, t'attend dans le Sud. Le rêve, c'est le million. Pour partir, il suffit d'avoir de quoi vivre là-bas et un loyer à jour : à toi de choisir quand.
+Rennes, un studio, un solde à −50 € et un loyer dans cinq jours. Yanis, ton meilleur ami, t'attend dans le Sud. Pour partir, il suffit d'avoir de quoi vivre là-bas et un loyer à jour : à toi de choisir quand.
 
 Un sachet se vend 10 € : la weed paie le loyer, pas le départ. L'argent sérieux vient des contrats du quartier, reçus par message : aider un voisin rapporte quelques euros, livrer un colis sous le nez des patrouilles bien plus, braquer une épicerie ou une pharmacie encore plus, avec l'alarme, la poursuite et la garde à vue en cas d'échec.
 

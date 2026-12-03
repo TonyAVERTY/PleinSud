@@ -71,6 +71,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if OS.get_cmdline_user_args().has("--test-sandbox"):
 		cfg_path = "user://_test_settings.cfg"
+	_migrate_old_user_dir()
 	_setup_buses()
 	if not InputMap.has_action("attack"):
 		InputMap.add_action("attack")
@@ -80,11 +81,37 @@ func _ready() -> void:
 	_defaults_controls()
 	_load()
 	apply_bindings()
-	# Titre de la fenêtre. Le nom interne du projet (config/name) reste inchangé : il fixe le dossier des sauvegardes.
+	# Titre de la fenêtre.
 	get_tree().root.title = GAME_TITLE
 	apply_audio()
 	apply_video()
 	_setup_sounds()
+
+
+const OLD_USER_DIR := "Kerdalu - Brume (prototype)"     # ancien nom du projet : ancien dossier des sauvegardes
+
+
+func _migrate_old_user_dir() -> void:
+	# Le projet s'appelle « Plein Sud » : son dossier de données change. Au premier lancement, les sauvegardes et réglages
+	# de l'ancien dossier sont COPIÉS dans le nouveau (l'ancien reste intact).
+	if OS.get_cmdline_user_args().has("--test-sandbox"):
+		return
+	var here := OS.get_user_data_dir()
+	var old := here.get_base_dir().path_join(OLD_USER_DIR)
+	if here.get_file() == OLD_USER_DIR or not DirAccess.dir_exists_absolute(old):
+		return
+	if DirAccess.dir_exists_absolute(here.path_join("saves")) or FileAccess.file_exists(here.path_join("settings.cfg")):
+		return                                  # le nouveau dossier est déjà utilisé : rien à reprendre
+	_copy_dir(old, here)
+
+
+static func _copy_dir(src: String, dst: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dst)
+	for f in DirAccess.get_files_at(src):
+		if not FileAccess.file_exists(dst.path_join(f)):
+			DirAccess.copy_absolute(src.path_join(f), dst.path_join(f))
+	for d in DirAccess.get_directories_at(src):
+		_copy_dir(src.path_join(d), dst.path_join(d))
 
 
 func _process(delta: float) -> void:

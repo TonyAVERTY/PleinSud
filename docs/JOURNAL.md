@@ -606,3 +606,9 @@
 - Dépôt public : https://github.com/TonyAVERTY/PleinSud (remote `github`). Forgejo reste le remote `origin`.
 - Historique de `main` et de la branche réécrit avant publication (fichier de descriptions d'images retiré, mentions d'outils reformulées). Sauvegarde de l'état d'avant : `Documents/GameProject_avant_nettoyage_2026-12-01.bundle`. Les autres branches locales et les branches `tmp/lot-*` de Forgejo gardent l'ancien historique et ne sont pas publiées.
 - Image `assets/textures/enseigne_ker_ecume.jpg` publiée telle quelle, avec ses métadonnées d'origine.
+
+## 2026-12-03 — Audit et lots 0 et 1
+- Lot 0 : reprise de la souris perdue au lancement (le filet de sécurité regarde le mode réel de la souris ; un clic ou le retour au premier plan la rend au jeu), journal de session local `session_log.txt` (aucun envoi réseau), test `depart_souris`.
+- Lot 1 : le but est de partir plein Sud (15 000 €), le million disparaît de l'interface, du README et des textes de Yanis ; ton « polar de rue tendu ». Le projet s'appelle « Plein Sud » : les sauvegardes et réglages de l'ancien dossier sont copiés au premier lancement (l'ancien dossier reste intact).
+- Coup dur du jour 1 (17 h) : Dylan réclame la dette de l'ancien locataire (120 €). Payer, donner 8 unités de weed, ou refuser (une vitre brisée, chaleur policière). Décision enregistrée (`dette_dylan`). Test `dette`.
+- Non vérifié en jeu : tout ce qui précède (pas de Godot dans l'environnement de développement).
