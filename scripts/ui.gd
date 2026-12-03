@@ -1824,9 +1824,9 @@ func process_pad_focus(delta: float) -> void:
 
 
 func _phone_tab_ids() -> Array:
-	var ids: Array = ["daily", "demandes", "messages", "clients", "stock", "bank"]
+	var ids: Array = ["daily", "demandes", "messages", "clients", "stock", "moi", "bank"]
 	if _last_state.get("crypto", false):
-		ids = ["dash", "daily", "demandes", "messages", "clients", "stock", "bank"]
+		ids = ["dash", "daily", "demandes", "messages", "clients", "stock", "moi", "bank"]
 	return ids
 
 
@@ -1884,8 +1884,8 @@ func _portrait(id: String, px: int) -> Control:
 	return p
 
 
-const TAB_ICONS := {"dash": "layout-dashboard", "daily": "target", "demandes": "inbox", "messages": "message", "clients": "users", "stock": "package", "bank": "building-bank"}
-const TAB_TITLES := {"dash": "Tableau", "daily": "Objectifs", "demandes": "Demandes", "messages": "Messages", "clients": "Clients", "stock": "Stock", "bank": "Banque"}
+const TAB_ICONS := {"dash": "layout-dashboard", "daily": "target", "demandes": "inbox", "messages": "message", "clients": "users", "stock": "package", "moi": "users", "bank": "building-bank"}
+const TAB_TITLES := {"dash": "Tableau", "daily": "Objectifs", "demandes": "Demandes", "messages": "Messages", "clients": "Clients", "stock": "Stock", "moi": "Moi", "bank": "Banque"}
 
 
 func _tab_button(label: String, id: String, badge := 0) -> Button:
@@ -1970,6 +1970,8 @@ func _tab_title_text(id: String, st: Dictionary) -> String:
 			return "%d à lire" % u if u > 0 else ""
 		"stock":
 			return "%d u." % int(st["stock"])
+		"moi":
+			return str(st.get("profile", {}).get("status", ""))
 		"bank":
 			return Campaign.fmt(int(st["money"]))
 	return ""
@@ -2014,6 +2016,8 @@ func _build_phone_content(st: Dictionary) -> void:
 			_clients_view(st)
 		"stock":
 			_stock_view(st)
+		"moi":
+			_profile_view(st)
 		_:
 			_offers_view(st)
 	var foot := HBoxContainer.new()
@@ -2088,6 +2092,32 @@ func _daily_view(st: Dictionary) -> void:
 		phone_body.add_child(row)
 	if st["daily_done"]:
 		phone_body.add_child(Style.wrap_label("Plus rien à faire aujourd'hui : va te coucher dans ton studio (le lit est disponible).", Style.FS_CAPTION, Style.ACCENT, 300))
+
+
+func _profile_view(st: Dictionary) -> void:
+	# Fiche du joueur : tout ce qui progresse sans être de l'argent.
+	var p: Dictionary = st.get("profile", {})
+	if p.is_empty():
+		return
+	phone_body.add_child(Style.caption("Réputation"))
+	for r in p["rep"]:
+		phone_body.add_child(Style.wrap_label("%s : %s" % [r["zone"], r["label"]], Style.FS_CAPTION, Style.TEXT, 300))
+	phone_body.add_child(Style.caption("Compétences"))
+	for s in p["skills"]:
+		var pips := "●".repeat(int(s["level"])) + "○".repeat(5 - int(s["level"]))
+		phone_body.add_child(Style.wrap_label("%s  %s" % [s["name"], pips], Style.FS_CAPTION, Style.TEXT, 300))
+		phone_body.add_child(Style.wrap_label(str(s["text"]), Style.FS_SMALL, Style.TEXT_3, 300))
+	phone_body.add_child(Style.caption("Logement"))
+	var home: Array = p["home"]
+	phone_body.add_child(Style.wrap_label("Studio, Gares : %s" % (", ".join(home) if not home.is_empty() else "aucun aménagement (ordinateur → boutique)"), Style.FS_CAPTION, Style.TEXT, 300))
+	if bool(p["appart"]):
+		phone_body.add_child(Style.wrap_label("Appartement de République : loué.", Style.FS_CAPTION, Style.TEXT, 300))
+	phone_body.add_child(Style.caption("Tenue"))
+	var outfit: Array = p["outfit"]
+	phone_body.add_child(Style.wrap_label(("Ta tenue te rend : %s." % ", ".join(outfit)) if not outfit.is_empty() else "Tenue neutre : personne ne s'y arrête.", Style.FS_CAPTION, Style.TEXT, 300))
+	phone_body.add_child(Style.caption("Souvenirs (%d/%d)" % [(p["collection"] as Array).size(), int(p["collection_total"])]))
+	for n in p["collection"]:
+		phone_body.add_child(Style.wrap_label("• %s" % n, Style.FS_CAPTION, Style.TEXT, 300))
 
 
 func _dash_view(st: Dictionary) -> void:

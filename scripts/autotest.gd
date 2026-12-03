@@ -141,6 +141,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_npc_memory(game)
 		"evenements_rue":
 			await _test_street_events(game)
+		"progression":
+			await _test_progress(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10777,3 +10779,92 @@ func _test_street_events(game: Node) -> void:
 func const_pick_ignored(ctx: Dictionary) -> bool:
 	const NM := preload("res://scripts/npc_memory.gd")
 	return NM.pick("laverie", ctx, {}).contains("détournes")
+
+
+func _test_progress(game: Node) -> void:
+	# Lot 6 : compétences, statut, souvenirs, logement, tenue.
+	const P := preload("res://scripts/progress.gd")
+	const WD := preload("res://scripts/wardrobe.gd")
+	await _frames(6)
+	_check(P.level(0) == 0 and P.level(4) == 1 and P.level(10) == 2 and P.level(55) == 5 and P.level(999) == 5, "niveaux de compétence : seuils 4, 10, 20, 35, 55")
+	_check(P.next_threshold(0) == 4 and P.next_threshold(55) == -1, "prochain palier")
+	_check(P.status(0) == "Nouveau venu" and P.status(70) == "Respecté" and P.status(-70) == "Indésirable" and P.status(200) == "Pilier du quartier", "statuts selon la réputation")
+	var c := Campaign.new()
+	c.rent_due_day = 999
+	_check(is_equal_approx(c.heat_scale(), 1.0) and c.add_heat("gares", 20) == 20, "départ neutre : la chaleur monte de 20 pour 20")
+	c.heat.clear()
+	# discrétion : monte avec l'expérience
+	var up := false
+	for i in 4:
+		up = c.skill_xp("discretion") or up
+	_check(up and c.skill_level("discretion") == 1, "4 points : niveau 1 de discrétion")
+	_check(c.add_heat("gares", 20) == 18, "discrétion 1 : 20 de chaleur deviennent 18")
+	# une nuit sans chaleur donne de l'expérience
+	var d := Campaign.new()
+	d.rent_due_day = 999
+	d.new_day(2)
+	_check(int(d.skills["discretion"]) == 1, "une nuit calme : un point de discrétion")
+	# débrouille : la faim baisse moins vite
+	var e := Campaign.new()
+	var f := Campaign.new()
+	for i in 10:
+		f.skill_xp("debrouille")
+	e.needs_tick(100.0)
+	f.needs_tick(100.0)
+	_check(float(f.needs["faim"]) > float(e.needs["faim"]), "débrouille : la faim baisse moins vite")
+	# vêtements : la tenue de départ est neutre, le reste compte
+	var g := Campaign.new()
+	g.wardrobe_worn["tete"] = "casquette_rouge"
+	_check(g.heat_scale() > 1.0, "casquette rouge : la police te repère davantage")
+	g.wardrobe_worn = WD.DEFAULT_WORN.duplicate()
+	g.wardrobe_worn["haut"] = "sweat_gris"
+	_check(g.heat_scale() < 1.0, "sweat gris : tu te fonds dans le décor")
+	g.wardrobe_worn = WD.DEFAULT_WORN.duplicate()
+	g.wardrobe_worn["haut"] = "costume_mesure"
+	g.wardrobe_worn["bas"] = "pantalon_costume"
+	g.add_rep("gares", 10)
+	_check(g.rep_of("gares") == 12, "costume : on t'accorde plus de respect (10 devient 12)")
+	g.add_rep("gares", -10)
+	_check(g.rep_of("gares") == 2, "mais un mauvais geste coûte autant qu'avant")
+	# logement : chaque aménagement a un effet
+	var h := Campaign.new()
+	h.grow["gear"]["literie"] = true
+	h.needs["faim"] = 80.0
+	h.after_sleep()
+	_check(float(h.needs["faim"]) == 80.0 - Balance.NIGHT_HUNGER * 0.5, "literie : l'estomac se vide moins la nuit")
+	var i2 := Campaign.new()
+	i2.grow["gear"]["cuisine"] = true
+	var j := Campaign.new()
+	i2.needs_tick(100.0)
+	j.needs_tick(100.0)
+	_check(float(i2.needs["faim"]) > float(j.needs["faim"]), "coin cuisine : la faim baisse moins vite")
+	var k := Campaign.new()
+	k.grow["gear"]["rideaux_epais"] = true
+	k.heat["gares"] = 30
+	k.new_day(2)
+	_check(k.heat_of("gares") == 30 - Balance.HEAT_DECAY - 5, "rideaux occultants : la chaleur redescend plus vite")
+	_check(Balance.SHOP.has("serrure") and Campaign.new().shop_can_buy("serrure") == "", "la serrure est en vente à l'ordinateur")
+	# souvenirs
+	var m := Campaign.new()
+	_check(m.unlock("tesson") and not m.unlock("tesson") and not m.unlock("inconnu"), "un souvenir ne s'ajoute qu'une fois, les inconnus sont refusés")
+	# sauvegarde
+	m.skill_xp("persuasion", 6)
+	var n := Campaign.new()
+	n.from_dict(m.to_dict())
+	_check(n.collection.has("tesson") and int(n.skills["persuasion"]) == 6, "compétences et souvenirs sauvegardés")
+	var old := Campaign.new()
+	var dd: Dictionary = m.to_dict()
+	dd.erase("skills")
+	dd.erase("collection")
+	old.from_dict(dd)
+	_check(old.collection.is_empty() and int(old.skills["persuasion"]) == 0, "ancienne sauvegarde : rien de gagné")
+	# fiche du téléphone en jeu
+	game.camp.unlock("billet_vieille")
+	var prof: Dictionary = game._profile_view()
+	_check((prof["collection"] as Array).size() >= 1 and (prof["skills"] as Array).size() == 3 and (prof["rep"] as Array).size() == 4, "la fiche réunit réputation, compétences, souvenirs")
+	game.toggle_phone()
+	game.ui.show_tab("moi")
+	await _frames(3)
+	_check(game.ui.phone_body.get_child_count() > 8, "l'onglet « Moi » se construit")
+	game.toggle_phone()
+	_finish("progression")

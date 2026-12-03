@@ -160,6 +160,10 @@ const SHOP := {
 	"lampe": {"name": "Lampe de croissance LED", "price": 260, "max": 1, "note": "+6 unités par plant au studio. Consomme de l'électricité."},
 	"engrais": {"name": "Engrais bio", "price": 150, "max": 1, "note": "Meilleure qualité de toutes les récoltes."},
 	"arrosage": {"name": "Arrosage automatique", "price": 220, "max": 1, "note": "Les plants supplémentaires se soignent seuls (qualité comme bien arrosés)."},
+	"serrure": {"name": "Serrure renforcée", "price": 180, "max": 1, "note": "Les perquisitions te trouvent moins facilement (seuil de chaleur relevé de 15)."},
+	"rideaux_epais": {"name": "Rideaux occultants", "price": 90, "max": 1, "note": "Personne ne voit l'intérieur : la chaleur redescend plus vite chaque nuit."},
+	"literie": {"name": "Vraie literie", "price": 120, "max": 1, "note": "Tu dors mieux : l'estomac se vide moins la nuit, et s'allonger repose davantage."},
+	"cuisine": {"name": "Coin cuisine équipé", "price": 150, "max": 1, "note": "Tu manges chez toi : la faim baisse 20 % moins vite."},
 	"placard": {"name": "Placard de culture ventilé", "price": 650, "max": 1, "note": "2 plants invisibles de la rue, rendement plus haut. Électricité."},
 }
 const GROW_BASE := {"studio": 16, "placard": 20, "appart": 22}

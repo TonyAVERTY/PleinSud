@@ -638,3 +638,12 @@
 - Réputation par quartier (−100 à +100), affichée en entrant dans le quartier, qui réduit (à partir de +30) ou majore (à partir de −30) les prix des commerces. Sauvegardée.
 - Scènes jouées en dialogue (pas de figurants animés) : les personnages de l'événement ne sont pas modélisés dans la rue.
 - Test `evenements_rue`. Non exécuté (pas de Godot ici).
+
+## 2026-12-03 — Lot 6 : progression et personnalisation
+- Compétences (`scripts/progress.gd`) : discrétion (la chaleur policière monte moins vite), persuasion (−6 % sur les coups durs payés), débrouille (faim et fatigue baissent moins vite). Niveaux 1 à 5 (4, 10, 20, 35, 55 points), gagnés par l'usage : événements de rue, achats, nuits sans chaleur, coups durs payés.
+- Statut dans le quartier (Nouveau venu → Suspect/Indésirable ou Visage connu → Respecté → Pilier), d'après la réputation des quatre quartiers.
+- Souvenirs à rassembler (9) : billet de la vieille dame, mot du racketteur, reçu de Dylan, sachet pesé, éclat de vitre, sac de l'inconnu, mot de la voisine, roman noir, journal du quartier.
+- Logement : quatre aménagements en vente à l'ordinateur — serrure renforcée (perquisitions : seuil +15), rideaux occultants (chaleur −5 de plus par nuit), vraie literie (nuit : estomac moins vidé, repos ×1,5), coin cuisine (faim −20 %). Changer d'appartement n'est pas fait : il faudrait modéliser un second intérieur (à décider en fin de feuille de route).
+- Vêtements : la tenue de départ reste neutre ; sweat gris, cargo, cuir, bonnet moutarde rendent discret ; chemise, manteau, costume, chapeaux, richelieus, bottines donnent plus de respect ; casquette rouge, short, baskets blanches attirent les agents.
+- Onglet « Moi » du téléphone : statut, réputation, compétences, logement, tenue, souvenirs.
+- Test `progression`. Non exécuté (pas de Godot ici).

@@ -7,6 +7,7 @@ const V := preload("res://scripts/variants.gd")
 const W := preload("res://scripts/wardrobe.gd")
 const Transit := preload("res://scripts/transit.gd")
 const M := preload("res://scripts/missions.gd")
+const P := preload("res://scripts/progress.gd")
 const K := preload("res://scripts/contracts.gd")
 
 var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
@@ -129,11 +130,60 @@ var heat := {}                         # chaleur policière par quartier (0 à 1
 var opening := {"loic": false, "outside": false, "dette": ""}
 var rep := {"gares": 0, "cdg": 0, "republique": 0, "sainte_anne": 0}   # réputation par quartier (-100 méfiance, +100 confiance)
 var street := {"day": 0, "last": "", "ignored": 0, "seq": 0}           # événements de rue : dernier jour, dernier événement, aides refusées
+var skills := {"discretion": 0, "persuasion": 0, "debrouille": 0}      # points d'expérience par compétence
+var collection: Array = []                                             # souvenirs rassemblés
 var needs := {"faim": 100.0, "fatigue": 100.0}   # besoins de base (100 = rassasié, reposé)   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+
+
+func has_gear(id: String) -> bool:
+	return grow["gear"].has(id) and bool(grow["gear"][id])
+
+
+func skill_level(id: String) -> int:
+	return P.level(int(skills.get(id, 0)))
+
+
+func skill_xp(id: String, n: int = 1) -> bool:
+	# Vrai si ce point fait monter d'un niveau.
+	if not skills.has(id):
+		return false
+	var before := P.level(int(skills[id]))
+	skills[id] = int(skills[id]) + n
+	return P.level(int(skills[id])) > before
+
+
+func unlock(id: String) -> bool:
+	if not P.COLLECTION.has(id) or collection.has(id):
+		return false
+	collection.append(id)
+	return true
+
+
+func rep_sum() -> int:
+	var s := 0
+	for z in rep:
+		s += int(rep[z])
+	return s
+
+
+func _tag_extra(tag: String) -> int:
+	# Articles portés qui disent quelque chose, la tenue de départ ne comptant pas.
+	var n := 0
+	for s in wardrobe_worn:
+		var id := str(wardrobe_worn[s])
+		if (W.TAGS[tag] as Array).has(id) and id != str(W.DEFAULT_WORN.get(s, "")):
+			n += 1
+	return n
+
+
+func heat_scale() -> float:
+	return (1.0 - 0.10 * float(skill_level("discretion"))) * (1.0 - 0.05 * float(mini(4, _tag_extra("discret")))) * (1.0 + 0.08 * float(mini(3, _tag_extra("suspect"))))
 
 
 func add_rep(zone: String, n: int) -> void:
 	if rep.has(zone):
+		if n > 0:
+			n = int(round(float(n) * (1.0 + 0.12 * float(mini(4, _tag_extra("respect"))))))      # bien habillé, on t'accorde plus
 		rep[zone] = clampi(int(rep[zone]) + n, -100, 100)
 
 
@@ -165,8 +215,9 @@ func price_with_rep(zone: String, base: int) -> int:
 
 func needs_tick(m: float) -> void:
 	# m minutes de jeu écoulées éveillé.
-	needs["faim"] = maxf(0.0, float(needs["faim"]) - B.HUNGER_PER_MIN * m)
-	needs["fatigue"] = maxf(0.0, float(needs["fatigue"]) - B.FATIGUE_PER_MIN * m)
+	var k := 1.0 - 0.05 * float(skill_level("debrouille"))
+	needs["faim"] = maxf(0.0, float(needs["faim"]) - B.HUNGER_PER_MIN * m * k * (0.8 if has_gear("cuisine") else 1.0))
+	needs["fatigue"] = maxf(0.0, float(needs["fatigue"]) - B.FATIGUE_PER_MIN * m * k)
 
 
 func eat(amount: float) -> void:
@@ -179,7 +230,7 @@ func rest_up(amount: float) -> void:
 
 func after_sleep() -> void:
 	needs["fatigue"] = 100.0
-	needs["faim"] = maxf(0.0, float(needs["faim"]) - B.NIGHT_HUNGER)
+	needs["faim"] = maxf(0.0, float(needs["faim"]) - (B.NIGHT_HUNGER * 0.5 if has_gear("literie") else B.NIGHT_HUNGER))
 
 
 func _init() -> void:
@@ -718,7 +769,7 @@ func _production_day(day: int, ev: Array) -> void:
 	# perquisitions : là où ça pousse et où le quartier est chaud
 	for spot in [["studio", "gares"], ["appart", "republique"]]:
 		var h := heat_of(spot[1])
-		if h >= B.RAID_HEAT and growing_count(spot[0]) > 0 and r.randf() < float(h - 50) / 100.0:
+		if h >= B.RAID_HEAT + (15 if has_gear("serrure") else 0) and growing_count(spot[0]) > 0 and r.randf() < float(h - 50) / 100.0:
 			_raid(spot[0], spot[1], day, ev)
 	# vol par un rival quand tu deviens trop gros
 	if total_slots() >= B.THEFT_MIN_SLOTS and total_qty() > 0 and r.randf() < B.THEFT_CHANCE:
@@ -841,6 +892,8 @@ func announce_tomorrow(day: int) -> Array:
 
 func add_heat(zone: String, n: int) -> int:
 	# La police a vu quelque chose dans ce quartier : la chaleur monte (elle redescend chaque nuit).
+	if n > 0:
+		n = int(round(float(n) * heat_scale()))      # discrétion, tenue : la chaleur monte moins (ou plus) vite
 	heat[zone] = clampi(int(heat.get(zone, 0)) + n, 0, 100)
 	return int(heat[zone])
 
@@ -1280,9 +1333,11 @@ func new_day(day: int) -> Array:
 			add_notif("livreur_%s" % fid, nm, nm, ("Je peux livrer tes commandes, si tu veux. Je prends %d %%, et je ne fais pas de bêtises." if fid == "ines" else "Yo ! Je livre pour toi ? Je prends %d %%, je suis rapide. Enfin… presque toujours.") % int(round(float(B.COURIERS[fid]["rate"]) * 100.0)),
 				[{"label": "D'accord, livre pour moi", "do": "hire:%s" % fid}, {"label": "Pas maintenant", "do": "close"}])
 	for z in heat.keys():
-		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY)
+		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY - (5 if has_gear("rideaux_epais") else 0))
 		if int(heat[z]) == 0:
 			heat.erase(z)
+	if heat.is_empty():
+		skill_xp("discretion")                    # une nuit sans que la police te regarde : tu apprends à te faire oublier
 	if act < 2 and act2_ready():
 		act = 2
 		ev.append("Acte 2 : « Tout le monde se connaît ».")
@@ -2214,7 +2269,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "needs": needs.duplicate(), "rep": rep.duplicate(), "street": street.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "needs": needs.duplicate(), "skills": skills.duplicate(), "collection": collection.duplicate(), "rep": rep.duplicate(), "street": street.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -2296,6 +2351,11 @@ func from_dict(d: Dictionary) -> void:
 	_merge(opening, d.get("opening", {}))
 	_merge(needs, d.get("needs", {}))
 	_merge(rep, d.get("rep", {}))
+	_merge(skills, d.get("skills", {}))
+	collection = []
+	for cid in d.get("collection", []):
+		if P.COLLECTION.has(str(cid)) and not collection.has(str(cid)):
+			collection.append(str(cid))
 	_merge(street, d.get("street", {}))
 	grow = _grow_defaults()
 	_merge(grow, d.get("grow", {}))

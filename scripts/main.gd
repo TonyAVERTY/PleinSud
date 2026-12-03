@@ -23,6 +23,7 @@ const High := preload("res://scripts/high.gd")
 const NpcTalk := preload("res://scripts/npc_talk.gd")
 const NpcMemory := preload("res://scripts/npc_memory.gd")
 const StreetEvents := preload("res://scripts/street_events.gd")
+const Progress := preload("res://scripts/progress.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
@@ -450,7 +451,7 @@ func _state() -> Dictionary:
 		"car_price": Balance.CAR_PRICE, "phone_price": Balance.PHONE_PRICE,
 		"can_buy_car": camp.can_buy("car"), "can_buy_phone": camp.can_buy("phone"),
 		"police_log": camp.police["log"], "summon_day": int(camp.police["summon_day"]),
-		"summon_status": str(camp.police["summon_status"]), "decisions": camp.decisions,
+		"summon_status": str(camp.police["summon_status"]), "decisions": camp.decisions, "profile": _profile_view(),
 	}
 
 
@@ -2537,7 +2538,7 @@ func _rest(mins: float) -> void:
 	player.controls_enabled = false
 	await ui.fade_to(1.0, 0.4)
 	_add_minutes(mins)
-	camp.rest_up(mins / 60.0 * Balance.REST_FATIGUE_PER_HOUR)
+	camp.rest_up(mins / 60.0 * Balance.REST_FATIGUE_PER_HOUR * (1.5 if camp.has_gear("literie") else 1.0))
 	_refresh()
 	await get_tree().create_timer(0.2).timeout
 	await ui.fade_to(0.0, 0.4)
@@ -4288,8 +4289,8 @@ const SHOPS := {
 		{"name": "Des pansements", "price": 6, "heal": 2.0},
 		{"name": "Un antidouleur", "price": 10, "heal": 3.0}]},
 	"librairie": {"text": "Des piles de livres, une odeur de papier. Le libraire lève à peine les yeux.", "items": [
-		{"name": "Un roman noir", "price": 9, "fatigue": 12.0},
-		{"name": "Le journal du quartier", "price": 2, "rumor": true}]},
+		{"name": "Un roman noir", "price": 9, "fatigue": 12.0, "collect": "roman_noir"},
+		{"name": "Le journal du quartier", "price": 2, "rumor": true, "collect": "journal_quartier"}]},
 }
 const SHOP_RUMORS := [
 	"« Les flics ont fait deux descentes cette semaine, du côté de la gare. »",
@@ -4299,6 +4300,44 @@ const SHOP_RUMORS := [
 	"« Les loyers montent. Ceux qui ne suivent pas, on ne les revoit plus. »",
 	"« Le gérant de l'épicerie dort avec une batte sous le comptoir. Il en parle trop. »",
 ]
+
+
+func _profile_view() -> Dictionary:
+	# La fiche du joueur : statut, réputation par quartier, compétences, logement, tenue, souvenirs.
+	var reps: Array = []
+	for z in ["gares", "cdg", "republique", "sainte_anne"]:
+		reps.append({"zone": Transit.station_name(z), "label": Campaign.rep_label(camp.rep_of(z)), "v": camp.rep_of(z)})
+	var sk: Array = []
+	for id in Progress.SKILLS:
+		var xp := int(camp.skills[id])
+		sk.append({"name": Progress.SKILLS[id]["name"], "level": Progress.level(xp), "xp": xp, "next": Progress.next_threshold(xp), "text": Progress.SKILLS[id]["text"]})
+	var home: Array = []
+	for id in ["serrure", "rideaux_epais", "literie", "cuisine"]:
+		if camp.has_gear(id):
+			home.append(str(Balance.SHOP[id]["name"]))
+	var outfit: Array = []
+	for tag in ["discret", "respect", "suspect"]:
+		var n := camp._tag_extra(tag)
+		if n > 0:
+			outfit.append("%s ×%d" % [{"discret": "discret", "respect": "respectable", "suspect": "suspect"}[tag], n])
+	var coll: Array = []
+	for id in camp.collection:
+		coll.append(str(Progress.COLLECTION[id]["name"]))
+	return {"status": Progress.status(camp.rep_sum()), "rep": reps, "skills": sk, "home": home, "outfit": outfit, "collection": coll, "collection_total": Progress.COLLECTION.size(), "appart": bool(camp.grow["appart"])}
+
+
+func _gain_skill(id: String, n := 1) -> void:
+	if camp.skill_xp(id, n):
+		ui.toast("%s : niveau %d. %s" % [Progress.SKILLS[id]["name"], camp.skill_level(id), Progress.SKILLS[id]["text"]], 7.0)
+
+
+func _unlock(id: String) -> void:
+	if camp.unlock(id):
+		ui.toast("Souvenir ajouté : %s (fiche du téléphone)." % Progress.COLLECTION[id]["name"], 6.0)
+
+
+const STREET_UNLOCK := {"vol:0": "billet_vieille", "rencontre:0": "sac_inconnu", "renseignement:0": "carte_voisine"}
+const STREET_SKILL := {"altercation:1": "persuasion", "controle:0": "discretion", "renseignement:0": "discretion", "renseignement:1": "discretion", "vol:0": "debrouille", "rencontre:1": "persuasion"}
 
 
 # ---------- événements de rue : environ un par jour, jamais deux fois le même de suite ----------
@@ -4373,6 +4412,11 @@ func _street_choice(id: String, idx: int) -> void:
 		camp.decide("evt_%s_%d" % [id, idx], day, "Tu as agi.")
 	if said != "":
 		ui.toast(said, 8.0)
+	var sk := "%s:%d" % [id, idx]
+	if STREET_SKILL.has(sk) and not (bool(fx.get("control", false)) and inventory.count("brume") >= Balance.CONTROL_CARRY):
+		_gain_skill(str(STREET_SKILL[sk]))
+	if STREET_UNLOCK.has(sk):
+		_unlock(str(STREET_UNLOCK[sk]))
 	SessionLog.write("rue", "%s : choix %d (%s)" % [id, idx, zone])
 
 
@@ -4441,6 +4485,9 @@ func _shop_buy(type: String, idx: int) -> void:
 			return
 		camp.money -= price
 		GameSettings.play_sfx("sale")
+		_gain_skill("debrouille")
+	if it.has("collect"):
+		_unlock(str(it["collect"]))
 	var said := PackedStringArray()
 	if it.has("faim"):
 		camp.eat(float(it["faim"]))
@@ -4466,6 +4513,8 @@ func _shop_buy(type: String, idx: int) -> void:
 
 func _imprevu_choice(verdict: String, key: String, amount: int) -> void:
 	# Coup dur récurrent : on paie, ou on refuse et la rue s'en souvient. Chaque refus a sa conséquence.
+	if verdict == "pay" and key != "dette":
+		amount = maxi(1, int(round(float(amount) * (1.0 - 0.06 * float(camp.skill_level("persuasion"))))))      # tu négocies
 	if verdict == "pay":
 		if camp.would_breach(amount):
 			ui.toast("Tu n'as pas de quoi payer sans passer sous ton découvert. Tu dois refuser.", 5.0)
@@ -4474,10 +4523,12 @@ func _imprevu_choice(verdict: String, key: String, amount: int) -> void:
 			camp.money -= amount
 			camp.decide("imprevu_%s" % key, day, "Tu as payé (%s)." % Campaign.fmt(amount))
 			ui.toast("Tu paies %s. Ça évite les ennuis, pas les regards." % Campaign.fmt(amount), 5.0)
+			_gain_skill("persuasion")
 	if verdict == "refuse":
 		camp.decide("imprevu_%s" % key, day, "Tu as refusé de payer.")
 		match key:
 			"racket":
+				_unlock("mot_racket")
 				camp.add_heat("gares", 20)
 				for sx in world.window_panes.keys():
 					if world.break_window(float(sx)):
@@ -4527,6 +4578,7 @@ func _dette_choice(kind: String) -> void:
 				return
 			camp.money -= DETTE_EUROS
 			camp.decide("dette_dylan", day, "Tu as payé la dette de l'ancien locataire.")
+			_unlock("recu_dylan")
 			ui.toast("Dylan prend l'argent sans compter. « Voilà. Rien de personnel. » Il ne te quitte pas des yeux jusqu'au coin de la rue.", 7.0)
 		"weed":
 			if inventory.count("brume") < DETTE_WEED:
@@ -4536,6 +4588,7 @@ func _dette_choice(kind: String) -> void:
 			camp.take(DETTE_WEED, -1)
 			_sync_stock()
 			camp.decide("dette_dylan", day, "Tu as payé la dette en weed : Dylan sait ce que tu as.")
+			_unlock("sachet_dylan")
 			ui.toast("Dylan soupèse le sachet, hoche la tête. « Il y en a d'autres comme toi dans le quartier. On se reparlera. »", 7.0)
 		_:
 			camp.add_heat("gares", 20)
@@ -4546,6 +4599,7 @@ func _dette_choice(kind: String) -> void:
 					broke = true
 					break
 			camp.decide("dette_dylan", day, "Tu as refusé de payer : Dylan a brisé une vitre.")
+			_unlock("tesson")
 			ui.toast(("Dylan sourit. « Comme tu veux. » Quelques secondes plus tard, une vitre de ton studio vole en éclats. La rue a vu. La police aussi, peut-être." if broke else "Dylan sourit. « Comme tu veux. » Il s'éloigne lentement. La rue a tout vu."), 8.0)
 	camp.opening["dette"] = kind
 	SessionLog.write("coup_dur", "dette de Dylan : %s" % kind)
