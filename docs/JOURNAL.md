@@ -612,3 +612,10 @@
 - Lot 1 : le but est de partir plein Sud (15 000 €), le million disparaît de l'interface, du README et des textes de Yanis ; ton « polar de rue tendu ». Le projet s'appelle « Plein Sud » : les sauvegardes et réglages de l'ancien dossier sont copiés au premier lancement (l'ancien dossier reste intact).
 - Coup dur du jour 1 (17 h) : Dylan réclame la dette de l'ancien locataire (120 €). Payer, donner 8 unités de weed, ou refuser (une vitre brisée, chaleur policière). Décision enregistrée (`dette_dylan`). Test `dette`.
 - Non vérifié en jeu : tout ce qui précède (pas de Godot dans l'environnement de développement).
+
+## 2026-12-03 — Lot 2 : la boucle du jour
+- Pistes du jour : plus d'objectif de ventes, plus de « tour de quartier » imposé, plus d'appel quotidien à Yanis (il relance tous les 3 jours). Au plus 3 pistes de livraison (les plus grosses commandes) ; une piste « proposition en attente » quand un contrat attend une réponse. Le HUD dit « pistes du jour ».
+- Vie courante : 30 € par semaine après le premier loyer (×1,5 à l'acte 3, ×2,2 à l'acte 4), plafonnée pour ne jamais provoquer la fin de partie à elle seule (plancher −150 €).
+- Coups durs tous les 9 jours dès le jour 8 (racket, amende, chauffe-eau) : payer ou refuser, chaque refus a sa conséquence (vitre brisée et chaleur, chaleur, plante abîmée). Ne pas pouvoir payer sans passer sous le découvert force le refus.
+- Contrats risqués rééquilibrés pour que la weed rivalise : braquage de l'épicerie 220–340 € (avant 300–450), de la pharmacie 600–900 € (avant 900–1 300).
+- Test `vie_courante` ; tests `journee` adaptés. Non exécutés (pas de Godot ici) : lancer la suite complète.

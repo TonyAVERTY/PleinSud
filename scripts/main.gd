@@ -564,7 +564,7 @@ func _objective() -> String:
 		task = "La plante du studio sera prête à %02d:%02d : récolte-la à ce moment-là (tu peux attendre sur le lit)" % [at / 60, at % 60]
 	elif str(nxt["id"]) == "harvest" and inventory.room("brume") < int(camp.pot.get("yield", 0)):
 		task += " (sac presque plein : range de la weed dans l'armoire du studio)"
-	return "%s  (objectifs du jour : %d/%d). %s" % [task, dp[0], dp[1], rent]
+	return "%s  (pistes du jour : %d/%d). %s" % [task, dp[0], dp[1], rent]
 
 
 # ---------- toujours une solution : la prochaine action faisable pour avoir de la weed ----------
@@ -3585,6 +3585,8 @@ func _do(action: String) -> void:
 			pass
 		"dette":
 			_dette_choice(arg)
+		"impr":
+			_imprevu_choice(arg, arg2, int(parts[3]) if parts.size() > 3 else 0)
 		"chair":
 			yanis_chair.do(arg)
 		"sleep_go":
@@ -4243,6 +4245,37 @@ func _first_sale_scene() -> void:
 func minimap_ready() -> bool:
 	# La minicarte apparaît à la première sortie du studio : au réveil, l'écran reste simple.
 	return bool(camp.opening["outside"])
+
+
+func _imprevu_choice(verdict: String, key: String, amount: int) -> void:
+	# Coup dur récurrent : on paie, ou on refuse et la rue s'en souvient. Chaque refus a sa conséquence.
+	if verdict == "pay":
+		if camp.would_breach(amount):
+			ui.toast("Tu n'as pas de quoi payer sans passer sous ton découvert. Tu dois refuser.", 5.0)
+			verdict = "refuse"
+		else:
+			camp.money -= amount
+			camp.decide("imprevu_%s" % key, day, "Tu as payé (%s)." % Campaign.fmt(amount))
+			ui.toast("Tu paies %s. Ça évite les ennuis, pas les regards." % Campaign.fmt(amount), 5.0)
+	if verdict == "refuse":
+		camp.decide("imprevu_%s" % key, day, "Tu as refusé de payer.")
+		match key:
+			"racket":
+				camp.add_heat("gares", 20)
+				for sx in world.window_panes.keys():
+					if world.break_window(float(sx)):
+						camp.windows_broken = world.broken_windows.duplicate()
+						break
+				ui.toast("Dans la nuit, une vitre de ton studio explose. Ils ont laissé un mot : « La prochaine fois. »", 7.0)
+			"amende":
+				camp.add_heat("gares", 15)
+				ui.toast("L'amende reste impayée. Un agent a noté ton nom à la gare.", 6.0)
+			_:
+				if camp.pot["state"] == "growing":
+					camp.pot["care"] = maxi(0, int(camp.pot["care"]) - 1)
+				camp.add_heat("gares", 10)
+				ui.toast("Sans eau chaude, le studio devient humide. Ta plante en souffre, et le propriétaire s'est mis à poser des questions.", 7.0)
+	SessionLog.write("coup_dur", "%s : %s" % [key, verdict])
 
 
 # ---------- le coup dur du premier jour : une dette qui n'est pas la tienne ----------

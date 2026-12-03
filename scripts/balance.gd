@@ -28,6 +28,23 @@ const CLIENTS := {
 	"arret": {"qty": 2, "unit": 35},
 }
 
+# ---------- vie courante et coups durs ----------
+const LIVING_COST := 30               # courses, métro, charges : chaque semaine après le premier loyer (en euros)
+const LIVING_PERIOD := 7
+const LIVING_FLOOR := -150            # la vie courante ne fait jamais passer sous ce solde (le découvert reste à -200)
+const IMPREVU_FIRST_DAY := 8          # un coup dur tous les 9 jours, à partir du jour 8
+const IMPREVU_PERIOD := 9
+const IMPREVUS := {
+	"racket": {"from": "Dylan", "title": "Une protection qui coûte cher", "amount": 90, "refuse": "Je ne paie rien.",
+		"text": "Des types passent dans la rue : « une protection », {amount} par mois, pour que rien n'arrive à ta vitrine. Dylan t'a vu discuter avec eux. Il te conseille de payer. Une fois."},
+	"amende": {"from": "Préfecture", "title": "Une amende qui tombe mal", "amount": 60, "refuse": "Je la déchire.",
+		"text": "Une amende au courrier : {amount}. Stationnement d'un véhicule que tu n'as jamais eu. Contester prendrait des semaines, et attirer l'attention n'est pas ce qu'il te faut."},
+	"panne": {"from": "Propriétaire", "title": "Le chauffe-eau lâche", "amount": 80, "refuse": "Je me débrouille.",
+		"text": "Le chauffe-eau du studio est mort. Le propriétaire veut bien envoyer quelqu'un : {amount}, et il verra tout ce qu'il y a dans l'appartement. Ou tu t'en passes."},
+}
+const DAILY_MAX_DELIVERIES := 3       # pistes de livraison du jour
+const YANIS_CALL_EVERY := 3           # Yanis relance tous les 3 jours
+
 # ---------- acte 2 : habitués, amis, nourrices ----------
 const ACT2_DAY := 6                   # l'acte 2 s'ouvre après le premier loyer
 const DEPENDENCE_PER_DELIVERY := 6

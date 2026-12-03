@@ -133,6 +133,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_start_controls(game)
 		"dette":
 			await _test_dette(game)
+		"vie_courante":
+			await _test_living(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -4580,7 +4582,7 @@ func _test_journee(game: Node) -> void:
 	var ids: Array = []
 	for t in a.daily["tasks"]:
 		ids.append(t["id"])
-	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and not ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs, seule la commande de Loïc (%s)" % [ids.size(), ", ".join(ids)])
+	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and not ids.has("deliver:arret") and not ids.has("earn") and not ids.has("call_yanis"), "jour 1 : %d pistes, seule la commande de Loïc, ni objectif de ventes ni appel quotidien (%s)" % [ids.size(), ", ".join(ids)])
 	_check(not a.daily_all_done(1), "jour 1 : il reste des choses à faire")
 	# tout accomplir
 	a.money = 100
@@ -4593,8 +4595,6 @@ func _test_journee(game: Node) -> void:
 		if a.demands[k]["state"] == "new" and int(a.demands[k]["unit"]) > 0:
 			a.accept(k, 600.0)
 			a.complete(k, 610.0, 1)
-	_check(not a.daily_all_done(1), "livraisons faites, il reste l'appel à Yanis")
-	a.yanis_called_day = 1
 	_check(a.daily_all_done(1) and a.daily_progress(1)[0] == a.daily_progress(1)[1], "tout est fait : plus rien à faire")
 	# jamais bloqué : sans marchandise possible, on ne demande pas de livrer
 	var b := C.new()
@@ -4614,19 +4614,12 @@ func _test_journee(game: Node) -> void:
 	var tid: Array = []
 	for t in c.daily["tasks"]:
 		tid.append(t["id"])
-	_check(tid.has("visit:ines") and tid.has("errand:cdg"), "jour 4 : passer voir Inès et faire un tour à CDG (%s)" % ", ".join(tid))
-	var errand: Dictionary = {}
-	for t in c.daily["tasks"]:
-		if str(t["id"]).begins_with("errand"):
-			errand = t
-	_check(not c.task_done(errand, 4), "tour de quartier : pas encore fait")
-	c.visited_today.append("cdg")
-	_check(c.task_done(errand, 4), "tour de quartier : fait en y allant")
+	_check(tid.has("visit:ines") and not tid.any(func(i): return str(i).begins_with("errand")), "jour 4 : passer voir Inès, plus de tour de quartier imposé (%s)" % ", ".join(tid))
 	c.new_day(5)
 	var tid5: Array = []
 	for t in c.daily["tasks"]:
 		tid5.append(t["id"])
-	_check(tid5.has("visit:nino") and tid5.has("errand:republique") and c.visited_today.is_empty(), "jour 5 : autres objectifs, rien de reporté")
+	_check(tid5.has("visit:nino") and c.visited_today.is_empty(), "jour 5 : autres pistes, rien de reporté")
 	var d := C.new()
 	d.from_dict(c.to_dict())
 	_check(d.daily["tasks"].size() == c.daily["tasks"].size() and int(d.daily["day"]) == 5, "objectifs du jour sauvegardés")
@@ -4640,7 +4633,7 @@ func _test_journee(game: Node) -> void:
 	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
 	g.build_daily(1)
 	game._refresh()
-	_check("objectifs du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
+	_check("pistes du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	_check(game.interaction_text.begins_with("Se reposer"), "il reste des choses : le lit dit « %s »" % game.interaction_text)
@@ -10495,3 +10488,60 @@ func _test_dette(game: Node) -> void:
 	game._check_dette()
 	_check(not game.dialog_open, "jour 9 : pas de dette")
 	_finish("dette")
+
+
+func _test_living(game: Node) -> void:
+	# Lot 2 : vie courante hebdomadaire, coups durs tous les 9 jours, pistes du jour limitées.
+	var c := Campaign.new()
+	c.rent_due_day = 999
+	c.money = 500
+	var m0 := c.money
+	c.new_day(5)
+	_check(c.money == m0, "jour 5 : pas encore de frais (premier loyer)")
+	c.new_day(12)                              # 7 jours après le jour 5
+	_check(c.money == m0 - c.living_cost(12), "jour 12 : vie courante prélevée (%s)" % Campaign.fmt(c.living_cost(12)))
+	var cost12 := c.living_cost(12)
+	c.act = 3
+	_check(c.living_cost(19) > cost12, "la vie courante coûte plus cher à l'acte 3")
+	# jamais de fin de partie par la vie courante
+	var p := Campaign.new()
+	p.rent_due_day = 999
+	p.set_cents(-14900)
+	p.new_day(12)
+	_check(p.money_c >= -15000 or p.money_c == -14900, "proche du plancher : la vie courante ne fait pas tomber sous -150 €")
+	var q := Campaign.new()
+	q.rent_due_day = 999
+	q.set_cents(-19000)
+	q.new_day(12)
+	_check(q.money_c == -19000, "déjà sous le plancher : rien n'est prélevé")
+	# coups durs
+	var n := Campaign.new()
+	n.rent_due_day = 999
+	n.new_day(8)
+	_check(not n.notif("imprevu_8").is_empty() and n.notif("imprevu_8")["choices"].size() == 2, "jour 8 : un coup dur arrive avec deux réponses")
+	n.new_day(9)
+	_check(n.notif("imprevu_9").is_empty(), "jour 9 : pas de coup dur")
+	n.new_day(17)
+	_check(not n.notif("imprevu_17").is_empty(), "jour 17 : le suivant, et il est différent")
+	_check(str(n.notif("imprevu_8")["title"]) != str(n.notif("imprevu_17")["title"]), "deux coups durs différents")
+	# réponses en jeu
+	var m1: int = game.camp.money
+	game._imprevu_choice("pay", "racket", 90)
+	_check(game.camp.money == m1 - 90, "payer : 90 € retirés")
+	var heat0: int = game.camp.heat_of("gares")
+	game._imprevu_choice("refuse", "racket", 90)
+	_check(game.camp.heat_of("gares") > heat0 and not game.world.broken_windows.is_empty(), "refuser le racket : chaleur et vitre brisée")
+	game.camp.set_cents(-19000)
+	game._imprevu_choice("pay", "panne", 80)
+	_check(game.camp.money_c == -19000, "impossible de payer sans passer sous le découvert : refus automatique")
+	# pistes limitées
+	var d := Campaign.new()
+	d.rent_due_day = 999
+	d.act = 2
+	d.build_daily(2)
+	var deliveries := 0
+	for t in d.daily["tasks"]:
+		if str(t["id"]).begins_with("deliver:"):
+			deliveries += 1
+	_check(deliveries <= 3, "au plus 3 pistes de livraison (%d)" % deliveries)
+	_finish("vie_courante")

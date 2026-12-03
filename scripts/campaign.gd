@@ -1241,6 +1241,7 @@ func new_day(day: int) -> Array:
 		add_notif("acte3_loic", "Loïc", "Loïc", "Dis donc, on parle beaucoup de toi dans le quartier. Fais attention. Si tu as du budget, une voiture et un téléphone plus discret, ça aide.")
 	_police_day(day, ev)
 	_departure_day(day, ev)
+	_living_day(day, ev)
 	# dépendance qui retombe sans livraison, rancune, faveurs
 	for k in customers:
 		var st: Dictionary = customers[k]
@@ -1268,6 +1269,34 @@ func new_day(day: int) -> Array:
 	build_daily(day)
 	missions_new_day(day)
 	return ev
+
+
+# ---------- vie courante et coups durs (après le premier loyer) ----------
+
+func living_cost(day: int) -> int:
+	# Courses, métro, charges : une fois par semaine, un peu plus à mesure que la vie s'installe. Jamais assez pour
+	# faire passer sous le découvert à elle seule : ce qui ne peut pas être payé est reporté, sans fin de partie.
+	var mult: float = [1.0, 1.0, 1.5, 2.2][clampi(act - 1, 0, 3)]
+	return int(round(float(B.LIVING_COST) * mult / 5.0)) * 5
+
+
+func _living_day(day: int, ev: Array) -> void:
+	if day <= B.RENT_FIRST_DAY:
+		return
+	if (day - B.RENT_FIRST_DAY) % B.LIVING_PERIOD == 0:
+		var cost := mini(living_cost(day), maxi(0, int(floor(float(money_c) / 100.0)) - int(B.LIVING_FLOOR)))
+		if cost > 0:
+			money -= cost
+			ev.append("Vie courante : −%s (courses, métro, charges)." % fmt(cost))
+	if day >= B.IMPREVU_FIRST_DAY and (day - B.IMPREVU_FIRST_DAY) % B.IMPREVU_PERIOD == 0:
+		var keys: Array = B.IMPREVUS.keys()
+		var key: String = keys[((day - B.IMPREVU_FIRST_DAY) / B.IMPREVU_PERIOD) % keys.size()]
+		var d: Dictionary = B.IMPREVUS[key]
+		var mult: float = [1.0, 1.0, 1.5, 2.2][clampi(act - 1, 0, 3)]
+		var amount := int(round(float(d["amount"]) * mult / 5.0)) * 5
+		add_notif("imprevu_%d" % day, str(d["from"]), str(d["title"]), str(d["text"]).replace("{amount}", fmt(amount)),
+			[{"label": "Payer %s" % fmt(amount), "do": "impr:pay:%s:%d" % [key, amount]}, {"label": str(d["refuse"]), "do": "impr:refuse:%s:%d" % [key, amount]}])
+		ev.append("%s : %s" % [str(d["title"]), str(d["from"])])
 
 
 # ---------- missions de découverte ----------
@@ -2001,15 +2030,19 @@ func build_daily(day: int) -> void:
 		t.append({"id": "plant", "text": "Replanter le bac du studio" if has_any_seed() else "Acheter des graines à la Graineterie des Quais (République), puis replanter le bac du studio"})
 	elif pot["state"] == "growing" and int(pot["care"]) < V.MAX_CARE and int(pot["care_day"]) != day:
 		t.append({"id": "water", "text": "Arroser la plante du studio"})
-	var total := 0
+	# Pistes du jour : peu de choses, qui racontent quelque chose. Les trois plus grosses commandes seulement ;
+	# les autres restent dans le téléphone, sans compter dans la journée.
+	var asked: Array = []
 	for k in demands:
 		if demands[k]["state"] == "new" or demands[k]["state"] == "accepted":
-			t.append({"id": "deliver:" + k, "text": "Livrer %s (%d unités)" % [B.CUSTOMERS[k]["name"], int(demands[k]["qty"])]})
-			total += demand_total(k)
-	if total > 0:
-		var goal := mini(int(B.DAILY_GOAL[clampi(act - 1, 0, 3)]), int(total * 0.8))
-		t.append({"id": "earn", "text": "Gagner %s de ventes aujourd'hui" % fmt(goal), "target": goal})
-	t.append({"id": "call_yanis", "text": "Appeler Yanis"})
+			asked.append(k)
+	asked.sort_custom(func(a, b): return demand_total(a) > demand_total(b))
+	for k in asked.slice(0, B.DAILY_MAX_DELIVERIES):
+		t.append({"id": "deliver:" + k, "text": "%s attend %d unités" % [B.CUSTOMERS[k]["name"], int(demands[k]["qty"])], "piste": true})
+	if not contracts["offers"].is_empty() and contracts["active"].is_empty():
+		t.append({"id": "offre", "text": "Une proposition t'attend dans tes messages : à toi de décider", "piste": true})
+	if day % B.YANIS_CALL_EVERY == 0:
+		t.append({"id": "call_yanis", "text": "Yanis a essayé de t'appeler : le rappeler", "piste": true})
 	if departure["state"] == "accepted" and not bool(departure["train_taken"]):
 		t.append({"id": "depart", "text": "Dernière soirée à Rennes : promesses, amis, Malo… ou prendre directement le train (quais de la gare)"})
 	if act >= 2:
@@ -2024,9 +2057,6 @@ func build_daily(day: int) -> void:
 		t.append({"id": "malo_meet", "text": "Retrouver Malo au parvis de la gare"})
 	if police["summon_status"] == "pending" and day == int(police["summon_day"]):
 		t.append({"id": "summon", "text": "Te rendre au commissariat de Gares (à partir de %d h)" % B.SUMMON_HOUR})
-	if act >= 2 and day >= 3:
-		var zid: String = B.ERRAND_ZONES[day % B.ERRAND_ZONES.size()]
-		t.append({"id": "errand:" + zid, "text": "Faire un tour à %s" % ["Charles-de-Gaulle" if zid == "cdg" else ("République" if zid == "republique" else ("Sainte-Anne" if zid == "sainte_anne" else "Gares"))]})
 	if act >= 2 and ingredients.is_empty() and day % 3 == 0:
 		t.append({"id": "seeds", "text": "Acheter des graines d'une autre variété à la Graineterie des Quais (République)"})
 	daily = {"day": day, "tasks": t}
@@ -2061,6 +2091,8 @@ func task_done(task: Dictionary, day: int) -> bool:
 			return not demands.has(parts[1]) or demands[parts[1]]["state"] == "done" or demands[parts[1]]["state"] == "interrupted"
 		"earn":
 			return earned_today >= int(task.get("target", 0)) or not _can_supply(day)
+		"offre":
+			return contracts["offers"].is_empty() or not contracts["active"].is_empty()
 		"call_yanis":
 			return yanis_called_day == day
 		"depart":
