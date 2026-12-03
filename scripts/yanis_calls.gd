@@ -67,6 +67,35 @@ static func scene(index: int, money: int, friendship: int, memories: Array) -> D
 	return _generic(index, money, friendship, memories)
 
 
+static func reaction(ctx: Dictionary, used: Dictionary) -> Dictionary:
+	# Yanis sent que quelque chose a changé : une seule réaction par appel, chacune une seule fois par partie.
+	var all := [
+		["refuse", str(ctx.get("dette", "")) == "refuse",
+			{"y": "Tu as une drôle de voix. Quelqu'un te fait des misères, n'est-ce pas ? Ne me raconte pas que tout va bien.",
+			"choices": [
+				{"label": "Un type m'a menacé. Je gère.", "f": 2, "reply": "Tu ne gères rien du tout, tu survis. Promets-moi de ne pas jouer au héros."},
+				{"label": "Ce n'est rien.", "f": 0, "reply": "Tu mens très mal, tu sais. Je garde ton silence pour moi, mais je ne l'oublie pas."}]}],
+		["heat", int(ctx.get("heat", 0)) >= 40,
+			{"y": "J'ai lu que Rennes est sous surveillance, des contrôles partout. Tu te caches de quelque chose ?",
+			"choices": [
+				{"label": "Je fais attention.", "f": 1, "reply": "Fais plus qu'attention. Un seul mauvais soir suffit."},
+				{"label": "Tu t'inquiètes trop.", "f": 0, "reply": "Quelqu'un doit bien le faire. Tu n'as personne d'autre."}]}],
+		["pay", str(ctx.get("dette", "")) == "pay",
+			{"y": "Tu m'as l'air tendu. Si quelqu'un te réclame de l'argent, dis-le-moi : je préfère t'en envoyer que de te savoir en danger.",
+			"choices": [
+				{"label": "Je me suis arrangé.", "f": 1, "reply": "Arrangé avec qui ? Non, ne réponds pas. Appelle-moi si ça recommence."},
+				{"label": "Je n'ai besoin de rien.", "f": 0, "reply": "D'accord. Ma porte reste ouverte, même à huit cents kilomètres."}]}],
+		["debt", int(ctx.get("money", 0)) < 0,
+			{"y": "Tu es à découvert, j'en mettrais ma main au feu. Je peux t'avancer un peu, je ne dirai rien à personne.",
+			"choices": [
+				{"label": "Garde ton argent, j'y arriverai.", "f": 1, "reply": "Têtu. C'est pour ça que je t'aime bien."},
+				{"label": "Merci, mais non.", "f": 0, "reply": "Mon offre ne périme pas. Rappelle-toi-le."}]}]]
+	for r in all:
+		if bool(r[1]) and not used.has("yr_%s" % str(r[0])):
+			return {"key": r[0], "step": r[2]}
+	return {}
+
+
 static func _generic(index: int, money: int, friendship: int, memories: Array) -> Dictionary:
 	var mem := "le premier soir où vous avez parlé de partir dans le Sud"
 	if not memories.is_empty():

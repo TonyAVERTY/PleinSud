@@ -137,6 +137,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_living(game)
 		"commerces":
 			await _test_shops(game)
+		"memoire_pnj":
+			await _test_npc_memory(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10620,3 +10622,67 @@ func _test_shops(game: Node) -> void:
 	_check(game.camp.money_c == -19900, "sous le plancher du découvert : l'achat est refusé")
 	game._close_dialog()
 	_finish("commerces")
+
+
+func _test_npc_memory(game: Node) -> void:
+	# Lot 4 : les PNJ évoquent ce que le joueur a fait, une seule fois, puis reprennent leur routine.
+	const NM := preload("res://scripts/npc_memory.gd")
+	const YC := preload("res://scripts/yanis_calls.gd")
+	var base := {"hour": 12.0, "dette": "", "heat": 0, "act": 1, "malo_grave": false, "windows": 0, "customers": {}}
+	var said := {}
+	_check(NM.pick("laverie", base, said) == "", "rien de particulier : pas de réplique de mémoire")
+	var refused := base.duplicate()
+	refused["dette"] = "refuse"
+	var l1 := NM.pick("laverie", refused, said)
+	_check(l1.contains("Dylan"), "dette refusée : Loïc parle de Dylan")
+	_check(NM.pick("laverie", refused, said) == "", "une seule fois par personnage")
+	var other := NM.pick("arret", refused, said)
+	_check(other != "" and other != l1, "un autre personnage a sa propre réaction")
+	var hot := base.duplicate()
+	hot["heat"] = 60
+	_check(NM.pick("laverie", hot, said).contains("bleus"), "chaleur policière : Loïc s'en inquiète")
+	var night := base.duplicate()
+	night["hour"] = 23.5
+	_check(NM.pick("foule_3", night, {}) != "", "la nuit, les passants de la foule en parlent")
+	var cu := base.duplicate()
+	cu["customers"] = {"nora": {"sat": 20.0, "trust": 50.0}}
+	_check(NM.pick("nora", cu, {}).contains("prix"), "client insatisfait : Nora le dit")
+	_check(NM.pick("police_1", base, {}) == "", "un policier n'a rien à dire sans raison")
+	# branché sur les conversations du jeu
+	game.camp.opening["dette"] = "refuse"
+	game._said_memory = {}
+	var line := str(game.npc_next_line("malo"))
+	_check(line != "", "npc_next_line renvoie une réplique pour Malo")
+	game.camp.opening["dette"] = ""
+	# les lignes de mémoire n'ont ni chiffre ni montant (leur voix est générée une fois)
+	var bad := 0
+	for e in NM.LINES:
+		for ch in str(e["text"]):
+			if ch == "€" or (ch >= "0" and ch <= "9"):
+				bad += 1
+	_check(bad == 0, "aucun chiffre ni montant dans les répliques de mémoire")
+	# Yanis réagit, une fois par réaction
+	var used := {}
+	var rx: Dictionary = YC.reaction({"dette": "refuse", "heat": 0, "money": 50}, used)
+	_check(str(rx.get("key", "")) == "refuse" and (rx["step"]["choices"] as Array).size() == 2, "dette refusée : Yanis s'inquiète de ta voix")
+	used["yr_refuse"] = 1
+	var rx2: Dictionary = YC.reaction({"dette": "refuse", "heat": 0, "money": 50}, used)
+	_check(rx2.is_empty(), "la même réaction ne revient pas")
+	var rx3: Dictionary = YC.reaction({"dette": "", "heat": 0, "money": -10}, {})
+	_check(str(rx3.get("key", "")) == "debt", "à découvert : Yanis propose de t'avancer de l'argent")
+	_check(YC.reaction({"dette": "", "heat": 0, "money": 100}, {}).is_empty(), "rien à signaler : pas de réaction")
+	# Dylan donne suite le jour 3, selon ce qui a été répondu
+	for kind in ["pay", "weed", "refuse"]:
+		var c := Campaign.new()
+		c.rent_due_day = 999
+		c.opening["dette"] = kind
+		c.new_day(3)
+		var n: Dictionary = c.notif("dylan_suite")
+		_check(not n.is_empty(), "jour 3 (%s) : Dylan écrit" % kind)
+		if kind == "refuse":
+			_check((n["choices"] as Array).size() == 2, "dette refusée : il réclame de nouveau, avec une réponse à donner")
+	var c2 := Campaign.new()
+	c2.rent_due_day = 999
+	c2.new_day(3)
+	_check(c2.notif("dylan_suite").is_empty(), "pas de dette : Dylan n'écrit pas")
+	_finish("memoire_pnj")

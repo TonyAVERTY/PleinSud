@@ -1,4 +1,12 @@
 {
+	"foule_f0_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_f0"
+	},
+	"foule_f0_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_f0"
+	},
 	"foule_f0_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
@@ -6,6 +14,10 @@
 	},
 	"foule_f0_4f68fa7a079c": {
 		"text": "Je suis en retard, désolée.",
+		"voice": "foule_f0"
+	},
+	"foule_f0_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_f0"
 	},
 	"foule_f0_5feaad8e404c": {
@@ -43,6 +55,14 @@
 		"text": "Excusez-moi !",
 		"voice": "foule_f1"
 	},
+	"foule_f1_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_f1"
+	},
+	"foule_f1_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_f1"
+	},
 	"foule_f1_444af6e2f72c": {
 		"text": "Pardon, je passe.",
 		"voice": "foule_f1"
@@ -50,6 +70,10 @@
 	"foule_f1_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f1"
+	},
+	"foule_f1_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_f1"
 	},
 	"foule_f1_5feaad8e404c": {
@@ -83,9 +107,21 @@
 		"text": "Excusez-moi !",
 		"voice": "foule_f2"
 	},
+	"foule_f2_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_f2"
+	},
+	"foule_f2_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_f2"
+	},
 	"foule_f2_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f2"
+	},
+	"foule_f2_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_f2"
 	},
 	"foule_f2_5feaad8e404c": {
@@ -119,6 +155,14 @@
 		"text": "Bonne journée à vous.",
 		"voice": "foule_f2"
 	},
+	"foule_f3_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_f3"
+	},
 	"foule_f3_444af6e2f72c": {
 		"text": "Pardon, je passe.",
 		"voice": "foule_f3"
@@ -130,6 +174,10 @@
 	},
 	"foule_f3_4f68fa7a079c": {
 		"text": "Je suis en retard, désolée.",
+		"voice": "foule_f3"
+	},
+	"foule_f3_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_f3"
 	},
 	"foule_f3_5feaad8e404c": {
@@ -163,9 +211,21 @@
 		"text": "Excusez-moi !",
 		"voice": "foule_f4"
 	},
+	"foule_f4_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_f4"
+	},
+	"foule_f4_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_f4"
+	},
 	"foule_f4_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_f4"
+	},
+	"foule_f4_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_f4"
 	},
 	"foule_f4_5feaad8e404c": {
@@ -203,9 +263,21 @@
 		"text": "Belle journée, hein ?",
 		"voice": "foule_m0"
 	},
+	"foule_m0_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_m0"
+	},
+	"foule_m0_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_m0"
+	},
 	"foule_m0_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m0"
+	},
+	"foule_m0_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_m0"
 	},
 	"foule_m0_5feaad8e404c": {
@@ -243,6 +315,14 @@
 		"text": "Bonne soirée !",
 		"voice": "foule_m1"
 	},
+	"foule_m1_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_m1"
+	},
+	"foule_m1_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_m1"
+	},
 	"foule_m1_47f774fcabe7": {
 		"text": "Quelle pluie, hein…",
 		"voice": "foule_m1"
@@ -250,6 +330,10 @@
 	"foule_m1_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m1"
+	},
+	"foule_m1_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_m1"
 	},
 	"foule_m1_5feaad8e404c": {
@@ -279,9 +363,21 @@
 		"text": "Je vous connais, non ?",
 		"voice": "foule_m1"
 	},
+	"foule_m2_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_m2"
+	},
 	"foule_m2_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m2"
+	},
+	"foule_m2_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_m2"
 	},
 	"foule_m2_5feaad8e404c": {
@@ -323,6 +419,14 @@
 		"text": "Belle journée, hein ?",
 		"voice": "foule_m3"
 	},
+	"foule_m3_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_m3"
+	},
+	"foule_m3_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_m3"
+	},
 	"foule_m3_47f774fcabe7": {
 		"text": "Quelle pluie, hein…",
 		"voice": "foule_m3"
@@ -330,6 +434,10 @@
 	"foule_m3_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m3"
+	},
+	"foule_m3_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_m3"
 	},
 	"foule_m3_5feaad8e404c": {
@@ -363,6 +471,14 @@
 		"text": "Bonne soirée !",
 		"voice": "foule_m4"
 	},
+	"foule_m4_36d0bbdfdaab": {
+		"text": "À cette heure-ci, on ferait mieux de ne pas traîner dehors.",
+		"voice": "foule_m4"
+	},
+	"foule_m4_42e44a347981": {
+		"text": "Il y a des flics partout, en ce moment. Je ne sais pas ce qui se passe.",
+		"voice": "foule_m4"
+	},
 	"foule_m4_47f774fcabe7": {
 		"text": "Quelle pluie, hein…",
 		"voice": "foule_m4"
@@ -370,6 +486,10 @@
 	"foule_m4_4eb134b29ea9": {
 		"say": "[whispers] Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
 		"text": "Fais gaffe, le gars à l'écharpe verte est au parvis aujourd'hui.",
+		"voice": "foule_m4"
+	},
+	"foule_m4_5444530f4e05": {
+		"text": "On dit qu'un type du quartier se fait menacer. Moi, je rentre tôt.",
 		"voice": "foule_m4"
 	},
 	"foule_m4_5feaad8e404c": {
@@ -456,6 +576,10 @@
 		"text": "Ça va ? Je suis là si t'as quelque chose pour moi.",
 		"voice": "loic"
 	},
+	"loic_1d6d00d2a186": {
+		"text": "Dylan est passé devant la laverie hier soir. Il te cherchait. Il souriait, et ça ne m'a pas plu du tout.",
+		"voice": "loic"
+	},
 	"loic_5cad75e45776": {
 		"say": "[warmly] Je fais ce que je peux, hein.",
 		"text": "Je fais ce que je peux, hein.",
@@ -475,6 +599,22 @@
 		"text": "Si tu croises Maryse, dis-lui que je lui dois un café.",
 		"voice": "loic"
 	},
+	"loic_b4a508376eea": {
+		"text": "Tu rôdes bien tard. Les gens qui rôdent tard, on finit toujours par les remarquer.",
+		"voice": "loic"
+	},
+	"loic_b6a9be5979e6": {
+		"text": "Il y a trop de bleus dans le quartier. Je préfère qu'on ne se voie pas devant tout le monde.",
+		"voice": "loic"
+	},
+	"loic_c45f2da83464": {
+		"text": "Dylan se vante d'avoir de la bonne marchandise, et il dit de qui elle vient. Parle moins fort avec lui.",
+		"voice": "loic"
+	},
+	"loic_d22196a6dc2a": {
+		"text": "Il paraît que tu as réglé avec Dylan. Ça t'évitera des ennuis. Pour un temps, seulement.",
+		"voice": "loic"
+	},
 	"loic_d2fabe7b842e": {
 		"text": "Le bruit des machines, ça m'aide à réfléchir. Bizarre, hein ?",
 		"voice": "loic"
@@ -487,9 +627,17 @@
 		"text": "T'as une tête fatiguée. Dors un peu, mon pote.",
 		"voice": "loic"
 	},
+	"loic_e9699ffaa9ac": {
+		"text": "Tu es toujours en retard avec moi. Je commence à regarder ailleurs, tu sais.",
+		"voice": "loic"
+	},
 	"loic_e96cf3faefe0": {
 		"say": "[nervously] Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis.",
 		"text": "Bon. Personne ne nous a vus. C'est la première et la dernière fois que je flippe comme ça, promis.",
+		"voice": "loic"
+	},
+	"loic_f19b2cae5780": {
+		"text": "Ta marchandise, c'est la meilleure que j'aie eue. Garde-moi la prochaine, je te le demande.",
 		"voice": "loic"
 	},
 	"malo_0d217ae6309d": {
@@ -525,14 +673,26 @@
 		"text": "Merci pour la page, l'autre jour. Ah non, c'est vrai : tu as regardé.",
 		"voice": "malo"
 	},
+	"malo_91c19f9af7f6": {
+		"text": "Mon carnet est plein à ton sujet. Une page après l'autre, et je suis très patient.",
+		"voice": "malo"
+	},
 	"malo_9f35a909b79b": {
 		"say": "[coldly] D'accord. Je note ça.",
 		"text": "D'accord. Je note ça.",
 		"voice": "malo"
 	},
+	"malo_cacecfb166b0": {
+		"text": "Tout ce que tu fais dans ce quartier, je le sais. Tu devrais y penser avant de dormir.",
+		"voice": "malo"
+	},
 	"malo_cb3453633395": {
 		"say": "[coldly] Bon. J'y vais moi-même.",
 		"text": "Bon. J'y vais moi-même.",
+		"voice": "malo"
+	},
+	"malo_ce338ad4de8c": {
+		"text": "On t'a brisé une vitre, paraît-il. Je l'ai noté. À quelle heure, déjà ?",
 		"voice": "malo"
 	},
 	"malo_d1ae449fb393": {
@@ -553,6 +713,10 @@
 		"text": "T'es un ange. Tiens, pour ta peine.",
 		"voice": "maryse"
 	},
+	"maryse_3ccdd74cf9b2": {
+		"text": "Tu devrais dormir. Le quartier est calme le jour, mais la nuit, tout ressort.",
+		"voice": "maryse"
+	},
 	"maryse_5b902d660e5a": {
 		"text": "Loïc ? Il passe sa vie ici, il dit que le bruit l'aide à réfléchir.",
 		"voice": "maryse"
@@ -569,8 +733,16 @@
 		"text": "Pense à vider les filtres du séchoir, tout le monde oublie.",
 		"voice": "maryse"
 	},
+	"maryse_bffc33ca2dff": {
+		"text": "Les agents sont venus me demander qui étaient mes clients. J'ai dit : des gens qui lavent leur linge.",
+		"voice": "maryse"
+	},
 	"maryse_d30fe6626720": {
 		"text": "La sept fait un bruit bizarre. Je l'ai appelée Ginette.",
+		"voice": "maryse"
+	},
+	"maryse_fd643c3a8539": {
+		"text": "Ta vitre, je l'ai vue exploser depuis ma fenêtre. J'ai vu l'homme. Je n'ai rien dit, pour l'instant.",
 		"voice": "maryse"
 	},
 	"nino_26c802d38165": {
@@ -620,12 +792,20 @@
 		"text": "On ne se connaît pas. Retiens bien ça.",
 		"voice": "pnj_arret"
 	},
+	"pnj_arret_6faadcf1667c": {
+		"text": "Pars d'ici. La police traîne dans le coin. Je ne t'ai jamais parlé.",
+		"voice": "pnj_arret"
+	},
 	"pnj_arret_6ff85639a24c": {
 		"text": "Pas ici. Pas maintenant.",
 		"voice": "pnj_arret"
 	},
 	"pnj_arret_bb7c750b00be": {
 		"text": "Le bus a du retard. Comme toujours.",
+		"voice": "pnj_arret"
+	},
+	"pnj_arret_d082691f3865": {
+		"text": "On m'a dit que tu ne paies pas tes dettes. Je ne travaille pas avec ces gens-là.",
 		"voice": "pnj_arret"
 	},
 	"pnj_claire_198e01d66c15": {
@@ -840,6 +1020,10 @@
 		"text": "Je t'attendais.",
 		"voice": "pnj_lena"
 	},
+	"pnj_lena_7ef6f43db42b": {
+		"text": "Il y a eu une descente près de chez moi. Je n'ai rien dit, mais j'ai eu peur.",
+		"voice": "pnj_lena"
+	},
 	"pnj_lena_8636e1f01854": {
 		"text": "Tu veux une galette ? Non ? Tant pis pour toi.",
 		"voice": "pnj_lena"
@@ -892,6 +1076,10 @@
 		"text": "Je suis là, fais ton affaire.",
 		"voice": "pnj_nora"
 	},
+	"pnj_nora_290ebc3baf22": {
+		"text": "La dernière fois, ça ne valait pas le prix. Fais mieux, ou je trouve un autre fournisseur.",
+		"voice": "pnj_nora"
+	},
 	"pnj_nora_85093960d3b6": {
 		"text": "T'as vu le coucher de soleil sur la Vilaine ? Magnifique.",
 		"voice": "pnj_nora"
@@ -906,6 +1094,10 @@
 	},
 	"pnj_nora_c8d2136bfcda": {
 		"text": "Les quais sont calmes ce soir. J'aime bien.",
+		"voice": "pnj_nora"
+	},
+	"pnj_nora_ccb3678c40f2": {
+		"text": "Les quais sont pleins de uniformes ce soir. Ce n'est pas le moment de traîner.",
 		"voice": "pnj_nora"
 	},
 	"pnj_police_1_36c4c7cebd74": {
@@ -928,8 +1120,16 @@
 		"text": "Tout va bien ? Parfait.",
 		"voice": "pnj_police_1"
 	},
+	"pnj_police_1_d7d03c7b27fb": {
+		"text": "On vous a déjà vu dans le secteur, pas vrai ? Gardez les mains où je peux les voir.",
+		"voice": "pnj_police_1"
+	},
 	"pnj_police_2_0e30cbd67c7d": {
 		"text": "La gare est bondée aujourd'hui, faites attention à vos affaires.",
+		"voice": "pnj_police_2"
+	},
+	"pnj_police_2_5e6ebd2a8829": {
+		"text": "Une vitre brisée dans cette rue. Vous n'auriez rien vu, par hasard ?",
 		"voice": "pnj_police_2"
 	},
 	"pnj_police_2_7fb7ac0851a7": {
@@ -1008,6 +1208,10 @@
 		"text": "Les contrôleurs sont nerveux aujourd'hui. Fais gaffe.",
 		"voice": "pnj_ruben"
 	},
+	"pnj_ruben_d192850dfa8e": {
+		"text": "La gare est surveillée. Les contrôleurs ont des consignes. Je te conseille de te faire discret.",
+		"voice": "pnj_ruben"
+	},
 	"pnj_sam_151b686c53c1": {
 		"text": "J'ai repeint mon appart en vert. Mauvaise idée.",
 		"voice": "pnj_sam"
@@ -1027,6 +1231,18 @@
 	"pnj_sam_828943922105": {
 		"text": "Pile à l'heure.",
 		"voice": "pnj_sam"
+	},
+	"pnj_sam_b2bea23f5019": {
+		"text": "Tu connais Dylan ? Tout le monde en parle. Ne lui dois jamais rien.",
+		"voice": "pnj_sam"
+	},
+	"pnj_theo_076aa3797131": {
+		"text": "Les flics, ici, c'est devenu le décor. Je n'aime pas ça du tout.",
+		"voice": "pnj_theo"
+	},
+	"pnj_theo_0bf52eaca878": {
+		"text": "Tu as raté deux fois de suite. Une troisième, et je ne t'attends plus.",
+		"voice": "pnj_theo"
 	},
 	"pnj_theo_1ecc91a9c0a3": {
 		"text": "J'ai un match de foot ce soir, je suis à la bourre.",
@@ -1164,14 +1380,30 @@
 		"text": "Regarde. Une deuxième chaise, vert passé, avec un coussin rayé, coincée devant la porte-fenêtre. Je l'ai montée ce soir. Elle bloque la porte. Mais elle est là.",
 		"voice": "yanis"
 	},
+	"yanis_1a2805b40694": {
+		"text": "J'ai lu que Rennes est sous surveillance, des contrôles partout. Tu te caches de quelque chose ?",
+		"voice": "yanis"
+	},
+	"yanis_1ead52eca022": {
+		"text": "Têtu. C'est pour ça que je t'aime bien.",
+		"voice": "yanis"
+	},
 	"yanis_1fe2a0a0487b": {
 		"say": "[warmly] Regarde, au bout de la place. Mon balcon : la table bistro, la guirlande. Et deux chaises. La deuxième, c'est la tienne.",
 		"text": "Regarde, au bout de la place. Mon balcon : la table bistro, la guirlande. Et deux chaises. La deuxième, c'est la tienne.",
 		"voice": "yanis"
 	},
+	"yanis_2177050db2f4": {
+		"text": "Tu ne gères rien du tout, tu survis. Promets-moi de ne pas jouer au héros.",
+		"voice": "yanis"
+	},
 	"yanis_2517ae28495c": {
 		"say": "[warmly] Celle-là, c'est la bonne, je le sens. Je cours moins vite cette fois.",
 		"text": "Celle-là, c'est la bonne, je le sens. Je cours moins vite cette fois.",
+		"voice": "yanis"
+	},
+	"yanis_2893915dcfcd": {
+		"text": "Quelqu'un doit bien le faire. Tu n'as personne d'autre.",
 		"voice": "yanis"
 	},
 	"yanis_31432118fe0b": {
@@ -1249,6 +1481,10 @@
 		"text": "Tu te rappelles la nuit où on a parlé du Sud pour la première fois ? On avait quinze ans, sur le muret du port. Tu avais dit : « Un jour, on y vivra, et personne ne nous demandera rien. »",
 		"voice": "yanis"
 	},
+	"yanis_6814b28c8387": {
+		"text": "Tu es à découvert, j'en mettrais ma main au feu. Je peux t'avancer un peu, je ne dirai rien à personne.",
+		"voice": "yanis"
+	},
 	"yanis_6caa16f6b80b": {
 		"say": "[excited] Hé ! Pas aujourd'hui, s'il te plaît.",
 		"text": "Hé ! Pas aujourd'hui, s'il te plaît.",
@@ -1294,6 +1530,10 @@
 		"text": "Évidemment. Celle qui donne sur la mer. Celle où on n'entend pas le voisin chanter.",
 		"voice": "yanis"
 	},
+	"yanis_8218a322a97a": {
+		"text": "Tu as une drôle de voix. Quelqu'un te fait des misères, n'est-ce pas ? Ne me raconte pas que tout va bien.",
+		"voice": "yanis"
+	},
 	"yanis_840e70060e0c": {
 		"say": "[warmly] Moi non plus. C'est pour ça que je suis parti avant toi : pour te préparer la place.",
 		"text": "Moi non plus. C'est pour ça que je suis parti avant toi : pour te préparer la place.",
@@ -1304,9 +1544,17 @@
 		"text": "Deux chaises. Une seule est occupée. La porte s'ouvre sans difficulté, maintenant : il n'y a plus personne pour la bloquer.",
 		"voice": "yanis"
 	},
+	"yanis_8782828b70f9": {
+		"text": "D'accord. Ma porte reste ouverte, même à huit cents kilomètres.",
+		"voice": "yanis"
+	},
 	"yanis_8bc76fe40014": {
 		"say": "[warmly] Tu te souviens de la cour de la rue des Goélands ? On s'était juré que, plus tard, on aurait un appart avec vue sur la mer. Tous les deux. Moi j'ai fait la moitié du chemin, je suis installé à Montpellier.",
 		"text": "Tu te souviens de la cour de la rue des Goélands ? On s'était juré que, plus tard, on aurait un appart avec vue sur la mer. Tous les deux. Moi j'ai fait la moitié du chemin, je suis installé à Montpellier.",
+		"voice": "yanis"
+	},
+	"yanis_8c483fcbdca9": {
+		"text": "Tu m'as l'air tendu. Si quelqu'un te réclame de l'argent, dis-le-moi : je préfère t'en envoyer que de te savoir en danger.",
 		"voice": "yanis"
 	},
 	"yanis_8ee72524f54a": {
@@ -1349,6 +1597,10 @@
 		"text": "Dis, c'est quoi, ton objectif, là-bas ? Je veux dire : le vrai.",
 		"voice": "yanis"
 	},
+	"yanis_98a739e89d26": {
+		"text": "Tu mens très mal, tu sais. Je garde ton silence pour moi, mais je ne l'oublie pas.",
+		"voice": "yanis"
+	},
 	"yanis_998fada622e0": {
 		"say": "[warmly] Je viens de rentrer. Si tu voyais le soleil ici, à sept heures du soir, on dirait que la ville a été repeinte en orange. Je bosse dans un atelier de réparation de vélos, je sens la graisse, mais je suis heureux. Et toi ?",
 		"text": "Je viens de rentrer. Si tu voyais le soleil ici, à sept heures du soir, on dirait que la ville a été repeinte en orange. Je bosse dans un atelier de réparation de vélos, je sens la graisse, mais je suis heureux. Et toi ?",
@@ -1367,6 +1619,10 @@
 	"yanis_9b860e15e748": {
 		"say": "[warmly] Ici, tout le monde me demande qui est le fameux ami dont je parle tout le temps. Mon voisin a même acheté une troisième chaise, au cas où. Je lui ai dit que deux suffiraient. Une pour moi, une pour toi.",
 		"text": "Ici, tout le monde me demande qui est le fameux ami dont je parle tout le temps. Mon voisin a même acheté une troisième chaise, au cas où. Je lui ai dit que deux suffiraient. Une pour moi, une pour toi.",
+		"voice": "yanis"
+	},
+	"yanis_9ebe734113c5": {
+		"text": "Arrangé avec qui ? Non, ne réponds pas. Appelle-moi si ça recommence.",
 		"voice": "yanis"
 	},
 	"yanis_a1cd9a50d9d1": {
@@ -1449,6 +1705,10 @@
 		"text": "Un million ?! Tu es complètement tarée. … J'adore. Mais promets-moi un truc : ne perds pas la tête en chemin. Je préfère t'avoir sans le million que le million sans toi.",
 		"voice": "yanis"
 	},
+	"yanis_d5ebd5375fc9": {
+		"text": "Mon offre ne périme pas. Rappelle-toi-le.",
+		"voice": "yanis"
+	},
 	"yanis_d76357d23c07": {
 		"say": "[laughs] Tu es ma meilleure amie depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste.",
 		"text": "Tu es ma meilleure amie depuis qu'on a huit ans, andouille. Il n'y a personne d'autre sur la liste.",
@@ -1457,6 +1717,10 @@
 	"yanis_d8e993063c0e": {
 		"say": "[warmly] On était libres. Ce n'est pas pareil. Je veux que tu le sois de nouveau.",
 		"text": "On était libres. Ce n'est pas pareil. Je veux que tu le sois de nouveau.",
+		"voice": "yanis"
+	},
+	"yanis_dd2efa3da73a": {
+		"text": "Fais plus qu'attention. Un seul mauvais soir suffit.",
 		"voice": "yanis"
 	},
 	"yanis_e608baf6ed74": {

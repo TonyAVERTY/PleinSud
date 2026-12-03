@@ -21,6 +21,7 @@ const Voices := preload("res://scripts/voices.gd")
 const Stage := preload("res://scripts/stage.gd")
 const High := preload("res://scripts/high.gd")
 const NpcTalk := preload("res://scripts/npc_talk.gd")
+const NpcMemory := preload("res://scripts/npc_memory.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
@@ -1201,6 +1202,10 @@ func call_yanis() -> void:
 		toggle_phone()
 	GameSettings.play_sfx("phone")
 	var sc := YanisCalls.scene(camp.yanis_calls, camp.money, camp.yanis_friendship, camp.memories)
+	var rx := YanisCalls.reaction({"dette": str(camp.opening["dette"]), "heat": camp.heat_of("gares"), "money": camp.money}, camp.daily_flags)
+	if not rx.is_empty():
+		camp.daily_flags["yr_%s" % str(rx["key"])] = 1
+		(sc["steps"] as Array).push_front(rx["step"])
 	_yc = {"scene": sc, "step": 0, "log": [], "index": camp.yanis_calls}
 	if camp.promise_open("yanis_rappel"):
 		camp.keep_promise("yanis_rappel")
@@ -4706,10 +4711,21 @@ var _talk_count := {}
 var _toast_voice_off := false
 
 
+var _said_memory := {}
+
+
+func _talk_context() -> Dictionary:
+	return {"hour": minutes / 60.0, "dette": str(camp.opening["dette"]), "heat": camp.heat_of(zone), "act": camp.act,
+		"malo_grave": camp.malo_grave(), "windows": camp.windows_broken.size(), "customers": camp.customers}
+
+
 func npc_next_line(id: String) -> String:
 	var e := NpcTalk.entry(id)
 	if e.is_empty():
 		return ""
+	var mem := NpcMemory.pick(id, _talk_context(), _said_memory)
+	if mem != "":
+		return mem                            # il évoque ce qui s'est passé avant de reprendre sa routine
 	var i := int(_talk_count.get(id, 0))
 	_talk_count[id] = i + 1
 	return str(e["lines"][i % e["lines"].size()])

@@ -1262,6 +1262,7 @@ func new_day(day: int) -> Array:
 	_police_day(day, ev)
 	_departure_day(day, ev)
 	_living_day(day, ev)
+	_dylan_day(day, ev)
 	# dépendance qui retombe sans livraison, rancune, faveurs
 	for k in customers:
 		var st: Dictionary = customers[k]
@@ -1289,6 +1290,25 @@ func new_day(day: int) -> Array:
 	build_daily(day)
 	missions_new_day(day)
 	return ev
+
+
+# ---------- Dylan, l'antagoniste du quartier ----------
+
+func _dylan_day(day: int, ev: Array) -> void:
+	# Le jour 3, Dylan donne suite à la dette du premier soir. Ce que tu as répondu ne s'efface pas.
+	if day != 3:
+		return
+	match str(opening["dette"]):
+		"pay":
+			add_notif("dylan_suite", "Dylan", "Dylan", "On est quittes pour la dette. Pas pour le reste : j'aurai bientôt du travail pour quelqu'un qui sait se taire. Reste joignable.")
+		"weed":
+			add_notif("dylan_suite", "Dylan", "Dylan", "Ta marchandise a plu. J'en veux régulièrement, et je passerai la chercher. Ne vends pas à n'importe qui : je n'aime pas la concurrence.")
+		"refuse":
+			add_notif("dylan_suite", "Dylan", "Dylan", "La vitre, c'était gratuit. Maintenant c'est 150 €, avec les intérêts. Je serai devant ta porte demain, à la même heure qu'hier.",
+				[{"label": "Je paie 150 €", "do": "impr:pay:dette:150"}, {"label": "Toujours non", "do": "impr:refuse:racket:150"}])
+		_:
+			return
+	ev.append("Un message de Dylan t'attend.")
 
 
 # ---------- vie courante et coups durs (après le premier loyer) ----------

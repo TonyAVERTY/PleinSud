@@ -624,3 +624,10 @@
 - Besoins de base (faim, fatigue) : deux jauges de cinq pastilles sous les cœurs, qui baissent avec l'horloge (faim −100 en environ 15 h de jeu, fatigue en 20 h). Dormir remet la fatigue à 100 et creuse l'estomac ; s'allonger récupère un peu. À jeun complet : une demi-vie perdue par heure, jamais sous 1 cœur ; faim ou fatigue extrêmes : allure ralentie. Sauvegardés, valeurs par défaut pour les anciennes parties.
 - Café, épicerie, boulangerie, pharmacie, librairie : « Entrer chez … » depuis la devanture ouvre un comptoir en dialogue (nourriture, café, vitamines, soins, livres, journal). Plusieurs achats de suite, jamais sous le plancher du découvert. Le café et le journal donnent des rumeurs. Pas d'emploi légal pour l'instant (choix du lot 3).
 - Test `commerces`. Non exécuté (pas de Godot ici).
+
+## 2026-12-03 — Lot 4 : des PNJ qui se souviennent
+- `scripts/npc_memory.gd` : 27 répliques de mémoire (Loïc, l'Inconnu, Malo, Maryse, Nora, Théo, Léna, Sam, Ruben, police, passants de la foule), conditionnées par la dette de Dylan, la chaleur policière, l'heure, la fiabilité envers un client, une vitre brisée, Malo. Chaque personnage les dit une fois, avant ses cinq répliques de base. Registre plus tendu (polar de rue).
+- Dylan écrit le jour 3 selon ta réponse (payé, weed, refusé : il réclame 150 € avec une réponse à donner).
+- Yanis réagit en début d'appel (ta voix, les contrôles, la dette, le découvert), une fois chacune.
+- Voix : 66 entrées ajoutées à `tools/voices/manifest.json`. Sans fichier audio, les répliques restent sous-titrées. Pour les générer : `ELEVENLABS_API_KEY=... python3 tools/voices/generate_voices.py --dry-run`, puis sans `--dry-run`, puis ouvrir le projet dans Godot.
+- Test `memoire_pnj`. Non exécuté (pas de Godot ici). Corrigé au passage : une constante `RUMORS` en double dans `main.gd` (lot 3).
