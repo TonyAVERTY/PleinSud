@@ -619,3 +619,8 @@
 - Coups durs tous les 9 jours dès le jour 8 (racket, amende, chauffe-eau) : payer ou refuser, chaque refus a sa conséquence (vitre brisée et chaleur, chaleur, plante abîmée). Ne pas pouvoir payer sans passer sous le découvert force le refus.
 - Contrats risqués rééquilibrés pour que la weed rivalise : braquage de l'épicerie 220–340 € (avant 300–450), de la pharmacie 600–900 € (avant 900–1 300).
 - Test `vie_courante` ; tests `journee` adaptés. Non exécutés (pas de Godot ici) : lancer la suite complète.
+
+## 2026-12-03 — Lot 3 : commerces utilisables, faim et fatigue
+- Besoins de base (faim, fatigue) : deux jauges de cinq pastilles sous les cœurs, qui baissent avec l'horloge (faim −100 en environ 15 h de jeu, fatigue en 20 h). Dormir remet la fatigue à 100 et creuse l'estomac ; s'allonger récupère un peu. À jeun complet : une demi-vie perdue par heure, jamais sous 1 cœur ; faim ou fatigue extrêmes : allure ralentie. Sauvegardés, valeurs par défaut pour les anciennes parties.
+- Café, épicerie, boulangerie, pharmacie, librairie : « Entrer chez … » depuis la devanture ouvre un comptoir en dialogue (nourriture, café, vitamines, soins, livres, journal). Plusieurs achats de suite, jamais sous le plancher du découvert. Le café et le journal donnent des rumeurs. Pas d'emploi légal pour l'instant (choix du lot 3).
+- Test `commerces`. Non exécuté (pas de Godot ici).

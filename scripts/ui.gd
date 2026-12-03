@@ -59,6 +59,7 @@ var pursuit_state := "none"
 var _prompt_key: Label
 var _prompt_text: Label
 var _item_label: Label
+var _needs_label: Label
 var hotbar_slots: Array = []
 var _slots: Array = []
 var _selected := 0
@@ -515,6 +516,9 @@ func _build_hud() -> void:
 	st_wrap.add_child(_stam_root)
 	_stam_wrap = st_wrap
 	top.add_child(st_wrap)
+	_needs_label = Style.outline(Style.label("", _s(Style.FS_SMALL), Style.TEXT_2))
+	_needs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bv.add_child(_needs_label)
 	bv.add_child(top)
 	var bh := HBoxContainer.new()
 	bh.add_theme_constant_override("separation", _s(6))
@@ -637,6 +641,16 @@ func _update_hotbar() -> void:
 			qty.text = "×%d" % e["qty"] if int(e["qty"]) > 1 else ""
 	var cur: Dictionary = _slots[_selected] if _selected < _slots.size() else {}
 	_item_label.text = "" if cur.is_empty() else str(defs[cur["id"]]["name"])
+
+
+func set_needs(faim: float, fatigue: float) -> void:
+	# Deux jauges de cinq pastilles sous les cœurs ; elles rougissent quand elles sont presque vides.
+	if _needs_label == null:
+		return
+	var f := clampi(int(ceil(faim / 20.0)), 0, 5)
+	var r := clampi(int(ceil(fatigue / 20.0)), 0, 5)
+	_needs_label.text = "Faim %s%s    Fatigue %s%s" % ["●".repeat(f), "○".repeat(5 - f), "●".repeat(r), "○".repeat(5 - r)]
+	_needs_label.add_theme_color_override("font_color", Color(0.95, 0.45, 0.4) if minf(faim, fatigue) < 20.0 else Style.TEXT_2)
 
 
 func _on_health(v: float) -> void:

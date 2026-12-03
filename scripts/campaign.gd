@@ -126,7 +126,27 @@ var grow: Dictionary = _grow_defaults()   # production : bacs, placard, appartem
 var day_stats := {"start_money": B.START_MONEY, "sales": 0}   # bilan du soir : argent au réveil, ventes du jour
 var announced := {}                    # moments forts déjà annoncés la veille : id -> jour
 var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
-var opening := {"loic": false, "outside": false, "dette": ""}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+var opening := {"loic": false, "outside": false, "dette": ""}
+var needs := {"faim": 100.0, "fatigue": 100.0}   # besoins de base (100 = rassasié, reposé)   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+
+
+func needs_tick(m: float) -> void:
+	# m minutes de jeu écoulées éveillé.
+	needs["faim"] = maxf(0.0, float(needs["faim"]) - B.HUNGER_PER_MIN * m)
+	needs["fatigue"] = maxf(0.0, float(needs["fatigue"]) - B.FATIGUE_PER_MIN * m)
+
+
+func eat(amount: float) -> void:
+	needs["faim"] = minf(100.0, float(needs["faim"]) + amount)
+
+
+func rest_up(amount: float) -> void:
+	needs["fatigue"] = minf(100.0, float(needs["fatigue"]) + amount)
+
+
+func after_sleep() -> void:
+	needs["fatigue"] = 100.0
+	needs["faim"] = maxf(0.0, float(needs["faim"]) - B.NIGHT_HUNGER)
 
 
 func _init() -> void:
@@ -2141,7 +2161,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "needs": needs.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -2221,6 +2241,7 @@ func from_dict(d: Dictionary) -> void:
 	# partie neuve (état vide) : le début de partie reste à jouer ; ancienne sauvegarde : il est derrière
 	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
 	_merge(opening, d.get("opening", {}))
+	_merge(needs, d.get("needs", {}))
 	grow = _grow_defaults()
 	_merge(grow, d.get("grow", {}))
 	day_stats = {"start_money": money, "sales": 0}

@@ -135,6 +135,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_dette(game)
 		"vie_courante":
 			await _test_living(game)
+		"commerces":
+			await _test_shops(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10545,3 +10547,76 @@ func _test_living(game: Node) -> void:
 			deliveries += 1
 	_check(deliveries <= 3, "au plus 3 pistes de livraison (%d)" % deliveries)
 	_finish("vie_courante")
+
+
+func _test_shops(game: Node) -> void:
+	# Lot 3 : faim, fatigue, commerces utilisables au comptoir.
+	await _frames(6)
+	var c: Object = game.camp
+	c.needs["faim"] = 100.0
+	c.needs["fatigue"] = 100.0
+	c.needs_tick(60.0)
+	_check(float(c.needs["faim"]) < 95.0 and float(c.needs["fatigue"]) < 97.0, "une heure éveillé : faim et fatigue baissent")
+	c.needs_tick(100000.0)
+	_check(float(c.needs["faim"]) == 0.0 and float(c.needs["fatigue"]) == 0.0, "les jauges s'arrêtent à 0")
+	c.eat(30.0)
+	c.rest_up(25.0)
+	_check(is_equal_approx(float(c.needs["faim"]), 30.0) and is_equal_approx(float(c.needs["fatigue"]), 25.0), "manger et se reposer remontent les jauges")
+	c.eat(500.0)
+	_check(float(c.needs["faim"]) == 100.0, "la faim plafonne à 100")
+	# à jeun : on perd des forces, mais on ne meurt pas de faim
+	c.needs["faim"] = 0.0
+	game.health = 3.0
+	for i in 400:
+		game._update_needs()
+	_check(game.health >= 1.0 and game.health < 3.0, "à jeun : forces perdues, jamais sous 1 cœur (%.1f)" % game.health)
+	_check(game.player.needs_mult < 1.0, "à jeun : allure ralentie")
+	c.needs["faim"] = 100.0
+	c.needs["fatigue"] = 100.0
+	game._update_needs()
+	_check(game.player.needs_mult == 1.0, "rassasié et reposé : allure normale")
+	# sommeil
+	c.needs["fatigue"] = 10.0
+	c.needs["faim"] = 90.0
+	c.after_sleep()
+	_check(float(c.needs["fatigue"]) == 100.0 and float(c.needs["faim"]) < 90.0, "dormir : reposé, mais l'estomac se vide")
+	# sauvegarde
+	c.needs["faim"] = 42.0
+	var d: Object = Campaign.new()
+	d.from_dict(c.to_dict())
+	_check(is_equal_approx(float(d.needs["faim"]), 42.0), "les besoins sont sauvegardés")
+	var old: Object = Campaign.new()
+	var dd: Dictionary = c.to_dict()
+	dd.erase("needs")
+	old.from_dict(dd)
+	_check(float(old.needs["faim"]) == 100.0, "ancienne sauvegarde : rassasié par défaut")
+	# commerces : un par type, achats qui coûtent et soignent
+	var seen := {}
+	for sf in game.world.storefronts:
+		var t := str(sf["type"])
+		if not game.SHOPS.has(t) or seen.has(t):
+			continue
+		seen[t] = true
+		game.camp.money = 100
+		game.camp.needs["faim"] = 10.0
+		game.camp.needs["fatigue"] = 10.0
+		game.health = 5.0
+		_check(game._use_spot(str(sf["id"])) == "shop" and game.dialog_open, "%s : le comptoir s'ouvre" % t)
+		var items: Array = game.SHOPS[t]["items"]
+		var it: Dictionary = items[0]
+		game.choose_dialog(0)
+		_check(game.camp.money == 100 - int(it["price"]), "%s : « %s » payé %d €" % [t, it["name"], int(it["price"])])
+		_check(game.dialog_open, "%s : on peut acheter autre chose" % t)
+		_check(float(game.camp.needs["faim"]) > 10.0 or float(game.camp.needs["fatigue"]) > 10.0 or game.health > 5.0 or int(it["price"]) == 0 or bool(it.get("rumor", false)), "%s : l'achat a un effet" % t)
+		game._close_dialog()
+	_check(seen.size() == 5, "les cinq commerces sont utilisables (%d trouvés)" % seen.size())
+	# découvert : jamais d'achat qui provoque la fin de partie
+	game.camp.set_cents(-19900)
+	for sf in game.world.storefronts:
+		if str(sf["type"]) == "pharmacie":
+			game._use_spot(str(sf["id"]))
+			game.choose_dialog(2)                 # antidouleur à 10 €
+			break
+	_check(game.camp.money_c == -19900, "sous le plancher du découvert : l'achat est refusé")
+	game._close_dialog()
+	_finish("commerces")

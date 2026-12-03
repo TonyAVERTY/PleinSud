@@ -1297,6 +1297,7 @@ func close_metro() -> void:
 
 
 func _add_minutes(m: float) -> void:
+	camp.needs_tick(m)
 	minutes += m
 	while minutes >= 1440.0:
 		minutes -= 1440.0
@@ -2454,6 +2455,7 @@ func _wake_up(toast_text: String) -> void:
 	if passes_midnight:
 		_advance_day()
 	health = MAX_HEALTH
+	camp.after_sleep()                       # reposé, mais l'estomac s'est vidé pendant la nuit
 	world.set_time(minutes)
 	ui.toast(toast_text, 5.0)
 	_last_clock_min = -1
@@ -2527,6 +2529,7 @@ func _rest(mins: float) -> void:
 	player.controls_enabled = false
 	await ui.fade_to(1.0, 0.4)
 	_add_minutes(mins)
+	camp.rest_up(mins / 60.0 * Balance.REST_FATIGUE_PER_HOUR)
 	_refresh()
 	await get_tree().create_timer(0.2).timeout
 	await ui.fade_to(0.0, 0.4)
@@ -3585,6 +3588,8 @@ func _do(action: String) -> void:
 			pass
 		"dette":
 			_dette_choice(arg)
+		"shop":
+			_shop_buy(arg, int(arg2))
 		"impr":
 			_imprevu_choice(arg, arg2, int(parts[3]) if parts.size() > 3 else 0)
 		"chair":
@@ -4245,6 +4250,131 @@ func _first_sale_scene() -> void:
 func minimap_ready() -> bool:
 	# La minicarte apparaît à la première sortie du studio : au réveil, l'écran reste simple.
 	return bool(camp.opening["outside"])
+
+
+# ---------- faim et fatigue ; commerces du quartier (achats au comptoir) ----------
+
+var _starve_t := 0.0
+var _needs_shown := ""
+var _needs_warned := {"faim": false, "fatigue": false}
+var _shop_name := ""
+
+const SHOPS := {
+	"cafe": {"text": "Le comptoir sent le café brûlé. Les conversations baissent d'un ton quand tu entres.", "items": [
+		{"name": "Un café noir", "price": 3, "fatigue": 25.0, "faim": 5.0},
+		{"name": "Un croque-monsieur", "price": 7, "faim": 35.0},
+		{"name": "Écouter les conversations", "price": 0, "rumor": true}]},
+	"epicerie": {"text": "Des cageots, une caisse enregistreuse, un gérant qui compte la monnaie deux fois.", "items": [
+		{"name": "Un sandwich", "price": 5, "faim": 30.0},
+		{"name": "Des fruits", "price": 3, "faim": 15.0, "heal": 0.5},
+		{"name": "Une boisson énergisante", "price": 4, "fatigue": 30.0}]},
+	"boulangerie": {"text": "Odeur de pain chaud. Une file de trois personnes, qui se tait en te voyant.", "items": [
+		{"name": "Une baguette", "price": 2, "faim": 20.0},
+		{"name": "Un pain au chocolat", "price": 3, "faim": 15.0},
+		{"name": "Un jambon-beurre", "price": 5, "faim": 35.0}]},
+	"pharmacie": {"text": "Lumière blanche, comptoir en verre. La pharmacienne te regarde un peu trop longtemps.", "items": [
+		{"name": "Des vitamines", "price": 8, "fatigue": 20.0},
+		{"name": "Des pansements", "price": 6, "heal": 2.0},
+		{"name": "Un antidouleur", "price": 10, "heal": 3.0}]},
+	"librairie": {"text": "Des piles de livres, une odeur de papier. Le libraire lève à peine les yeux.", "items": [
+		{"name": "Un roman noir", "price": 9, "fatigue": 12.0},
+		{"name": "Le journal du quartier", "price": 2, "rumor": true}]},
+}
+const RUMORS := [
+	"« Les flics ont fait deux descentes cette semaine, du côté de la gare. »",
+	"« Il paraît qu'un gars du quartier s'est fait racketter. Il n'a rien dit à personne. »",
+	"« Dylan a de nouveaux amis. Je ne sais pas si c'est bon signe. »",
+	"« Quelqu'un a vu un fourgon sans plaques rôder du côté de République. »",
+	"« Les loyers montent. Ceux qui ne suivent pas, on ne les revoit plus. »",
+	"« Le gérant de l'épicerie dort avec une batte sous le comptoir. Il en parle trop. »",
+]
+
+
+func _update_needs() -> void:
+	if finished or epilogue or player == null:
+		return
+	var faim := float(camp.needs["faim"])
+	var fat := float(camp.needs["fatigue"])
+	var key := "%d/%d" % [int(ceil(faim / 20.0)), int(ceil(fat / 20.0))]
+	if key != _needs_shown:
+		_needs_shown = key
+		ui.set_needs(faim, fat)
+	player.needs_mult = (0.88 if faim < Balance.NEED_CRITICAL else 1.0) * (0.85 if fat < Balance.NEED_CRITICAL else 1.0)
+	for n in ["faim", "fatigue"]:
+		var v := float(camp.needs[n])
+		if v < Balance.NEED_LOW and not bool(_needs_warned[n]):
+			_needs_warned[n] = true
+			ui.toast("Tu as faim : une boulangerie, une épicerie, un café…" if n == "faim" else "La fatigue te rattrape : un café, des vitamines, ou rentre te reposer.", 6.0)
+		elif v >= Balance.NEED_LOW + 10.0:
+			_needs_warned[n] = false
+	if faim <= 0.0 and not busy and not _menus_open():
+		_starve_t += 0.5                       # ce rappel tombe deux fois par seconde réelle = une demi-minute de jeu
+		if _starve_t >= Balance.STARVE_MINUTES:
+			_starve_t = 0.0
+			if health > 1.0:
+				health = maxf(1.0, health - 0.5)
+				health_changed.emit(health)
+				ui.toast("Le ventre vide te fait tourner la tête. Tu perds des forces.", 4.0)
+	else:
+		_starve_t = 0.0
+
+
+func _shop_open(id: String) -> String:
+	var sf := _storefront(id)
+	if sf.is_empty() or not SHOPS.has(str(sf["type"])):
+		return ""
+	_shop_name = str(sf["name"])
+	_shop_dialog(str(sf["type"]))
+	return "shop"
+
+
+func _shop_dialog(type: String) -> void:
+	var d: Dictionary = SHOPS[type]
+	var ch: Array = []
+	var i := 0
+	for it in d["items"]:
+		var label := str(it["name"])
+		if int(it["price"]) > 0:
+			label += " (%d €)" % int(it["price"])
+		ch.append({"label": label, "do": "shop:%s:%d" % [type, i]})
+		i += 1
+	ch.append({"label": "Ressortir.", "do": "close"})
+	open_dialog(_shop_name, "%s Solde : %s." % [str(d["text"]), Campaign.fmt(camp.money)], ch)
+
+
+func _shop_buy(type: String, idx: int) -> void:
+	if not SHOPS.has(type) or idx < 0 or idx >= (SHOPS[type]["items"] as Array).size():
+		return
+	var it: Dictionary = SHOPS[type]["items"][idx]
+	var price := int(it["price"])
+	if price > 0:
+		if camp.would_breach(price):
+			ui.toast("Tu ne peux pas te le permettre sans passer sous ton découvert.", 4.0)
+			_shop_dialog(type)
+			return
+		camp.money -= price
+		GameSettings.play_sfx("sale")
+	var said := PackedStringArray()
+	if it.has("faim"):
+		camp.eat(float(it["faim"]))
+		said.append("Ton ventre se calme.")
+		if high.munchies:
+			high.eat_snack()
+			said.append("La fringale est passée.")
+	if it.has("fatigue"):
+		camp.rest_up(float(it["fatigue"]))
+		said.append("Tu te sens un peu moins vidé.")
+	if it.has("heal"):
+		health = minf(MAX_HEALTH, health + float(it["heal"]))
+		health_changed.emit(health)
+		said.append("Tu te sens mieux.")
+	if bool(it.get("rumor", false)):
+		said.append(RUMORS[(day + idx * 2 + int(minutes / 60.0)) % RUMORS.size()])
+	if not said.is_empty():
+		ui.toast(" ".join(said), 6.0)
+	_update_needs()
+	SessionLog.write("achat", "%s : %s" % [type, str(it["name"])])
+	_shop_dialog(type)
 
 
 func _imprevu_choice(verdict: String, key: String, amount: int) -> void:
@@ -5333,7 +5463,7 @@ func _use_spot(id: String) -> String:
 	if ch != "":
 		return ch
 	if id.begins_with("vitrine_"):
-		return "snack" if _snack_at(id) else ""
+		return _shop_open(id)
 	var mh := _mission_spot(id)
 	if mh != "":
 		return mh
@@ -5623,7 +5753,8 @@ func _interaction_now() -> Array:
 			if cverb != "":
 				return ["interact", cverb]
 			if str(th["id"]).begins_with("vitrine_"):
-				return ["interact", "Grignoter quelque chose (%d €)" % High.SNACK_PRICE] if high.munchies and _food_store(str(th["id"])) else ["", ""]
+				var sfr := _storefront(str(th["id"]))
+				return ["interact", "Entrer chez %s" % str(sfr["name"])] if not sfr.is_empty() and SHOPS.has(str(sfr["type"])) else ["", ""]
 			match th["id"]:
 				"bed":
 					return ["interact", "Dormir" if (_is_night() or camp.daily_all_done(day)) else "Se reposer (attendre)"]
@@ -5751,6 +5882,7 @@ func _process(delta: float) -> void:
 		playtime += delta
 	if not finished and not busy and not epilogue:
 		minutes += delta
+		camp.needs_tick(delta)                # 1 s réelle = 1 min de jeu : la faim et la fatigue suivent l'horloge
 		if minutes >= 1440.0:
 			minutes -= 1440.0
 			_advance_day()
@@ -5779,6 +5911,7 @@ func _process(delta: float) -> void:
 		_check_events()
 		_check_first_outing()
 		_check_dette()
+		_update_needs()
 		_update_strong_moments()
 	world.follow(player.global_position)
 	gares.update(delta)              # scènes de la rue de Gares (donne les routines, ne déplace personne)

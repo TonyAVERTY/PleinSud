@@ -45,6 +45,15 @@ const IMPREVUS := {
 const DAILY_MAX_DELIVERIES := 3       # pistes de livraison du jour
 const YANIS_CALL_EVERY := 3           # Yanis relance tous les 3 jours
 
+# ---------- besoins : faim et fatigue ----------
+const HUNGER_PER_MIN := 0.11          # 100 -> 0 en environ 15 h de jeu
+const FATIGUE_PER_MIN := 0.085        # 100 -> 0 en environ 20 h de jeu
+const NEED_LOW := 30.0                # en dessous : avertissement
+const NEED_CRITICAL := 12.0           # en dessous : moins rapide
+const STARVE_MINUTES := 60.0          # à jeun complet : une demi-vie perdue par heure (jamais sous 1 cœur)
+const NIGHT_HUNGER := 25.0            # la nuit de sommeil creuse l'estomac
+const REST_FATIGUE_PER_HOUR := 25.0   # s'allonger récupère un peu
+
 # ---------- acte 2 : habitués, amis, nourrices ----------
 const ACT2_DAY := 6                   # l'acte 2 s'ouvre après le premier loyer
 const DEPENDENCE_PER_DELIVERY := 6
