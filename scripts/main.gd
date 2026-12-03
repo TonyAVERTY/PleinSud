@@ -5607,8 +5607,21 @@ func _emit_interaction(force := false) -> void:
 		interaction_changed.emit(cur[0], cur[1])
 
 
+var _stuck_t := 0.0
+
+
 func _process(delta: float) -> void:
 	t += delta
+	# Filet de sécurité : rien d'ouvert, rien en cours, mais le joueur ne peut ni bouger ni regarder (contrôles restés coupés
+	# ou souris non capturée) pendant les premières secondes d'une partie : on lui rend la main sans passer par Échap.
+	if t < 8.0 and not _menus_open() and player != null and (not player.controls_enabled or not mouse_captured) and not get_tree().paused:
+		_stuck_t += delta
+		if _stuck_t > 0.5:
+			_stuck_t = 0.0
+			player.controls_enabled = true
+			_set_mouse(true)
+	else:
+		_stuck_t = 0.0
 	if not finished:
 		playtime += delta
 	if not finished and not busy and not epilogue:
