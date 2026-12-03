@@ -631,3 +631,10 @@
 - Yanis réagit en début d'appel (ta voix, les contrôles, la dette, le découvert), une fois chacune.
 - Voix : 66 entrées ajoutées à `tools/voices/manifest.json`. Sans fichier audio, les répliques restent sous-titrées. Pour les générer : `ELEVENLABS_API_KEY=... python3 tools/voices/generate_voices.py --dry-run`, puis sans `--dry-run`, puis ouvrir le projet dans Godot.
 - Test `memoire_pnj`. Non exécuté (pas de Godot ici). Corrigé au passage : une constante `RUMORS` en double dans `main.gd` (lot 3).
+
+## 2026-12-03 — Lot 5 : événements de rue et réputation par quartier
+- `scripts/street_events.gd` : cinq scènes à choix (altercation, vol à empêcher, barrage de police, inconnu qui propose un sac, conseil d'une voisine). Environ une par jour, à partir du jour 2, quand le joueur est dehors et libre (entre 9 h et 21 h, après 75 à 135 s). Jamais deux fois la même de suite ; les contrôles reviennent plus souvent quand le quartier est chaud. Rien n'est mortel.
+- Passer son chemin est un choix : réputation en baisse, aide refusée mémorisée (`evt_..._ignore`). À partir de deux aides refusées, Loïc et Maryse le disent.
+- Réputation par quartier (−100 à +100), affichée en entrant dans le quartier, qui réduit (à partir de +30) ou majore (à partir de −30) les prix des commerces. Sauvegardée.
+- Scènes jouées en dialogue (pas de figurants animés) : les personnages de l'événement ne sont pas modélisés dans la rue.
+- Test `evenements_rue`. Non exécuté (pas de Godot ici).

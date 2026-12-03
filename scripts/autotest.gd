@@ -139,6 +139,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_shops(game)
 		"memoire_pnj":
 			await _test_npc_memory(game)
+		"evenements_rue":
+			await _test_street_events(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10686,3 +10688,92 @@ func _test_npc_memory(game: Node) -> void:
 	c2.new_day(3)
 	_check(c2.notif("dylan_suite").is_empty(), "pas de dette : Dylan n'écrit pas")
 	_finish("memoire_pnj")
+
+
+func _test_street_events(game: Node) -> void:
+	# Lot 5 : événements de rue (un par jour), réputation par quartier, inaction mémorisée.
+	const SE := preload("res://scripts/street_events.gd")
+	await _frames(6)
+	var seen := {}
+	var last := ""
+	var repeat := false
+	for i in 60:
+		var id := SE.pick(2, 0, last, i * 17)
+		if id == last:
+			repeat = true
+		seen[id] = true
+		last = id
+	_check(not repeat, "jamais deux fois le même événement de suite")
+	_check(seen.size() >= 4, "au moins quatre événements différents sur 60 tirages (%d)" % seen.size())
+	_check(SE.pick(1, 0, "", 3) != "rencontre", "l'acte 1 n'a pas la rencontre à sac")
+	var c: Object = game.camp
+	c.street["day"] = 0
+	c.rep["gares"] = 0
+	game.zone = "gares"
+	game.health = 6.0
+	var m0: int = c.money
+	# aider : réputation, santé, argent
+	game._street_choice("vol", 0)
+	_check(c.rep_of("gares") == 10 and c.money == m0 + 20 and game.health == 5.5, "aider la vieille dame : réputation, billet, un bleu")
+	# passer son chemin : réputation en baisse, aide refusée mémorisée
+	game._street_choice("altercation", 2)
+	_check(c.rep_of("gares") == 7 and int(c.street["ignored"]) == 1 and c.has_decision("evt_altercation_ignore"), "passer son chemin : réputation en baisse, mémorisé")
+	game._street_choice("vol", 2)
+	_check(int(c.street["ignored"]) == 2, "deuxième aide refusée")
+	var ctx: Dictionary = game._talk_context()
+	_check(const_pick_ignored(ctx), "après deux aides refusées, Loïc le dit")
+	# jamais mortel
+	game.health = 1.0
+	game._street_choice("controle", 2)
+	_check(game.health >= 1.0, "courir ne tue jamais")
+	# contrôle : saisie seulement avec beaucoup de weed
+	var carried: int = game.inventory.count("brume")
+	game.inventory.remove("brume", carried)
+	game._sync_stock()
+	var heat0: int = c.heat_of("gares")
+	game._street_choice("controle", 0)
+	_check(c.heat_of("gares") == heat0, "contrôle sans rien sur toi : aucune saisie, pas de chaleur")
+	# réputation et prix
+	c.rep["gares"] = 40
+	_check(c.price_with_rep("gares", 10) == 9, "quartier qui t'apprécie : prix réduit")
+	c.rep["gares"] = -40
+	_check(c.price_with_rep("gares", 10) == 13, "quartier qui se méfie : prix majoré")
+	c.rep["gares"] = 0
+	_check(c.price_with_rep("gares", 10) == 10, "inconnu : prix normal")
+	_check(Campaign.rep_label(40) != Campaign.rep_label(-40), "libellés de réputation distincts")
+	# bornes et sauvegarde
+	c.add_rep("gares", 500)
+	_check(c.rep_of("gares") == 100, "réputation bornée à 100")
+	var d: Object = Campaign.new()
+	d.from_dict(c.to_dict())
+	_check(d.rep_of("gares") == 100 and int(d.street["ignored"]) == 2, "réputation et événements sauvegardés")
+	var old: Object = Campaign.new()
+	var dd: Dictionary = c.to_dict()
+	dd.erase("rep")
+	dd.erase("street")
+	old.from_dict(dd)
+	_check(old.rep_of("gares") == 0 and int(old.street["ignored"]) == 0, "ancienne sauvegarde : valeurs neutres")
+	# déclenchement : jamais au jour 1, une seule fois par jour, pas dans un menu
+	c.street["day"] = 0
+	game.day = 1
+	game._street_t = 999.0
+	game.minutes = 12.0 * 60.0
+	game._check_street_event()
+	_check(not game.dialog_open, "jour 1 : pas d'événement de rue")
+	game.day = 5
+	c.street["day"] = 5
+	game._check_street_event()
+	_check(not game.dialog_open, "déjà un événement aujourd'hui : pas de deuxième")
+	c.street["day"] = 0
+	game.zone = "gares"
+	game.player.global_position = Vector3(60, 0.1, 5)
+	game._street_t = 999.0
+	game._check_street_event()
+	_check(game.dialog_open and int(c.street["day"]) == 5, "dehors et libre : l'événement du jour se déclenche")
+	game._close_dialog()
+	_finish("evenements_rue")
+
+
+func const_pick_ignored(ctx: Dictionary) -> bool:
+	const NM := preload("res://scripts/npc_memory.gd")
+	return NM.pick("laverie", ctx, {}).contains("détournes")

@@ -13,6 +13,8 @@ const LINES := [
 	{"id": "laverie", "when": "heat_high", "text": "Il y a trop de bleus dans le quartier. Je préfère qu'on ne se voie pas devant tout le monde."},
 	{"id": "laverie", "when": "sat_high", "text": "Ta marchandise, c'est la meilleure que j'aie eue. Garde-moi la prochaine, je te le demande."},
 	{"id": "laverie", "when": "night", "text": "Tu rôdes bien tard. Les gens qui rôdent tard, on finit toujours par les remarquer."},
+	{"id": "laverie", "when": "ignored", "text": "On dit que tu détournes les yeux quand quelqu'un a besoin d'aide. Dans ce quartier, ça se sait vite."},
+	{"id": "maryse", "when": "ignored", "text": "J'ai su pour la rue, l'autre jour. Tu aurais pu t'arrêter, tu sais. Moi, je m'en souviens."},
 	{"id": "arret", "when": "heat_high", "text": "Pars d'ici. La police traîne dans le coin. Je ne t'ai jamais parlé."},
 	{"id": "arret", "when": "dette_refuse", "text": "On m'a dit que tu ne paies pas tes dettes. Je ne travaille pas avec ces gens-là."},
 	{"id": "malo", "when": "malo_grave", "text": "Mon carnet est plein à ton sujet. Une page après l'autre, et je suis très patient."},
@@ -62,6 +64,8 @@ static func cond(k: String, ctx: Dictionary, id: String) -> bool:
 			return int(ctx.get("windows", 0)) > 0
 		"act3":
 			return int(ctx.get("act", 1)) >= 3
+		"ignored":
+			return int(ctx.get("ignored", 0)) >= 2
 	return false
 
 

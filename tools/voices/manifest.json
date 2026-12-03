@@ -611,6 +611,10 @@
 		"text": "Dylan se vante d'avoir de la bonne marchandise, et il dit de qui elle vient. Parle moins fort avec lui.",
 		"voice": "loic"
 	},
+	"loic_c81669a0bcf5": {
+		"text": "On dit que tu détournes les yeux quand quelqu'un a besoin d'aide. Dans ce quartier, ça se sait vite.",
+		"voice": "loic"
+	},
 	"loic_d22196a6dc2a": {
 		"text": "Il paraît que tu as réglé avec Dylan. Ça t'évitera des ennuis. Pour un temps, seulement.",
 		"voice": "loic"
@@ -731,6 +735,10 @@
 	},
 	"maryse_8b95002d0430": {
 		"text": "Pense à vider les filtres du séchoir, tout le monde oublie.",
+		"voice": "maryse"
+	},
+	"maryse_98a312d575e4": {
+		"text": "J'ai su pour la rue, l'autre jour. Tu aurais pu t'arrêter, tu sais. Moi, je m'en souviens.",
 		"voice": "maryse"
 	},
 	"maryse_bffc33ca2dff": {

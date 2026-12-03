@@ -127,7 +127,40 @@ var day_stats := {"start_money": B.START_MONEY, "sales": 0}   # bilan du soir : 
 var announced := {}                    # moments forts déjà annoncés la veille : id -> jour
 var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
 var opening := {"loic": false, "outside": false, "dette": ""}
+var rep := {"gares": 0, "cdg": 0, "republique": 0, "sainte_anne": 0}   # réputation par quartier (-100 méfiance, +100 confiance)
+var street := {"day": 0, "last": "", "ignored": 0, "seq": 0}           # événements de rue : dernier jour, dernier événement, aides refusées
 var needs := {"faim": 100.0, "fatigue": 100.0}   # besoins de base (100 = rassasié, reposé)   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+
+
+func add_rep(zone: String, n: int) -> void:
+	if rep.has(zone):
+		rep[zone] = clampi(int(rep[zone]) + n, -100, 100)
+
+
+func rep_of(zone: String) -> int:
+	return int(rep.get(zone, 0))
+
+
+static func rep_label(v: int) -> String:
+	if v >= 30:
+		return "on t'apprécie ici"
+	if v >= 10:
+		return "on commence à te connaître"
+	if v <= -30:
+		return "on se méfie de toi ici"
+	if v <= -10:
+		return "regards en coin"
+	return "personne ne te connaît"
+
+
+func price_with_rep(zone: String, base: int) -> int:
+	# Un quartier qui t'apprécie fait un geste ; un quartier qui se méfie majore ses prix.
+	var v := rep_of(zone)
+	if v >= 30:
+		return maxi(1, int(round(float(base) * 0.85)))
+	if v <= -30:
+		return int(round(float(base) * 1.25))
+	return base
 
 
 func needs_tick(m: float) -> void:
@@ -2181,7 +2214,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "needs": needs.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "needs": needs.duplicate(), "rep": rep.duplicate(), "street": street.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -2262,6 +2295,8 @@ func from_dict(d: Dictionary) -> void:
 	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
 	_merge(opening, d.get("opening", {}))
 	_merge(needs, d.get("needs", {}))
+	_merge(rep, d.get("rep", {}))
+	_merge(street, d.get("street", {}))
 	grow = _grow_defaults()
 	_merge(grow, d.get("grow", {}))
 	day_stats = {"start_money": money, "sales": 0}

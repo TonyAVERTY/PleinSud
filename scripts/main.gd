@@ -22,6 +22,7 @@ const Stage := preload("res://scripts/stage.gd")
 const High := preload("res://scripts/high.gd")
 const NpcTalk := preload("res://scripts/npc_talk.gd")
 const NpcMemory := preload("res://scripts/npc_memory.gd")
+const StreetEvents := preload("res://scripts/street_events.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
@@ -1269,6 +1270,8 @@ func _update_zone() -> void:
 	if z != "" and z != zone:
 		zone = z
 		SessionLog.write("quartier", "%s (jour %d, %02d:%02d)" % [z, day, int(minutes) / 60, int(minutes) % 60])
+		if camp.rep_of(z) != 0:
+			ui.toast("%s : %s." % [Transit.station_name(z), Campaign.rep_label(camp.rep_of(z))], 4.0)
 		world.set_zone(z)
 		_update_cue()
 		zone_changed.emit(z, Transit.station_name(z))
@@ -3595,6 +3598,8 @@ func _do(action: String) -> void:
 			_dette_choice(arg)
 		"shop":
 			_shop_buy(arg, int(arg2))
+		"street":
+			_street_choice(arg, int(arg2))
 		"impr":
 			_imprevu_choice(arg, arg2, int(parts[3]) if parts.size() > 3 else 0)
 		"chair":
@@ -4263,6 +4268,7 @@ var _starve_t := 0.0
 var _needs_shown := ""
 var _needs_warned := {"faim": false, "fatigue": false}
 var _shop_name := ""
+var _shop_zone := ""
 
 const SHOPS := {
 	"cafe": {"text": "Le comptoir sent le café brûlé. Les conversations baissent d'un ton quand tu entres.", "items": [
@@ -4293,6 +4299,81 @@ const SHOP_RUMORS := [
 	"« Les loyers montent. Ceux qui ne suivent pas, on ne les revoit plus. »",
 	"« Le gérant de l'épicerie dort avec une batte sous le comptoir. Il en parle trop. »",
 ]
+
+
+# ---------- événements de rue : environ un par jour, jamais deux fois le même de suite ----------
+
+var _street_t := 0.0
+
+
+func _check_street_event() -> void:
+	if day < 2 or int(camp.street["day"]) == day or finished or epilogue or busy or _menus_open() or not _rob.is_empty():
+		_street_t = 0.0 if int(camp.street["day"]) == day else _street_t
+		return
+	var hour := minutes / 60.0
+	if hour < 9.0 or hour >= 21.0 or _inside_poi("studio") or camp.last_evening(day, minutes) or str(camp.opening["dette"]) == "offered":
+		return
+	_street_t += 0.5
+	if _street_t < 75.0 + float((day * 37) % 60):          # entre 75 s et 135 s dehors, libre, avant qu'il arrive quelque chose
+		return
+	_street_t = 0.0
+	camp.street["seq"] = int(camp.street["seq"]) + 1
+	var id := StreetEvents.pick(camp.act, camp.heat_of(zone), str(camp.street["last"]), day * 131 + int(camp.street["seq"]))
+	if id == "":
+		return
+	camp.street["day"] = day
+	camp.street["last"] = id
+	_street_dialog(id)
+
+
+func _street_dialog(id: String) -> void:
+	var e: Dictionary = StreetEvents.EVENTS[id]
+	var ch: Array = []
+	var i := 0
+	for c in e["choices"]:
+		ch.append({"label": str(c["label"]), "do": "street:%s:%d" % [id, i]})
+		i += 1
+	GameSettings.play_sfx("nope")
+	open_dialog(str(e["title"]), str(e["text"]), ch, false)
+
+
+func _street_choice(id: String, idx: int) -> void:
+	if not StreetEvents.EVENTS.has(id) or idx < 0 or idx >= (StreetEvents.EVENTS[id]["choices"] as Array).size():
+		return
+	var c: Dictionary = StreetEvents.EVENTS[id]["choices"][idx]
+	var fx: Dictionary = c["fx"]
+	var said := str(c["after"])
+	if bool(fx.get("control", false)):
+		var carried := inventory.count("brume")
+		if carried >= Balance.CONTROL_CARRY:
+			camp.take(Balance.CONTROL_SEIZE, -1)
+			_sync_stock()
+			said = "L'agent fouille ton sac. Il en sort des sachets, regarde son collègue, et en saisit %d. « On se reverra. »" % Balance.CONTROL_SEIZE
+			camp.add_heat(zone, 20)
+			camp.add_rep(zone, -4)
+		else:
+			said = "L'agent examine tes papiers sans un mot, te rend le tout. « Circulez. » Ton cœur met longtemps à se calmer."
+			camp.add_rep(zone, 1)
+	if fx.has("money"):
+		camp.money += int(fx["money"])
+	if fx.has("rep"):
+		camp.add_rep(zone, int(fx["rep"]))
+	if fx.has("heat"):
+		if int(fx["heat"]) > 0:
+			camp.add_heat(zone, int(fx["heat"]))
+		else:
+			camp.heat[zone] = maxi(0, camp.heat_of(zone) + int(fx["heat"]))
+	if fx.has("health"):
+		health = clampf(health + float(fx["health"]), 1.0, MAX_HEALTH)         # jamais mortel : un coup fait mal, pas plus
+		health_changed.emit(health)
+	if bool(fx.get("ignore", false)):
+		camp.street["ignored"] = int(camp.street["ignored"]) + 1
+		camp.decide("evt_%s_ignore" % id, day, "Tu es passé sans aider.")
+	else:
+		camp.decide("evt_%s_%d" % [id, idx], day, "Tu as agi.")
+	if said != "":
+		ui.toast(said, 8.0)
+	SessionLog.write("rue", "%s : choix %d (%s)" % [id, idx, zone])
 
 
 func _update_needs() -> void:
@@ -4329,6 +4410,7 @@ func _shop_open(id: String) -> String:
 	if sf.is_empty() or not SHOPS.has(str(sf["type"])):
 		return ""
 	_shop_name = str(sf["name"])
+	_shop_zone = str(sf["zone"])
 	_shop_dialog(str(sf["type"]))
 	return "shop"
 
@@ -4340,7 +4422,7 @@ func _shop_dialog(type: String) -> void:
 	for it in d["items"]:
 		var label := str(it["name"])
 		if int(it["price"]) > 0:
-			label += " (%d €)" % int(it["price"])
+			label += " (%d €)" % camp.price_with_rep(_shop_zone, int(it["price"]))
 		ch.append({"label": label, "do": "shop:%s:%d" % [type, i]})
 		i += 1
 	ch.append({"label": "Ressortir.", "do": "close"})
@@ -4351,7 +4433,7 @@ func _shop_buy(type: String, idx: int) -> void:
 	if not SHOPS.has(type) or idx < 0 or idx >= (SHOPS[type]["items"] as Array).size():
 		return
 	var it: Dictionary = SHOPS[type]["items"][idx]
-	var price := int(it["price"])
+	var price := camp.price_with_rep(_shop_zone, int(it["price"]))
 	if price > 0:
 		if camp.would_breach(price):
 			ui.toast("Tu ne peux pas te le permettre sans passer sous ton découvert.", 4.0)
@@ -4716,7 +4798,7 @@ var _said_memory := {}
 
 func _talk_context() -> Dictionary:
 	return {"hour": minutes / 60.0, "dette": str(camp.opening["dette"]), "heat": camp.heat_of(zone), "act": camp.act,
-		"malo_grave": camp.malo_grave(), "windows": camp.windows_broken.size(), "customers": camp.customers}
+		"malo_grave": camp.malo_grave(), "windows": camp.windows_broken.size(), "customers": camp.customers, "ignored": int(camp.street["ignored"])}
 
 
 func npc_next_line(id: String) -> String:
@@ -5927,6 +6009,7 @@ func _process(delta: float) -> void:
 		_check_events()
 		_check_first_outing()
 		_check_dette()
+		_check_street_event()
 		_update_needs()
 		_update_strong_moments()
 	world.follow(player.global_position)
