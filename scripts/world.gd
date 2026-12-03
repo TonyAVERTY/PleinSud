@@ -1921,9 +1921,11 @@ func _laverie_rest(teal: Color, fr: Color) -> void:
 		box(self, Vector3(12.8, 0.5, 8.0), Vector3(1.6, 0.1, 0.4), Color(0.4, 0.28, 0.15), false)
 		box(self, Vector3(12.2, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
 		box(self, Vector3(13.4, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
+	solid_box(Vector3(12.8, 0.45, 8.15), Vector3(1.7, 0.9, 0.5))             # banc : on ne le traverse plus
 	for px in [6.8, 15.9]:
 		cyl(self, Vector3(px, 0.3, 8.3), 0.25, 0.6, Color(0.5, 0.28, 0.2))
 		ball(self, Vector3(px, 0.75, 8.3), 0.3, Color(0.2, 0.52, 0.28))
+		solid_box(Vector3(px, 0.5, 8.3), Vector3(0.55, 1.0, 0.55))             # pot et arbuste
 	box(self, Vector3(10.2, 0.045, 7.7), Vector3(6.6, 0.004, 2.0), Color(1.0, 0.88, 0.6), false, 0.5, 0.14)
 	omni(Vector3(10.2, 2.2, 7.6), Color(1.0, 0.92, 0.75), 1.2, 7.0)
 
@@ -1935,6 +1937,7 @@ func _bus_stop() -> void:
 	var dark := Color(0.15, 0.17, 0.2)
 	if model(self, "res://assets/props/abribus.glb", Vector3(cx, 0, z), PI, 70.0) != null:
 		solid_box(Vector3(cx, 1.2, z - 0.7), Vector3(3.3, 2.4, 0.06))      # dos vitré
+		solid_box(Vector3(cx, 0.45, z - 0.4), Vector3(2.3, 0.9, 0.45))     # banc de l'abribus
 		omni(Vector3(cx + 1.2, 2.2, z + 0.5), Color(0.75, 0.95, 1.0), 0.9, 6.0)
 		_bus_totem()
 		return
