@@ -472,8 +472,8 @@ func _missions_view() -> Array:
 func _daily_view() -> Array:
 	camp.ensure_daily(day)
 	var out: Array = []
-	for t in camp.daily["tasks"]:
-		out.append({"text": str(t["text"]), "done": camp.task_done(t, day)})
+	for tg in camp.daily["tasks"]:
+		out.append({"text": str(tg["text"]), "done": camp.task_done(tg, day)})
 	return out
 
 
@@ -2996,8 +2996,8 @@ func _epi_balcony_scene() -> void:
 
 
 func _epi_chair(which: String) -> void:
-	var t := "Tu t'assois face à la mer. Le dossier d'à côté reste vide, tourné vers le même horizon." if which == "mine" else "Le bois est encore tiède. Tu restes longtemps comme ça, la main sur le dossier."
-	_play_cards([{"title": "", "text": t}], func(): _show_ending(2))
+	var tg := "Tu t'assois face à la mer. Le dossier d'à côté reste vide, tourné vers le même horizon." if which == "mine" else "Le bois est encore tiède. Tu restes longtemps comme ça, la main sur le dossier."
+	_play_cards([{"title": "", "text": tg}], func(): _show_ending(2))
 
 
 func _show_ending(id: int) -> void:
@@ -3695,6 +3695,15 @@ func _do(action: String) -> void:
 			if arg == "run":
 				camp.customers["laverie"]["trust"] = maxf(0.0, float(camp.customers["laverie"]["trust"]) - 5.0)
 			ui.toast("La patrouille te laisse partir, pour cette fois. Ils ont noté ton visage.", 7.0)
+		"police_witness":
+			camp.customers["laverie"]["trust"] = clampf(float(camp.customers["laverie"]["trust"]) + (6.0 if arg == "thanks" else -10.0), 0.0, 100.0)
+			camp.decide("police_witness_reply_" + arg, day, "Ta réponse à Loïc après son interrogatoire : %s." % ("merci" if arg == "thanks" else "reproche"))
+			ui.toast("Loïc : « %s »" % ("Entre nous, ça reste ici." if arg == "thanks" else "Je fais ce que je peux, hein."), 5.0)
+		"police_inc":
+			_add_minutes(10.0 if arg == "run" else 20.0)
+			if arg == "run":
+				camp.customers["laverie"]["trust"] = maxf(0.0, float(camp.customers["laverie"]["trust"]) - 5.0)
+			ui.toast("La patrouille te laisse partir, pour cette fois. Ils ont noté ton visage.", 7.0)
 		"police_ctrl":
 			var carry := inventory.count("brume")
 			var res := camp.police_control(carry, day)
@@ -4057,29 +4066,29 @@ func map_target_poi() -> Dictionary:
 
 
 func map_route_legs() -> Array:
-	var t := map_target_poi()
-	if t.is_empty() or t["zone"] == zone:
+	var tg := map_target_poi()
+	if tg.is_empty() or tg["zone"] == zone:
 		return []
-	return Transit.route(zone, str(t["zone"]))
+	return Transit.route(zone, str(tg["zone"]))
 
 
 func map_target_leg_poi() -> String:
 	# repère vers un autre quartier : on guide d'abord jusqu'à la bouche de métro d'ici
-	var t := map_target_poi()
-	if not t.is_empty() and t["zone"] != zone and not world.poi("metro_" + zone).is_empty():
+	var tg := map_target_poi()
+	if not tg.is_empty() and tg["zone"] != zone and not world.poi("metro_" + zone).is_empty():
 		return "metro_" + zone
 	return ""
 
 
 func _route_dest() -> Vector3:
-	var t := map_target_poi()
-	if t.is_empty():
+	var tg := map_target_poi()
+	if tg.is_empty():
 		return Vector3.INF
-	if t["zone"] == zone:
-		var sp := _mission_spot_point(str(t["id"]))
-		if sp != Vector3.INF and _inside_poi(str(t["id"])):
+	if tg["zone"] == zone:
+		var sp := _mission_spot_point(str(tg["id"]))
+		if sp != Vector3.INF and _inside_poi(str(tg["id"])):
 			return sp
-		return t["door"]
+		return tg["door"]
 	var m: Dictionary = world.poi("metro_" + zone)
 	return m["door"] if not m.is_empty() else Vector3.INF
 
@@ -4107,33 +4116,33 @@ func map_distance() -> float:
 
 
 func map_guidance() -> String:
-	var t := map_target_poi()
-	if t.is_empty():
+	var tg := map_target_poi()
+	if tg.is_empty():
 		return ""
 	var d := map_distance()
 	var mid := camp.mission_active()
 	var mstep := camp.mission_step(mid)
-	if not mstep.is_empty() and mstep["poi"] == t["id"]:
-		if t["zone"] == zone and _inside_poi(str(t["id"])):
+	if not mstep.is_empty() and mstep["poi"] == tg["id"]:
+		if tg["zone"] == zone and _inside_poi(str(tg["id"])):
 			return "Mission : %s" % mstep["text"]
-		var g := _guidance_core(t, d)
+		var g := _guidance_core(tg, d)
 		return "Mission : %s\n%s" % [mstep["text"], g]
 	var cst := camp.contract_step()
-	if not cst.is_empty() and _contract_poi(str(cst["target"])) == t["id"]:
-		return "Contrat : %s\n%s" % [contract_text(), _guidance_core(t, d)]
-	return _guidance_core(t, d)
+	if not cst.is_empty() and _contract_poi(str(cst["target"])) == tg["id"]:
+		return "Contrat : %s\n%s" % [contract_text(), _guidance_core(tg, d)]
+	return _guidance_core(tg, d)
 
 
-func _guidance_core(t: Dictionary, d: float) -> String:
-	if t["zone"] == zone:
+func _guidance_core(tg: Dictionary, d: float) -> String:
+	if tg["zone"] == zone:
 		if d >= 0.0 and d < 2.5:
-			return "Tu es devant : %s." % t["name"]
-		return "%s · %d m" % [t["name"], int(round(maxf(d, 0.0)))]
+			return "Tu es devant : %s." % tg["name"]
+		return "%s · %d m" % [tg["name"], int(round(maxf(d, 0.0)))]
 	var legs := map_route_legs()
-	var zn := Transit.station_name(str(t["zone"]))
+	var zn := Transit.station_name(str(tg["zone"]))
 	if legs.is_empty():
-		return "%s est à %s : pas de liaison en métro d'ici." % [t["name"], zn]
-	return "%s (%s) : métro %s à %d m. %s" % [t["name"], zn, Transit.station_name(zone), int(round(maxf(d, 0.0))), Transit.route_text(legs)]
+		return "%s est à %s : pas de liaison en métro d'ici." % [tg["name"], zn]
+	return "%s (%s) : métro %s à %d m. %s" % [tg["name"], zn, Transit.station_name(zone), int(round(maxf(d, 0.0))), Transit.route_text(legs)]
 
 
 func _recommended_ride(options: Array) -> int:
@@ -4237,7 +4246,6 @@ var _appart_door := Vector3.INF
 
 
 func _laptop_menu() -> void:
-	var now := Campaign.abs_time(day, minutes)
 	var lines: Array = ["Solde : %s." % Campaign.fmt(camp.money)]
 	lines.append("Plants : %d emplacement(s) au total." % camp.total_slots())
 	if camp.power_cost() > 0:
@@ -4498,8 +4506,8 @@ func evening_recap_text() -> String:
 	lines.append("Ventes : %d · chiffre du jour : %s." % [int(st.get("sales", 0)), Campaign.fmt(camp.earned_today)])
 	var now := Campaign.abs_time(day, minutes)
 	var growing := camp.growing_count("studio") + camp.growing_count("placard") + camp.growing_count("appart")
-	var ready := (1 if camp.pot_ready(now) else 0) + camp.ready_count("studio", now) + camp.ready_count("placard", now) + camp.ready_count("appart", now)
-	lines.append("Plants : %d en culture, %d prêt(s) à récolter." % [growing, ready])
+	var ripe := (1 if camp.pot_ready(now) else 0) + camp.ready_count("studio", now) + camp.ready_count("placard", now) + camp.ready_count("appart", now)
+	lines.append("Plants : %d en culture, %d prêt(s) à récolter." % [growing, ripe])
 	var hot: Array = []
 	for z in camp.heat:
 		if int(camp.heat[z]) >= 20:
@@ -4607,16 +4615,16 @@ func _contract_targets(id: String) -> Array:
 	var zones: Array = []
 	var prev_zone := ""
 	for st in Contracts.steps_of(id):
-		var t := str(st["target"])
-		if t.begins_with("spot:"):
-			var sid := t.trim_prefix("spot:")
+		var tg := str(st["target"])
+		if tg.begins_with("spot:"):
+			var sid := tg.trim_prefix("spot:")
 			var p: Dictionary = world.poi(str(CONTRACT_SPOT_POI.get(sid, sid)))
-			targets.append(t)
+			targets.append(tg)
 			names.append(str(p.get("name", sid)))
 			zones.append(Transit.station_name(str(p.get("zone", "gares"))))
 			prev_zone = str(p.get("zone", ""))
 			continue
-		var types := t.trim_prefix("store:").split(",")
+		var types := tg.trim_prefix("store:").split(",")
 		var cands: Array = []
 		var elsewhere: Array = []
 		for sf in world.storefronts:
@@ -4684,8 +4692,8 @@ func _contract_target_spot() -> String:
 	var st := camp.contract_step()
 	if st.is_empty():
 		return ""
-	var t := str(st["target"])
-	return t.trim_prefix("spot:") if t.begins_with("spot:") else t
+	var tg := str(st["target"])
+	return tg.trim_prefix("spot:") if tg.begins_with("spot:") else tg
 
 
 func _contract_verb(spot_id: String) -> String:
@@ -5023,17 +5031,17 @@ func _show_map_full(selected: String) -> void:
 				var q: Dictionary = p.duplicate()
 				q["zone_name"] = Transit.station_name(z)
 				pois.append(q)
-	var t := map_target_poi()
-	if not t.is_empty() and not pois.any(func(q): return q["id"] == t["id"]):
-		var q2: Dictionary = t.duplicate()
-		q2["zone_name"] = Transit.station_name(str(t["zone"])) + " (à découvrir)"
+	var tg := map_target_poi()
+	if not tg.is_empty() and not pois.any(func(q): return q["id"] == tg["id"]):
+		var q2: Dictionary = tg.duplicate()
+		q2["zone_name"] = Transit.station_name(str(tg["zone"])) + " (à découvrir)"
 		pois.append(q2)                      # le lieu suivi reste consultable même si son quartier est encore grisé
 	var marks := {}
-	if not t.is_empty():
-		marks[str(t["zone"])] = [{"text": str(t["name"]), "color": Color("#F5B840")}]
+	if not tg.is_empty():
+		marks[str(tg["zone"])] = [{"text": str(tg["name"]), "color": Color("#F5B840")}]
 	ui.show_map_full({"zone_name": Transit.station_name(zone), "here": zone, "discovered": camp.map_discovered.duplicate(), "heat": camp.heat.duplicate(),
 		"pois": pois, "target": camp.map_target, "selected": selected if selected != "" else camp.map_target,
-		"route": map_route_legs(), "highlight": str(t.get("zone", "")) if not t.is_empty() and t["zone"] != zone else "",
+		"route": map_route_legs(), "highlight": str(tg.get("zone", "")) if not tg.is_empty() and tg["zone"] != zone else "",
 		"marks": marks, "guidance": map_guidance()})
 
 
@@ -5454,16 +5462,16 @@ func _deliver_effects(k: String, res: Dictionary, announce: bool) -> void:
 		var extra := int(round(gain * 0.15))
 		camp.money += extra
 		gain += extra
-	var t := "Vente conclue : +%s. %s : « %s »" % [Campaign.fmt(gain), o["name"], res["review"]]
+	var tg := "Vente conclue : +%s. %s : « %s »" % [Campaign.fmt(gain), o["name"], res["review"]]
 	# Les gestes de Malo (carnet, coche) sont joués à l'écran : plus de texte qui les décrit.
 	if str(res.get("malo", "")) != "":
 		_malo_gesture("g_notebook", "notebook")
 	if announce:
 		GameSettings.play_sfx("sale")
 		if k != "malo" and client_smoke_enabled and world.actor(k) != null and _roll(CLIENT_SMOKE_CHANCE):
-			_client_smoke(k, t)                    # il fume d'abord, il donne son avis après
+			_client_smoke(k, tg)                    # il fume d'abord, il donne son avis après
 		else:
-			ui.toast(_gull(t), 8.0)
+			ui.toast(_gull(tg), 8.0)
 	if res.get("ask", false):
 		ui.notify_message()
 
