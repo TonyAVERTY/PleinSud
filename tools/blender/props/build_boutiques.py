@@ -191,21 +191,132 @@ def cafe():
 
 
 # ---------- librairie ----------
+# Livres générés : dos illustrés (titre vertical, auteur, filets, logo d'éditeur) et couvertures de présentation (titres inventés).
+BOOK_TITLES = [("LA MARÉE", "A. Le Goff", (0.12, 0.28, 0.45)), ("RENNES 1900", "Atlas illustré", (0.55, 0.12, 0.12)),
+               ("LES PIERRES", "M. Kerbrat", (0.2, 0.35, 0.22)), ("NUIT BLANCHE", "L. Dubois", (0.08, 0.08, 0.12)),
+               ("CUISINE BRETONNE", "Recettes", (0.85, 0.65, 0.2)), ("LE SUD", "Roman", (0.9, 0.45, 0.15)),
+               ("POÈMES", "Recueil", (0.45, 0.2, 0.4)), ("VOYAGER", "Guide", (0.1, 0.5, 0.55)),
+               ("L'ÎLE", "Roman", (0.3, 0.45, 0.65)), ("HISTOIRE", "Tome II", (0.4, 0.28, 0.15)),
+               ("POLAR", "Série noire", (0.15, 0.15, 0.15)), ("LE JARDIN", "Manuel", (0.35, 0.55, 0.25))]
+SP_W, SP_H, CV_W, CV_H, ST_W = 64, 320, 192, 288, 32       # dos, couverture, bande (côtés et pages)
+
+
+def book_texture(i, cover):
+    from PIL import Image, ImageDraw, ImageFont
+    import os
+    title, author, col = BOOK_TITLES[i % len(BOOK_TITLES)]
+    path = os.path.join(CACHE, "livre_%s_%d.png" % ("couv" if cover else "dos", i))
+    if os.path.exists(path):
+        return path
+    c = tuple(int(v * 255) for v in col)
+    light = sum(col) / 3 > 0.5
+    ink = (30, 30, 30) if light else (245, 235, 205)
+    bold = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+    reg = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+    w, h = (CV_W, CV_H) if cover else (SP_W, SP_H)
+    im = Image.new("RGB", (w + ST_W, h), (240, 232, 210))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w - 1, h], fill=c)
+    d.rectangle([w, 0, w + ST_W // 2 - 1, h], fill=c)                           # bande de la couverture
+    if cover:
+        d.rectangle([10, 10, w - 11, h - 11], outline=ink, width=2)
+        size = 30
+        while ImageFont.truetype(bold, size).getlength(title) > w - 30:
+            size -= 2
+        d.text((w / 2, 60), title, font=ImageFont.truetype(bold, size), fill=ink, anchor="mm")
+        d.ellipse([w / 2 - 45, 115, w / 2 + 45, 205], fill=tuple(min(255, int(v * 0.55 + 90)) for v in c), outline=ink, width=2)
+        d.polygon([(20, 250), (w / 2 - 10, 190), (w / 2 + 25, 235), (w - 25, 175), (w - 20, 250)], fill=tuple(int(v * 0.6) for v in c))
+        d.text((w / 2, h - 28), author, font=ImageFont.truetype(reg, 15), fill=ink, anchor="mm")
+    else:
+        d.rectangle([0, 14, w, 20], fill=(212, 175, 90))
+        d.rectangle([0, h - 62, w, h - 56], fill=(212, 175, 90))
+        d.ellipse([w / 2 - 11, h - 44, w / 2 + 11, h - 22], outline=ink, width=2)
+        txt = Image.new("RGBA", (h - 110, w), (0, 0, 0, 0))
+        td = ImageDraw.Draw(txt)
+        size = 26
+        while ImageFont.truetype(bold, size).getlength(title) > h - 130 and size > 10:
+            size -= 2
+        td.text(((h - 110) / 2, w * 0.36), title, font=ImageFont.truetype(bold, size), fill=ink, anchor="mm")
+        td.text(((h - 110) / 2, w * 0.76), author, font=ImageFont.truetype(reg, 13), fill=ink, anchor="mm")
+        txt = txt.rotate(-90, expand=True)
+        im.paste(txt, (0, 28), txt)
+    im.save(path)
+    return path
+
+
+def book(x, y, z, w, h, d, i, cover=False, yaw=0.0, tilt=0.0):
+    """Livre debout (base au centre en x, y, z). Dos vers la rue (+z), ou couverture vers la rue (cover=True : w = largeur de la couverture)."""
+    aw = (CV_W if cover else SP_W) + ST_W
+    material = mat("Livre_%s_%d" % ("couv" if cover else "dos", i), image=book_texture(i, cover), rough=0.6)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        px, py, pz = v.co.x * w, v.co.y * d, v.co.z * h + h / 2
+        py, pz = py * math.cos(tilt) - pz * math.sin(tilt), py * math.sin(tilt) + pz * math.cos(tilt)      # inclinaison vers l'arrière
+        px, py = px * math.cos(yaw) - py * math.sin(yaw), px * math.sin(yaw) + py * math.cos(yaw)
+        v.co = Vector((px, py, pz)) + g(x, y, z)
+    ob = _new_obj("livre", bm, material, "full")
+    me = ob.data
+    lay = me.uv_layers.active or me.uv_layers.new(name="UVMap")
+    fw = (aw - ST_W) / aw
+    for poly in me.polygons:
+        n = poly.normal
+        front = n.y < -0.5 and abs(n.x) < 0.6                                   # +z du jeu = -y de Blender
+        li0 = poly.loop_indices
+        for li in li0:
+            co = me.vertices[me.loops[li].vertex_index].co - g(x, y, z)
+            if front:
+                u = (co.x * math.cos(-yaw) - co.y * math.sin(-yaw)) / w + 0.5
+                lay.data[li].uv = (min(1.0, max(0.0, u)) * fw, min(1.0, max(0.0, co.z / h)))
+            elif abs(n.x) > 0.6 and not cover:                                    # plats de la couverture : couleur du livre
+                lay.data[li].uv = (fw + 0.25 * (1 - fw), 0.5)
+            else:
+                lay.data[li].uv = (fw + 0.75 * (1 - fw), 0.5)                     # tranche : pages crème
+    return ob
+
+
+def books(x, y, z, w, d):
+    """Une tablette de livres : dos alignés, hauteurs et épaisseurs variées, un livre couché ou penché de temps en temps."""
+    px = x - w / 2 + 0.04
+    while True:
+        th = random.choice([0.025, 0.03, 0.035, 0.045, 0.055])
+        hgt = random.choice([0.2, 0.23, 0.26, 0.3, 0.33])
+        if px + th > x + w / 2 - 0.03:
+            break
+        r = random.random()
+        i = random.randrange(len(BOOK_TITLES))
+        if r < 0.07:
+            px += 0.05                                                              # trou entre deux livres
+            continue
+        if r < 0.12 and px + 0.3 < x + w / 2 - 0.04:                                  # petite pile couchée : dos vers la rue
+            for k in range(3):
+                book(px + 0.12, y + k * 0.035, z, 0.24, 0.035, 0.2, (i + k) % len(BOOK_TITLES), yaw=0.0).rotation_euler = (0, 0, 0)
+            px += 0.26
+            continue
+        tilt = random.uniform(0.0, 0.16) if r > 0.93 else 0.0
+        book(px + th / 2, y, z, th, hgt, random.uniform(0.17, 0.22), i, yaw=random.uniform(-0.02, 0.02), tilt=tilt)
+        px += th + 0.002
+
+
 def librairie():
     fresh()
     shell(mat("Sol_librairie", tex="WoodFloor051", tint=(0.85, 0.72, 0.6), uv=1.8), mat("Mur_librairie", tex="PaintedPlaster017", tint=(0.92, 0.95, 0.9), uv=2.0))
     wood = mat("Bois_librairie", tex="Wood051", tint=(1.4, 1.2, 1.0), uv=1.2)
-    books = lambda x, y, z, w, d: stock(["book_encyclopedia_set_01", "book_encyclopedia_set_01"], x, y, z, w, tris=500, hscale=1.0)
     shelf_unit(0.0, -1.9, 2.3, 0.3, 2.4, 6, books, wood)
     shelf_unit(-W + 0.18, -0.9, 1.3, 0.3, 2.2, 5, books, wood)
+    # table des nouveautés : couvertures présentées sur des piles, un livre ouvert à plat
     box("table_nouveautes", (0.3, 0.4, -0.7), (1.2, 0.8, 0.7), wood, 0.01)
-    for i in range(3):
-        ph("book_encyclopedia_set_01", -0.05 + i * 0.35, 0.8, -0.78, rot=random.uniform(-0.3, 0.3), fit=("x", 0.34), tris=700)
-    for i in range(3):
-        ph("binder_notebook", -0.05 + i * 0.35, 0.8, -0.55, rot=random.uniform(-0.3, 0.3), fit=("x", 0.3), tris=600)
-    ph("postcard_set_01", 0.85, 0.8, -0.7, fit=("x", 0.3), tris=500)
-    ph("stationery_supplies", 0.95, 0.8, -0.5, fit=("x", 0.2), tris=800)
-    ph("desk_lamp_arm_01", 0.7, 0.8, -0.9, rot=0.5, fit=("y", 0.45), tris=2000)
+    for k in range(4):
+        x = -0.1 + k * 0.27
+        for j in range(3):
+            book(x, 0.8 + j * 0.03, -0.55, 0.19, 0.03, 0.26, k + j, cover=False, yaw=0.0)     # piles de livres couchés
+        book(x, 0.89, -0.62, 0.17, 0.25, 0.022, 4 + k, cover=True, tilt=0.35)                  # exemplaire présenté, penché
+    ph("postcard_set_01", 0.88, 0.8, -0.7, fit=("x", 0.3), tris=500)
+    ph("stationery_supplies", 0.97, 0.8, -0.5, fit=("x", 0.2), tris=800)
+    ph("desk_lamp_arm_01", 0.7, 0.8, -0.95, rot=0.5, fit=("y", 0.45), tris=2000)
+    # couvertures face à la rue sur une tablette du fond
+    for k in range(5):
+        book(-0.55 + k * 0.28, 1.8, -D + 0.14, 0.2, 0.28, 0.025, 6 + k, cover=True, tilt=0.12)
     join_by_material()
     export("boutique_librairie")
 

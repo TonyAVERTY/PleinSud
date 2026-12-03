@@ -88,6 +88,7 @@ posés et allégés par `tools/blender/props/phlib.py` (téléchargement : `tool
 Modèles utilisés : CashRegister_01, croissant, carrot_cake, strawberry_chocolate_cake, hamburger_buns, wicker_basket_01, wooden_crate_01,
 food_apple_01, lemon, yellow_onion, bananas, wine_bottles_01, russian_food_cans_01, long_life_food, multi_cleaner_bottle,
 all_purpose_cleaner, tea_set_01, brass_pot_01, vintage_electric_kettle, painted_wooden_stool, WoodenChair_01, potted_plant_02,
-book_encyclopedia_set_01, postcard_set_01, stationery_supplies, desk_lamp_arm_01.
+postcard_set_01, stationery_supplies, desk_lamp_arm_01.
 
 Pharmacie : les boîtes de médicaments et flacons sont générés par `tools/blender/props/build_boutiques.py` (noms de produits fictifs, textures dessinées avec Pillow) ; seule la caisse enregistreuse vient de Poly Haven.
+Librairie : les livres (dos et couvertures, titres fictifs) sont générés par `tools/blender/props/build_boutiques.py` ; Poly Haven fournit seulement les cartes postales, la papeterie, la lampe et la caisse.
