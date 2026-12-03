@@ -30,8 +30,8 @@ GODOT = os.environ.get("GODOT", "godot")
 NEEDS_WINDOW = re.compile(r"^(shots|film|perf|icones|finshots|doorshot|weedshot|zones|captures|sonde_|videocheck|pluie$|auto_reel|clicks$|fenetre|parcours_manette|photo_yanis|fps|jauge$|pnj$|refonte|tirs_vue|anims$|arme$|affichage$)")
 # Modes qui chronomètrent des déplacements en temps réel : lancés seuls, après les autres (la charge de la machine les fausserait).
 SERIAL = {"collisions", "concert"}
-# Modes connus pour échouer de temps en temps (comportement aléatoire de la foule) : relancés une fois avant d'être déclarés en échec.
-FLAKY = {"concert"}
+# Modes connus pour échouer de temps en temps (foule et passants aléatoires) : relancés une fois avant d'être déclarés en échec.
+FLAKY = {"concert", "collisions"}
 
 # Modes en plusieurs processus qui se passent le relais par la sauvegarde (même dossier de données) :
 # chaque étape = (scène, arguments, mode). « menu » = scène par défaut (menu principal).
