@@ -5,7 +5,9 @@
 import sys, os, math, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proplib import *
-from proplib import _new_obj, _mats, _imgs
+from proplib import _new_obj, _mats, _imgs, CACHE
+import bmesh
+from mathutils import Vector
 from phlib import ph, reset_ph
 
 W, D, H = 1.2, 2.1, 2.6
@@ -209,17 +211,108 @@ def librairie():
 
 
 # ---------- pharmacie ----------
+# Boîtes de médicaments : textures d'emballage fictives (noms inventés) dessinées ici, une boîte par face avant.
+MED_NAMES = [("DOLIPAX", "500 mg · 16 comprimés", (0.15, 0.55, 0.35)), ("VITAFORT", "Vitamine C · 30 gélules", (0.95, 0.6, 0.1)),
+             ("ARNICA+", "Gel · tube de 50 g", (0.45, 0.3, 0.7)), ("RHINOSPRAY", "Solution nasale · 20 ml", (0.2, 0.55, 0.85)),
+             ("SIROPHAR", "Sirop contre la toux", (0.8, 0.2, 0.25)), ("IBUPROMAX", "400 mg · 12 comprimés", (0.9, 0.35, 0.15)),
+             ("MAGNESIA", "Magnésium · 60 comprimés", (0.2, 0.7, 0.7)), ("PANSOFIX", "Pansements · 20 unités", (0.85, 0.45, 0.6))]
+MED_W, MED_H = 256, 320
+
+
+def med_texture(i):
+    from PIL import Image, ImageDraw, ImageFont
+    import os
+    name, sub, col = MED_NAMES[i]
+    path = os.path.join(CACHE, "medbox_%d.png" % i)
+    if not os.path.exists(path):
+        c = tuple(int(v * 255) for v in col)
+        im = Image.new("RGB", (MED_W + 64, MED_H), (246, 246, 242))
+        d = ImageDraw.Draw(im)
+        d.rectangle([MED_W, 0, MED_W + 63, MED_H], fill=c)                        # bande unie : côtés, dessus, dessous
+        d.rectangle([0, 0, MED_W - 1, 70], fill=c)
+        d.rectangle([0, MED_H - 36, MED_W - 1, MED_H], fill=c)
+        bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        reg = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        size = 40
+        while ImageFont.truetype(bold, size).getlength(name) > MED_W - 24:
+            size -= 2
+        d.text((MED_W / 2, 36), name, font=ImageFont.truetype(bold, size), fill=(255, 255, 255), anchor="mm")
+        d.text((MED_W / 2, 118), sub, font=ImageFont.truetype(reg, 15), fill=(40, 40, 40), anchor="mm")
+        cx, cy, r = MED_W // 2, 195, 42                                           # croix de pharmacie
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=c, width=5)
+        d.rectangle([cx - 8, cy - 26, cx + 8, cy + 26], fill=c)
+        d.rectangle([cx - 26, cy - 8, cx + 26, cy + 8], fill=c)
+        d.text((MED_W / 2, MED_H - 18), "PHARMACIE · USAGE ORAL", font=ImageFont.truetype(reg, 12), fill=(255, 255, 255), anchor="mm")
+        im.save(path)
+    return path
+
+
+def med_box(x, y, z, w, h, d, i, yaw=0.0):
+    """Boîte de médicaments debout (base au centre en x, y, z), face illustrée vers la rue (+z)."""
+    material = mat("Boite_medicament_%d" % i, image=med_texture(i), rough=0.45)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co = Vector((v.co.x * w, v.co.y * d, v.co.z * h + h / 2))
+        v.co = Vector((v.co.x * math.cos(yaw) - v.co.y * math.sin(yaw), v.co.x * math.sin(yaw) + v.co.y * math.cos(yaw), v.co.z))
+        v.co += g(x, y, z)
+    ob = _new_obj("boite_medicament", bm, material, "full")
+    me = ob.data
+    lay = me.uv_layers.active or me.uv_layers.new(name="UVMap")
+    fw = MED_W / (MED_W + 64.0)
+    for poly in me.polygons:
+        front = poly.normal.y < -0.7                                              # +z du jeu = -y de Blender (avant lacet)
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co - g(x, y, z)
+            if front:
+                lay.data[li].uv = (min(1.0, max(0.0, (co.x * math.cos(-yaw) - co.y * math.sin(-yaw)) / w + 0.5)) * fw, min(1.0, max(0.0, co.z / h)))
+            else:
+                lay.data[li].uv = (0.96, 0.5)
+    return ob
+
+
+def flacon(x, y, z, k):
+    """Flacon de pilules : verre ambré, étiquette blanche, bouchon."""
+    amber = mat("Verre_ambre", color=(0.45, 0.2, 0.05), rough=0.15)
+    cyl("flacon", (x, y + 0.055, z), 0.034, 0.11, amber, "y", 16, 0.003)
+    cyl("etiquette", (x, y + 0.05, z), 0.0345, 0.06, mat("Etiquette_flacon", color=(0.95, 0.95, 0.93), rough=0.6), "y", 16)
+    cyl("bouchon", (x, y + 0.12, z), 0.035, 0.03, mat("Bouchon_flacon", color=(0.95, 0.95, 0.95) if k % 2 else (0.15, 0.55, 0.35), rough=0.4), "y", 16, 0.003)
+
+
+def meds(x, y, z, w, depth):
+    """Une tablette de médicaments : deux rangées de boîtes (devant et derrière), quelques flacons."""
+    for row, (dz, hs) in enumerate([(0.07, 1.0), (-0.05, 1.25)]):
+        px = x - w / 2 + 0.06
+        while True:
+            bw = random.uniform(0.07, 0.12)
+            if px + bw > x + w / 2 - 0.04:
+                break
+            if row == 0 and random.random() < 0.18:
+                flacon(px + 0.035, y, z + dz, random.randrange(4))
+                px += 0.08
+                continue
+            bh = random.uniform(0.14, 0.22) * hs
+            med_box(px + bw / 2, y, z + dz, bw, bh, random.uniform(0.045, 0.07), random.randrange(len(MED_NAMES)), random.uniform(-0.05, 0.05))
+            px += bw + 0.008
+
+
 def pharmacie():
     fresh()
     shell(mat("Sol_pharmacie", tex="Tiles107", tint=(0.95, 0.96, 0.96), uv=1.2), mat("Mur_pharmacie", color=(0.95, 0.97, 0.96), rough=0.6), (0.95, 0.98, 1.0))
     white = mat("Laque_blanche", color=(0.93, 0.94, 0.94), rough=0.25)
-    meds = lambda x, y, z, w, d: stock(["all_purpose_cleaner", "multi_cleaner_bottle", "multi_cleaner_bottle"], x, y, z, w, tris=450)
     shelf_unit(0.0, -1.9, 2.3, 0.3, 2.2, 6, meds, white)
     box("comptoir", (0.2, 0.5, -1.1), (1.6, 1.0, 0.5), white, 0.01)
     box("comptoir_vert", (0.2, 0.92, -0.85), (1.6, 0.1, 0.01), mat("Liseré_vert", color=(0.1, 0.6, 0.3), rough=0.4), 0.0)
     ph("CashRegister_01", 0.6, 1.0, -1.1, rot=math.pi, fit=("x", 0.34), tris=1500)
-    ph("all_purpose_cleaner", -0.2, 1.0, -1.1, fit=("y", 0.3), tris=700)
+    for k in range(5):                                                            # présentoir de comptoir
+        med_box(-0.35 + k * 0.12, 1.0, -1.05, 0.09, 0.15, 0.05, (k * 3) % len(MED_NAMES), random.uniform(-0.1, 0.1))
+    flacon(-0.55, 1.0, -1.0, 0)
+    flacon(-0.62, 1.0, -1.12, 1)
     shelf_unit(-W + 0.18, -0.6, 0.9, 0.3, 1.5, 4, meds, white)
+    # croix verte lumineuse au-dessus des étagères
+    gr = mat("Croix_pharmacie", color=(0.1, 0.8, 0.35), emit=(0.1, 0.9, 0.4), emit_strength=3.0)
+    box("croix_h", (0.0, 2.42, -D + 0.04), (0.5, 0.12, 0.03), gr, 0.0)
+    box("croix_v", (0.0, 2.42, -D + 0.04), (0.12, 0.5, 0.03), gr, 0.0)
     join_by_material()
     export("boutique_pharmacie")
 
