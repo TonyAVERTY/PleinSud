@@ -81,3 +81,11 @@ Les autres sons du jeu (cagettes, voix des passants, musique et chœur du concer
 
 ## Voix des personnages
 - `assets/voices/*.mp3` : voix françaises générées avec ElevenLabs (modèle eleven_v3, voix de la bibliothèque dont certaines premium, abonnement Creator, usage commercial autorisé), à partir des répliques du jeu (`tools/voices/manifest.json`) et de la distribution `tools/voices/voices.json`.
+
+## Intérieurs des commerces (assets/props/boutique_*.glb)
+Produits, caisse enregistreuse, tabourets, chaises, bouteilles, livres, fruits : modèles CC0 de Poly Haven (https://polyhaven.com),
+posés et allégés par `tools/blender/props/phlib.py` (téléchargement : `tools/blender/props/fetch_polyhaven.py`).
+Modèles utilisés : CashRegister_01, croissant, carrot_cake, strawberry_chocolate_cake, hamburger_buns, wicker_basket_01, wooden_crate_01,
+food_apple_01, lemon, yellow_onion, bananas, wine_bottles_01, russian_food_cans_01, long_life_food, multi_cleaner_bottle,
+all_purpose_cleaner, tea_set_01, brass_pot_01, vintage_electric_kettle, painted_wooden_stool, WoodenChair_01, potted_plant_02,
+book_encyclopedia_set_01, postcard_set_01, stationery_supplies, desk_lamp_arm_01.

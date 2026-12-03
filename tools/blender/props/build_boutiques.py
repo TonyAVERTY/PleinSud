@@ -6,12 +6,14 @@ import sys, os, math, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from proplib import *
 from proplib import _new_obj, _mats, _imgs
+from phlib import ph, reset_ph
 
 W, D, H = 1.2, 2.1, 2.6
 
 
 def fresh():
     reset()
+    reset_ph()
     _mats.clear()
     _imgs.clear()
     random.seed(11)
@@ -61,31 +63,63 @@ def products(x, y, z, w, depth, P, kind="boite"):
             box("paquet", (px, y + hgt / 2, z), (0.07, hgt, min(0.18, depth - 0.05)), m, 0.0)
 
 
+# ---------- produits : vrais modèles (Poly Haven, CC0) ----------
+# largeur approximative (m) d'une pièce posée sur une étagère, pour les aligner sans qu'elles se chevauchent
+SIZES = {"long_life_food": 0.5, "russian_food_cans_01": 0.2, "multi_cleaner_bottle": 0.12, "wine_bottles_01": 0.7,
+         "medical_box": 0.3, "plastic_container": 0.4, "book_encyclopedia_set_01": 0.5, "binder_notebook": 0.35,
+         "hamburger_buns": 0.42, "stationery_supplies": 0.32, "all_purpose_cleaner": 0.14}
+HEIGHTS = {"long_life_food": 0.24, "russian_food_cans_01": 0.12, "multi_cleaner_bottle": 0.23, "wine_bottles_01": 0.3,
+           "medical_box": 0.2, "plastic_container": 0.25, "book_encyclopedia_set_01": 0.26, "binder_notebook": 0.28,
+           "hamburger_buns": 0.1, "stationery_supplies": 0.12, "all_purpose_cleaner": 0.24}
+
+
+def stock(models, x, y, z, w, tris=450, hscale=1.45):
+    """Remplit une tablette (centre x, dessus y) de pièces réelles, de gauche à droite."""
+    px = x - w / 2 + 0.05
+    i = random.randrange(len(models))
+    while True:
+        m = models[i % len(models)]
+        i += 1
+        wd = SIZES[m] * hscale
+        if px + wd > x + w / 2 - 0.03:
+            break
+        fit = ("x", wd * 0.9) if m == "binder_notebook" else ("y", HEIGHTS[m] * hscale * random.uniform(0.9, 1.1))   # le classeur est plat : on le cale sur sa largeur
+        ph(m, px + wd / 2, y, z, rot=random.uniform(-0.08, 0.08), fit=fit, tris=tris)
+        px += wd + 0.015
+
+
+def heap(model, cx, y, cz, n, radius, fit_h, tris=300):
+    """Tas de fruits ou légumes (disposition en spirale) sur un plateau."""
+    for k in range(n):
+        a = k * 2.4
+        r = radius * math.sqrt((k + 0.5) / n)
+        ph(model, cx + math.cos(a) * r, y + (0.025 if k > n * 0.6 else 0.0), cz + math.sin(a) * r, rot=random.uniform(0, 6.28),
+           fit=("y", fit_h * random.uniform(0.9, 1.1)), tris=tris)
+
+
 # ---------- épicerie ----------
 def epicerie():
     fresh()
-    P = palette()
     wood = mat("Etagere_blanche", color=(0.88, 0.88, 0.86), rough=0.5)
     shell(mat("Sol_epicerie", tex="Tiles107", tint=(0.75, 0.76, 0.78), uv=1.0), mat("Mur_epicerie", tex="PaintedPlaster017", tint=(1.0, 0.98, 0.92), uv=2.0))
-    shelf_unit(-0.35, -1.85, 1.6, 0.4, 2.0, 5, lambda x, y, z, w, d: products(x, y, z, w, d, P), wood)
-    shelf_unit(-W + 0.22, -1.0, 1.2, 0.4, 1.8, 4, lambda x, y, z, w, d: products(x, y, z, w, d, P, "boite_ronde"), wood)
-    for b in bpy.context.scene.objects:
-        pass
+    shelf_unit(-0.35, -1.85, 1.6, 0.4, 2.0, 5, lambda x, y, z, w, d: stock(["long_life_food", "russian_food_cans_01", "multi_cleaner_bottle", "russian_food_cans_01"], x, y, z, w), wood)
+    shelf_unit(-W + 0.22, -1.0, 1.2, 0.4, 1.8, 4, lambda x, y, z, w, d: stock(["russian_food_cans_01", "long_life_food", "wine_bottles_01"], x, y, z, w), wood)
     # vitrine réfrigérée éclairée côté droit
     box("frigo", (W - 0.35, 1.0, -1.3), (0.6, 2.0, 0.65), mat("Frigo", color=(0.85, 0.86, 0.88), rough=0.3), 0.01)
     box("frigo_vitre", (W - 0.66, 1.05, -1.3), (0.02, 1.7, 0.55), mat("Vitre_frigo", color=(0.8, 0.9, 0.95), rough=0.03, alpha=0.3, double=True), 0.0)
     box("frigo_lumiere", (W - 0.36, 1.85, -1.3), (0.5, 0.02, 0.55), mat("Neon_frigo", color=(1, 1, 1), emit=(0.85, 0.95, 1.0), emit_strength=3.0), 0.0)
     for k in range(4):
-        products(W - 0.35, 0.3 + k * 0.42, -1.3, 0.5, 0.5, P, "bouteille")
-    # étal de fruits devant la vitrine, caisse
-    for k, c in enumerate([(0.95, 0.55, 0.1), (0.4, 0.7, 0.2), (0.85, 0.15, 0.12)]):
-        box("cagette", (-0.6 + k * 0.45, 0.62, -0.35), (0.4, 0.12, 0.3), mat("Cagette", color=(0.75, 0.6, 0.4), rough=0.8), 0.004)
-        fm = mat("Fruit_%d" % k, color=c, rough=0.4)
-        for i in range(8):
-            cyl("fruit", (-0.75 + k * 0.45 + (i % 4) * 0.1, 0.72, -0.42 + (i // 4) * 0.12), 0.045, 0.08, fm, "y", 10, 0.02)
+        ph("wine_bottles_01", W - 0.55, 0.3 + k * 0.42, -1.3, rot=math.pi / 2, fit=("y", 0.3), tris=500)
+    # étal de fruits et légumes devant la vitrine
     box("etal", (-0.15, 0.3, -0.35), (1.4, 0.56, 0.36), mat("Bois_etal", tex="Wood049", uv=1.0), 0.006)
+    for k, (crate, fruit, n, fh) in enumerate([("wooden_crate_01", "food_apple_01", 9, 0.08), ("wooden_crate_01", "lemon", 9, 0.07), ("wooden_crate_01", "yellow_onion", 10, 0.07)]):
+        cx = -0.65 + k * 0.5
+        ph(crate, cx, 0.56, -0.35, fit=("x", 0.46), tris=900)
+        heap(fruit, cx, 0.7, -0.35, n, 0.13, fh * 1.5)
+    ph("bananas", 0.3, 0.56, -0.35, rot=0.4, fit=("x", 0.5), tris=900)
+    # comptoir et caisse
     box("comptoir", (0.6, 0.5, -0.5), (0.7, 1.0, 0.5), wood, 0.01)
-    box("caisse", (0.6, 1.08, -0.5), (0.3, 0.16, 0.25), mat("Caisse", color=(0.15, 0.15, 0.17), rough=0.4), 0.01)
+    ph("CashRegister_01", 0.6, 1.0, -0.5, fit=("x", 0.34), tris=1800)
     join_by_material()
     export("boutique_epicerie")
 
@@ -101,21 +135,20 @@ def boulangerie():
     box("vitrine_bas", (0, 0.45, -0.75), (2.1, 0.9, 0.55), wood, 0.01)
     box("vitrine_verre", (0, 1.08, -0.6), (2.1, 0.36, 0.02), mat("Verre_presentoir", color=(0.85, 0.92, 0.95), rough=0.03, alpha=0.25, double=True), 0.0, rot=(0.3, 0, 0))
     box("plateau_vitrine", (0, 0.91, -0.75), (2.0, 0.02, 0.5), mat("Inox_vitrine", color=(0.8, 0.8, 0.8), rough=0.3, metal=0.7), 0.0)
-    for i in range(14):
-        x = -0.9 + (i % 7) * 0.3
-        z = -0.65 - (i // 7) * 0.2
-        if i % 3 == 0:
-            torus("croissant", (x, 0.95, z), 0.04, 0.025, crust[2], "y", 12, 8)
-        else:
-            cyl("gateau", (x, 0.95, z), 0.06, 0.06, mat("Gateau_%d" % (i % 4), color=[(0.95, 0.85, 0.6), (0.5, 0.25, 0.15), (0.9, 0.4, 0.45), (0.95, 0.95, 0.9)][i % 4], rough=0.5), "y", 14)
-    # paniers à baguettes contre le mur du fond
+    for i in range(8):
+        ph("croissant", -0.85 + i * 0.12, 0.92, -0.68 - (i % 2) * 0.12, rot=random.uniform(-0.6, 0.6), fit=("x", 0.13), tris=700)
+    for i, (m, x) in enumerate([("carrot_cake", -0.2), ("strawberry_chocolate_cake", 0.2), ("carrot_cake", 0.6), ("strawberry_chocolate_cake", 0.95)]):
+        ph(m, x, 0.92, -0.8, rot=random.uniform(0, 6.28), fit=("x", 0.2), tris=900)
+    ph("hamburger_buns", -0.55, 0.92, -0.9, fit=("x", 0.36), tris=900)
+    ph("CashRegister_01", 0.85, 0.92, -0.95, rot=math.pi, fit=("x", 0.3), tris=1500)
+    # paniers de pain contre le mur du fond
     for k in range(3):
         bx = -0.75 + k * 0.75
-        box("panier_pain", (bx, 1.0, -1.95), (0.6, 0.5, 0.25), mat("Osier", tex="Wood049", tint=(1.2, 0.95, 0.65), uv=0.4), 0.02)
-        for j in range(6):
-            c = cyl("baguette", (bx - 0.22 + j * 0.09, 1.35, -1.92), 0.028, 0.7, crust[j % 3], "y", 10)
-    shelf_unit(0.0, -1.9, 2.2, 0.3, 2.2, 3, lambda x, y, z, w, d: [cyl("pain_rond", (x - w / 2 + 0.2 + i * 0.3, y + 0.06, z), 0.1, 0.12, crust[i % 3], "y", 14, 0.04)
-                                                                    for i in range(7)] if y > 1.4 else None, wood)
+        box("table_pain", (bx, 0.4, -1.9), (0.62, 0.8, 0.4), wood, 0.01)
+        ph("wicker_basket_01", bx, 0.8, -1.9, fit=("x", 0.55), tris=1200)
+        for j in range(4):
+            c = cyl("baguette", (bx - 0.18 + j * 0.12, 1.1, -1.9), 0.03, 0.55, crust[j % 3], "y", 10)
+    shelf_unit(0.0, -2.0, 2.2, 0.3, 2.2, 3, lambda x, y, z, w, d: stock(["hamburger_buns"], x, y, z, w, hscale=1.0) if y > 1.4 else None, wood)
     join_by_material()
     export("boutique_boulangerie")
 
@@ -123,34 +156,30 @@ def boulangerie():
 # ---------- café / bar ----------
 def cafe():
     fresh()
-    P = palette()
     shell(mat("Sol_cafe", tex="WoodFloor051", tint=(0.75, 0.62, 0.5), uv=1.8), mat("Mur_cafe", tex="PaintedPlaster017", tint=(0.55, 0.42, 0.35), uv=2.0),
           (1.0, 0.8, 0.55))
     wood = mat("Bois_comptoir", tex="Wood051", tint=(1.2, 1.0, 0.85), uv=1.2)
+    stool = mat("Tabouret", color=(0.1, 0.1, 0.1), rough=0.4, metal=0.6)
     box("comptoir", (0.55, 0.55, -1.45), (1.2, 1.1, 0.5), wood, 0.01)
     box("comptoir_dessus", (0.55, 1.12, -1.45), (1.26, 0.04, 0.58), mat("Zinc", color=(0.7, 0.7, 0.72), rough=0.25, metal=0.8), 0.006)
-    box("percolateur", (0.85, 1.32, -1.6), (0.5, 0.36, 0.35), mat("Inox_perco", color=(0.75, 0.76, 0.78), rough=0.2, metal=0.9), 0.02)
-    for x in (0.7, 0.95):
-        cyl("tasse_perco", (x, 1.17, -1.4), 0.03, 0.06, mat("Tasse_blanche", color=(0.95, 0.95, 0.93), rough=0.2), "y", 12)
+    ph("CashRegister_01", 0.2, 1.14, -1.45, rot=math.pi / 2 + 3.14, fit=("x", 0.32), tris=1500)
+    ph("vintage_electric_kettle", 0.85, 1.14, -1.55, fit=("x", 0.26), tris=1500)
+    ph("tea_set_01", 0.6, 1.14, -1.35, fit=("x", 0.4), tris=2500)
     # étagères de bouteilles et miroir au fond
     plane("miroir", (0.4, 1.75, -D + 0.01), 1.4, 0.8, mat("Miroir_bar", color=(0.8, 0.82, 0.85), rough=0.05, metal=1.0), "+z", "full")
     for y in (1.4, 1.75, 2.1):
         box("etagere_bar", (0.4, y, -D + 0.12), (1.5, 0.025, 0.2), wood, 0.003)
-        products(0.4, y + 0.012, -D + 0.12, 1.4, 0.18, P, "bouteille")
-    # tabourets au comptoir, deux tables rondes près de la vitrine
-    stool = mat("Tabouret", color=(0.1, 0.1, 0.1), rough=0.4, metal=0.6)
+        stock(["wine_bottles_01"], 0.4, y + 0.012, -D + 0.12, 1.4, tris=600)
+    # tabourets au comptoir, deux tables rondes près de la vitrine avec leurs chaises
     for x in (0.2, 0.6, 1.0):
-        cyl("tabouret_pied", (x, 0.37, -1.05), 0.018, 0.74, stool, "y", 8)
-        cyl("tabouret_assise", (x, 0.76, -1.05), 0.16, 0.05, mat("Cuir_tabouret", color=(0.45, 0.12, 0.1), rough=0.5), "y", 16)
+        ph("painted_wooden_stool", x, 0, -1.05, rot=random.uniform(0, 6.28), fit=("y", 0.62), tris=700)
     for (tx, tz) in ((-0.65, -0.45), (-0.6, -1.4)):
         cyl("table_pied", (tx, 0.36, tz), 0.025, 0.72, stool, "y", 8)
         cyl("table_dessus", (tx, 0.73, tz), 0.3, 0.025, mat("Marbre_table", color=(0.9, 0.88, 0.84), rough=0.2), "y", 20)
+        ph("brass_pot_01", tx, 0.74, tz, fit=("y", 0.12), tris=700)
         for a in (0.3, 3.4):
-            cx, cz = tx + math.cos(a) * 0.45, tz + math.sin(a) * 0.45
-            box("chaise_assise", (cx, 0.45, cz), (0.38, 0.03, 0.38), mat("Rotin", tex="Wood049", tint=(1.2, 0.95, 0.6), uv=0.3), 0.01)
-            box("chaise_dos", (cx + math.cos(a) * 0.17, 0.7, cz + math.sin(a) * 0.17), (0.36, 0.45, 0.03), mat("Rotin"), 0.01, rot=(0, -a + math.pi / 2, 0))
-            for (lx, lz) in ((-0.15, -0.15), (0.15, -0.15), (-0.15, 0.15), (0.15, 0.15)):
-                cyl("chaise_pied", (cx + lx, 0.22, cz + lz), 0.012, 0.44, stool, "y", 6)
+            ph("WoodenChair_01", tx + math.cos(a) * 0.5, 0, tz + math.sin(a) * 0.5, rot=-a - math.pi / 2, fit=("y", 0.88), tris=1800)
+    ph("potted_plant_02", -W + 0.25, 0, -1.9, fit=("y", 0.9), tris=3000, tex=512)
     for x in (-0.6, 0.55):
         cyl("suspension_fil", (x, 2.4, -1.0), 0.005, 0.4, stool, "y", 6)
         lathe("suspension", (x, 2.05, -1.0), [(0.18, 0.0), (0.16, 0.06), (0.06, 0.18), (0.02, 0.2)], mat("Laiton_lampe", color=(0.8, 0.6, 0.3), rough=0.3, metal=1.0), 20)
@@ -162,26 +191,19 @@ def cafe():
 # ---------- librairie ----------
 def librairie():
     fresh()
-    P = palette()
     shell(mat("Sol_librairie", tex="WoodFloor051", tint=(0.85, 0.72, 0.6), uv=1.8), mat("Mur_librairie", tex="PaintedPlaster017", tint=(0.92, 0.95, 0.9), uv=2.0))
     wood = mat("Bois_librairie", tex="Wood051", tint=(1.4, 1.2, 1.0), uv=1.2)
-
-    def books(x, y, z, w, d):
-        n = int(w / 0.035)
-        px = x - w / 2 + 0.02
-        for i in range(n):
-            th = random.choice([0.025, 0.03, 0.035, 0.045])
-            hgt = random.choice([0.2, 0.23, 0.26, 0.3])
-            if px + th > x + w / 2 - 0.02:
-                break
-            box("livre", (px + th / 2, y + hgt / 2, z + 0.02), (th, hgt, 0.18), P[random.randrange(len(P))], 0.0)
-            px += th + 0.002
+    books = lambda x, y, z, w, d: stock(["book_encyclopedia_set_01", "book_encyclopedia_set_01"], x, y, z, w, tris=500, hscale=1.0)
     shelf_unit(0.0, -1.9, 2.3, 0.3, 2.4, 6, books, wood)
     shelf_unit(-W + 0.18, -0.9, 1.3, 0.3, 2.2, 5, books, wood)
     box("table_nouveautes", (0.3, 0.4, -0.7), (1.2, 0.8, 0.7), wood, 0.01)
-    for i in range(10):
-        hgt = 0.04 + (i % 3) * 0.03
-        box("pile", (-0.15 + (i % 5) * 0.22, 0.8 + hgt / 2, -0.85 + (i // 5) * 0.3), (0.16, hgt, 0.22), P[i % len(P)], 0.004)
+    for i in range(3):
+        ph("book_encyclopedia_set_01", -0.05 + i * 0.35, 0.8, -0.78, rot=random.uniform(-0.3, 0.3), fit=("x", 0.34), tris=700)
+    for i in range(3):
+        ph("binder_notebook", -0.05 + i * 0.35, 0.8, -0.55, rot=random.uniform(-0.3, 0.3), fit=("x", 0.3), tris=600)
+    ph("postcard_set_01", 0.85, 0.8, -0.7, fit=("x", 0.3), tris=500)
+    ph("stationery_supplies", 0.95, 0.8, -0.5, fit=("x", 0.2), tris=800)
+    ph("desk_lamp_arm_01", 0.7, 0.8, -0.9, rot=0.5, fit=("y", 0.45), tris=2000)
     join_by_material()
     export("boutique_librairie")
 
@@ -189,13 +211,15 @@ def librairie():
 # ---------- pharmacie ----------
 def pharmacie():
     fresh()
-    P = [mat("Boite_pharma_%d" % i, color=c, rough=0.5) for i, c in enumerate([(0.95, 0.95, 0.95), (0.2, 0.55, 0.35), (0.25, 0.45, 0.8), (0.9, 0.9, 0.95), (0.85, 0.3, 0.3)])]
     shell(mat("Sol_pharmacie", tex="Tiles107", tint=(0.95, 0.96, 0.96), uv=1.2), mat("Mur_pharmacie", color=(0.95, 0.97, 0.96), rough=0.6), (0.95, 0.98, 1.0))
     white = mat("Laque_blanche", color=(0.93, 0.94, 0.94), rough=0.25)
-    shelf_unit(0.0, -1.9, 2.3, 0.3, 2.2, 6, lambda x, y, z, w, d: products(x, y, z, w, d, P), white)
+    meds = lambda x, y, z, w, d: stock(["all_purpose_cleaner", "multi_cleaner_bottle", "multi_cleaner_bottle"], x, y, z, w, tris=450)
+    shelf_unit(0.0, -1.9, 2.3, 0.3, 2.2, 6, meds, white)
     box("comptoir", (0.2, 0.5, -1.1), (1.6, 1.0, 0.5), white, 0.01)
     box("comptoir_vert", (0.2, 0.92, -0.85), (1.6, 0.1, 0.01), mat("Liseré_vert", color=(0.1, 0.6, 0.3), rough=0.4), 0.0)
-    shelf_unit(-W + 0.18, -0.6, 0.9, 0.3, 1.5, 4, lambda x, y, z, w, d: products(x, y, z, w, d, P), white)
+    ph("CashRegister_01", 0.6, 1.0, -1.1, rot=math.pi, fit=("x", 0.34), tris=1500)
+    ph("all_purpose_cleaner", -0.2, 1.0, -1.1, fit=("y", 0.3), tris=700)
+    shelf_unit(-W + 0.18, -0.6, 0.9, 0.3, 1.5, 4, meds, white)
     join_by_material()
     export("boutique_pharmacie")
 
