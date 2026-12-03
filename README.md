@@ -50,3 +50,11 @@ Chaque réplique peut être dite : le jeu cherche `assets/voices/<voix>_<emprein
 Les voix de la bibliothèque ElevenLabs demandent un abonnement payant, qui couvre aussi l'usage commercial.
 
 Guide des scènes du quartier : `docs/GUIDE_SCENES.md`.
+
+## Lancer tous les tests d'un coup
+```
+python3 tools/tests/run_all.py            # tous les modes headless, en parallèle (GODOT=chemin si godot n'est pas dans le PATH)
+python3 tools/tests/run_all.py dette commerces
+python3 tools/tests/run_all.py --list     # les modes et leur catégorie
+```
+Les sauvegardes de chaque test sont isolées ; les modes en plusieurs processus (persist, parcours, reveil, ancienne, missions, carte) sont enchaînés automatiquement. Les modes qui demandent une vraie fenêtre (captures, films, plein écran, mesures) sont ignorés : `--all` les inclut. La suite tourne aussi sur GitHub à chaque envoi (`.github/workflows/tests.yml`).

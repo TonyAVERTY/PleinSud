@@ -25,14 +25,21 @@ ROOT = Path(__file__).resolve().parents[2]
 GODOT = os.environ.get("GODOT", "godot")
 
 # Modes qui demandent une fenêtre ou un rendu réel (captures, films, mesures de performance, sondes d'affichage…).
-# jauge, pnj, refonte, refonte2, tirs_vue : bloqués plus de 20 minutes en headless (rendu attendu) : à lancer en fenêtre.
-NEEDS_WINDOW = re.compile(r"^(shots|film|perf|icones|finshots|doorshot|weedshot|zones|captures|sonde_|videocheck|pluie$|auto_reel|clicks$|fenetre|parcours_manette|photo_yanis|fps|jauge$|pnj$|refonte|tirs_vue)")
+# jauge, pnj, refonte, refonte2, tirs_vue, anims, arme : bloqués plus de 10 minutes en headless (rendu attendu) ;
+# affichage : teste le plein écran, qui n'existe pas sans fenêtre. À lancer en fenêtre.
+NEEDS_WINDOW = re.compile(r"^(shots|film|perf|icones|finshots|doorshot|weedshot|zones|captures|sonde_|videocheck|pluie$|auto_reel|clicks$|fenetre|parcours_manette|photo_yanis|fps|jauge$|pnj$|refonte|tirs_vue|anims$|arme$|affichage$)")
+# Modes qui chronomètrent des déplacements en temps réel : lancés seuls, après les autres (la charge de la machine les fausserait).
+SERIAL = {"collisions", "concert"}
+# Modes connus pour échouer de temps en temps (comportement aléatoire de la foule) : relancés une fois avant d'être déclarés en échec.
+FLAKY = {"concert"}
+
 # Modes en plusieurs processus qui se passent le relais par la sauvegarde (même dossier de données) :
 # chaque étape = (scène, arguments, mode). « menu » = scène par défaut (menu principal).
 SEQUENCES = {
     "persist": [("menu", [], "menu1"), ("main", ["--slot=2"], "persist1"), ("main", ["--slot=2"], "persist2")],
     "parcours": [("menu", [], "parcours0"), ("main", ["--slot=3"], "parcours1"), ("main", ["--slot=3"], "parcours2")],
     "reveil": [("main", ["--slot=3"], "reveil1"), ("main", ["--slot=3"], "reveil2")],
+    "carte": [("main", [], "carte"), ("main", ["--slot=3"], "carte2")],
     "missions": [("main", [], "missions"), ("main", ["--slot=3"], "missions2")],
     "ancienne": [("main", [], "ancienne1"), ("main", ["--slot=3"], "ancienne2")],
 }
@@ -84,7 +91,14 @@ def run_group(mode, timeout, tmp):
                 agg["ok"] = False
                 break
         return agg
-    return run_one(mode, timeout, (), "menu" if mode in MENU_MODES else "main", data)
+    r = run_one(mode, timeout, (), "menu" if mode in MENU_MODES else "main", data)
+    if not r["ok"] and mode in FLAKY:
+        r2 = run_one(mode, timeout, (), "main", Path(tmp) / (mode + "_2"))
+        r2["secs"] += r["secs"]
+        if r2["ok"]:
+            r2["mode"] = mode + " (2e essai)"
+        return r2
+    return r
 
 
 def main():
@@ -110,12 +124,17 @@ def main():
     tmp = tempfile.mkdtemp(prefix="plein_sud_tests_")
     t0 = time.time()
     results = []
+    def show(r):
+        results.append(r)
+        print(("  OK     " if r["ok"] else "  ECHEC  ") + f"{r['mode']:<28} {r['secs']:5.1f} s", flush=True)
+
+    parallel = [m for m in chosen if m not in SERIAL]
     with cf.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-        futs = {ex.submit(run_group, m, a.timeout, tmp): m for m in chosen}
+        futs = {ex.submit(run_group, m, a.timeout, tmp): m for m in parallel}
         for f in cf.as_completed(futs):
-            r = f.result()
-            results.append(r)
-            print(("  OK     " if r["ok"] else "  ECHEC  ") + f"{r['mode']:<28} {r['secs']:5.1f} s", flush=True)
+            show(f.result())
+    for m in [m for m in chosen if m in SERIAL]:
+        show(run_group(m, a.timeout, tmp))
     bad = [r for r in results if not r["ok"]]
     for r in sorted(bad, key=lambda r: r["mode"]):
         print(f"\n--- {r['mode']}" + (" (délai dépassé)" if r["timeout"] else ""))

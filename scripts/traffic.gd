@@ -15,6 +15,7 @@ const HONK_AFTER := 2.0
 const PAINTS := [Color(0.12, 0.2, 0.34), Color(0.78, 0.78, 0.8), Color(0.1, 0.1, 0.12), Color(0.55, 0.12, 0.1), Color(0.25, 0.4, 0.3)]
 
 var game: Node
+var enabled := true               # les tests qui mesurent des durées réelles coupent la circulation
 var car: Node3D
 var dir := 1.0
 var speed := 0.0
@@ -27,6 +28,8 @@ var _rng := RandomNumberGenerator.new()
 func setup(g: Node) -> void:
 	game = g
 	_rng.randomize()
+	# chargé en tâche de fond dès le départ : la première voiture ne fait pas saccader le jeu
+	ResourceLoader.load_threaded_request("res://assets/props/voiture.glb")
 
 
 static func blocked(car_x: float, dir_x: float, others: Array) -> bool:
@@ -51,7 +54,7 @@ func _people() -> Array:
 func _process(delta: float) -> void:
 	if game == null or game.player == null:
 		return
-	var active: bool = str(game.zone) == "gares" and not game.finished and not game.epilogue
+	var active: bool = enabled and str(game.zone) == "gares" and not game.finished and not game.epilogue
 	var hour := float(game.minutes) / 60.0
 	var gp: Vector3 = game.player.global_position
 	if car == null:

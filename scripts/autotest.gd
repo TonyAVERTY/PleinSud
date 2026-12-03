@@ -83,6 +83,7 @@ func run(game: Node, mode: String) -> void:
 	game.debt_end_enabled = mode == "decouvert"
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
 	game.client_smoke_enabled = mode == "degustation"
+	game.traffic.enabled = mode == "ambiance"               # la circulation (aléatoire) ne vient pas fausser les tests chronométrés
 	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
 	game.recap_enabled = mode == "rythme"                   # le bilan du soir (attend un clic) n'est testé que là       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
