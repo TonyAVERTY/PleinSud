@@ -15,7 +15,7 @@ func _init(g: Node) -> void:
 
 
 func update() -> void:
-	if game.finished or game.epilogue or game.player == null:
+	if not game.extras_enabled or game.finished or game.epilogue or game.player == null:
 		return
 	var camp = game.camp
 	var faim := float(camp.needs["faim"])

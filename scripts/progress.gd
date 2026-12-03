@@ -13,7 +13,7 @@ const SKILLS := {
 const COLLECTION := {
 	"billet_vieille": {"name": "Le billet de la vieille dame", "text": "Un billet plié en quatre, donné pour avoir arrêté un voleur."},
 	"mot_racket": {"name": "Le mot du racketteur", "text": "« La prochaine fois. » Écrit au marqueur, sur une feuille de cahier."},
-	"recu_dylan": {"name": "Le reçu de Dylan", "text": "Il n'a rien signé. Il t'a juste regardé compter tes billets."},
+	"recu_dylan": {"name": "Le reçu de Dylan", "text": "Rien n'est signé. Dylan t'a juste regardé compter tes billets."},
 	"sachet_dylan": {"name": "Le sachet pesé", "text": "Dylan l'a pesé deux fois, sans rien dire. Tu t'en souviens."},
 	"tesson": {"name": "Un éclat de ta vitre", "text": "Tu l'as ramassé par terre, dans le studio. Il est resté dans ta poche."},
 	"sac_inconnu": {"name": "Le sac de l'inconnu", "text": "Tu ne l'as pas ouvert. Tu te demandes encore ce qu'il y avait dedans."},

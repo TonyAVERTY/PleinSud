@@ -2086,7 +2086,7 @@ func _daily_view(st: Dictionary) -> void:
 	for t in tasks:
 		if t["done"]:
 			done += 1
-	phone_body.add_child(Style.mono("Objectifs du jour : %d/%d" % [done, tasks.size()], Style.FS_CAPTION, Style.TEXT_3))
+	phone_body.add_child(Style.mono("Pistes du jour : %d/%d" % [done, tasks.size()], Style.FS_CAPTION, Style.TEXT_3))
 	for t in tasks:
 		var row := Style.wrap_label(("✓  " if t["done"] else "○  ") + str(t["text"]), Style.FS_CAPTION, Style.TEXT_2 if t["done"] else Style.TEXT, 300)
 		phone_body.add_child(row)

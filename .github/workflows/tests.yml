@@ -1,0 +1,35 @@
+name: Tests automatiques
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GODOT_VERSION: "4.7-stable"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Godot
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv "Godot_v${GODOT_VERSION}_linux.x86_64" /usr/local/bin/godot
+          godot --version
+
+      - name: Importer le projet
+        run: godot --headless --path . --import
+
+      - name: Lancer les tests
+        run: python3 tools/tests/run_all.py -j 3 --timeout 300 --logs test-logs
+
+      - name: Garder les journaux des échecs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journaux-des-tests
+          path: test-logs

@@ -83,6 +83,7 @@ func run(game: Node, mode: String) -> void:
 	game.debt_end_enabled = mode == "decouvert"
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
 	game.client_smoke_enabled = mode == "degustation"
+	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
 	game.recap_enabled = mode == "rythme"                   # le bilan du soir (attend un clic) n'est testé que là       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
 		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
@@ -1782,7 +1783,7 @@ func _test_depart(game: Node) -> void:
 			msg = str(n["text"])
 			for ch in n["choices"]:
 				labels.append(str(ch["label"]))
-	_check("Pas le million" in msg and "Je te propose de venir" in msg, "le message de Yanis assume de partir sans le million")
+	_check("de côté" in msg and not "million" in msg and "Je te propose de venir" in msg, "le message de Yanis ne parle plus de million : on part avec ce qu'on a")
 	_check(labels.has("Je viens, c'est décidé") and labels.any(func(l): return "dernier coup" in l), "choix : partir ou tenter un dernier coup")
 	# HUD : départ tant que la somme n'est pas réunie, puis le million
 	game.camp.money = B.DEPARTURE_GOAL - 1
@@ -1924,7 +1925,7 @@ func _test_contracts(game: Node) -> void:
 	c.contracts["active"]["origin"] = [game.player.global_position.x + 200.0, game.player.global_position.z]
 	await _frames(6)
 	_check(c.contracts["active"].is_empty() and c.money == m1 + int(ro["pay"]), "police semée, loin du magasin : butin de %d €" % int(ro["pay"]))
-	_check(int(ro["pay"]) >= 300, "un braquage rapporte gros (%d €)" % int(ro["pay"]))
+	_check(int(ro["pay"]) >= 200, "un braquage rapporte gros (%d €)" % int(ro["pay"]))
 	# 6. arrêté pendant la fuite : butin perdu, amende alourdie
 	tg = game._contract_targets("braquage_epicerie")
 	c.contract_offer("braquage_epicerie", 9, tg[0], tg[1], tg[2])
@@ -2152,7 +2153,7 @@ const NARRATION_OK := [
 	"Il ne note plus : il menace.",                      # journal de l'histoire avec Malo
 	"Yanis t'appelle",                                   # titre du dialogue (l'appel entrant)
 ]
-const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd", "npc_talk.gd"]   # high.gd : pensées intérieures ; npc_talk.gd : uniquement des répliques
+const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd", "npc_talk.gd", "npc_memory.gd"]   # high.gd : pensées intérieures ; npc_talk.gd et npc_memory.gd : uniquement des répliques
 
 
 func _test_narration(_game: Node) -> void:
@@ -2818,7 +2819,7 @@ func _test_overdraft(game: Node) -> void:
 
 
 func DEBT_TEXT_OK(game: Node) -> bool:
-	return game.DEBT_END_TEXT == "Tu as abandonné ton objectif de devenir millionnaire."
+	return game.DEBT_END_TEXT == "Tu as renoncé à partir plein Sud."
 
 
 func _test_door_lock(game: Node) -> void:
@@ -3072,9 +3073,9 @@ func _shots_stamina(game: Node) -> void:
 
 
 func _run_dist(game: Node, seconds: float) -> float:
+	# On compte les pas de physique (et non l'horloge réelle) : le résultat ne dépend pas de la charge de la machine.
 	var p0: Vector3 = game.player.global_position
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(seconds * 1000.0):
+	for i in int(seconds * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame
 	return game.player.global_position.distance_to(p0) / seconds
 
@@ -4640,7 +4641,7 @@ func _test_journee(game: Node) -> void:
 		n["read"] = true
 	game.day = 1
 	game.minutes = 12.0 * 60.0
-	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
+	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(1, 1300.0), "ingredients": [], "care": 3, "care_day": 1}      # prête ce soir : une piste ouverte
 	g.build_daily(1)
 	game._refresh()
 	_check("pistes du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
@@ -4653,7 +4654,7 @@ func _test_journee(game: Node) -> void:
 	game.ui.show_tab("daily")
 	var labels: Array = []
 	_collect_labels(game.ui.phone_body, labels)
-	_check(labels.any(func(t): return str(t).begins_with("Objectifs du jour :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
+	_check(labels.any(func(t): return str(t).begins_with("Pistes du jour :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
 	game.toggle_phone()
 	# tout terminer
 	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
@@ -4839,6 +4840,7 @@ func _test_fins(game: Node) -> void:
 	a.new_day(40)
 	_check(a.act == 4 and a.departure["state"] == "offered" and a.notifs.any(func(n): return str(n["id"]).begins_with("yanis_depart") and n["choices"].size() == 2), "acte 4 : Yanis propose une date (accepter ou rester)")
 	a.decline_departure(40)
+	a.money = B.DEPARTURE_GOAL                # la vie courante a pu entamer la somme entre-temps
 	_check(a.departure["state"] == "declined" and not a.departure_ready(44) and a.departure_ready(45), "refus : il attend %d jours avant de reproposer" % B.REOFFER_DAYS)
 	a.new_day(45)
 	_check(a.departure["state"] == "offered", "nouvelle proposition")

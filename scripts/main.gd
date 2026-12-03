@@ -1219,7 +1219,7 @@ func call_yanis() -> void:
 	GameSettings.play_sfx("phone")
 	var sc := YanisCalls.scene(camp.yanis_calls, camp.money, camp.yanis_friendship, camp.memories)
 	var rx := YanisCalls.reaction({"dette": str(camp.opening.get("dette", "")), "heat": camp.heat_of("gares"), "money": camp.money}, camp.daily_flags)
-	if not rx.is_empty():
+	if not rx.is_empty() and camp.yanis_calls >= 1:      # le premier appel reste celui de l'introduction
 		camp.daily_flags["yr_%s" % str(rx["key"])] = 1
 		(sc["steps"] as Array).push_front(rx["step"])
 	_yc = {"scene": sc, "step": 0, "log": [], "index": camp.yanis_calls}
@@ -4327,7 +4327,7 @@ var _street_t := 0.0
 
 
 func _check_street_event() -> void:
-	if day < 2 or int(camp.street["day"]) == day or finished or epilogue or busy or _menus_open() or not _rob.is_empty():
+	if not extras_enabled or day < 2 or int(camp.street["day"]) == day or finished or epilogue or busy or _menus_open() or not _rob.is_empty():
 		_street_t = 0.0 if int(camp.street["day"]) == day else _street_t
 		return
 	var hour := minutes / 60.0
@@ -4368,11 +4368,11 @@ func _street_choice(id: String, idx: int) -> void:
 		if carried >= Balance.CONTROL_CARRY:
 			camp.take(Balance.CONTROL_SEIZE, -1)
 			_sync_stock()
-			said = "L'agent fouille ton sac. Il en sort des sachets, regarde son collègue, et en saisit %d. « On se reverra. »" % Balance.CONTROL_SEIZE
+			said = "Fouille de ton sac : %d sachets saisis. « On se reverra. »" % Balance.CONTROL_SEIZE
 			camp.add_heat(zone, 20)
 			camp.add_rep(zone, -4)
 		else:
-			said = "L'agent examine tes papiers sans un mot, te rend le tout. « Circulez. » Ton cœur met longtemps à se calmer."
+			said = "Contrôle terminé : rien à signaler. « Circulez. » Ton cœur met longtemps à se calmer."
 			camp.add_rep(zone, 1)
 	if fx.has("money"):
 		camp.money += int(fx["money"])
@@ -4461,7 +4461,7 @@ const DETTE_WEED := 8
 
 func _check_dette() -> void:
 	# Une seule fois, le jour 1 (jamais sur une ancienne partie déjà avancée), sans rien interrompre.
-	if day != 1 or str(camp.opening.get("dette", "")) != "" or minutes < DETTE_HOUR * 60.0 or _menus_open() or epilogue:
+	if not extras_enabled or day != 1 or str(camp.opening.get("dette", "")) != "" or minutes < DETTE_HOUR * 60.0 or _menus_open() or epilogue:
 		return
 	camp.opening["dette"] = "offered"
 	_dette_dialog()
@@ -4485,7 +4485,7 @@ func _dette_choice(kind: String) -> void:
 			camp.money -= DETTE_EUROS
 			camp.decide("dette_dylan", day, "Tu as payé la dette de l'ancien locataire.")
 			_unlock("recu_dylan")
-			ui.toast("Dylan prend l'argent sans compter. « Voilà. Rien de personnel. » Il ne te quitte pas des yeux jusqu'au coin de la rue.", 7.0)
+			ui.toast("« Voilà. Rien de personnel. » Dylan a pris l'argent sans compter.", 7.0)
 		"weed":
 			if inventory.count("brume") < DETTE_WEED:
 				ui.toast("Tu n'as pas assez de weed sur toi (%d unités). Récolte le bac du studio, ou choisis autre chose." % DETTE_WEED, 6.0)
@@ -4495,7 +4495,7 @@ func _dette_choice(kind: String) -> void:
 			_sync_stock()
 			camp.decide("dette_dylan", day, "Tu as payé la dette en weed : Dylan sait ce que tu as.")
 			_unlock("sachet_dylan")
-			ui.toast("Dylan soupèse le sachet, hoche la tête. « Il y en a d'autres comme toi dans le quartier. On se reparlera. »", 7.0)
+			ui.toast("« Il y en a d'autres comme toi dans le quartier. On se reparlera. » Dylan a pesé le sachet sans rien dire.", 7.0)
 		_:
 			camp.add_heat("gares", 20)
 			var broke := false
@@ -4506,7 +4506,7 @@ func _dette_choice(kind: String) -> void:
 					break
 			camp.decide("dette_dylan", day, "Tu as refusé de payer : Dylan a brisé une vitre.")
 			_unlock("tesson")
-			ui.toast(("Dylan sourit. « Comme tu veux. » Quelques secondes plus tard, une vitre de ton studio vole en éclats. La rue a vu. La police aussi, peut-être." if broke else "Dylan sourit. « Comme tu veux. » Il s'éloigne lentement. La rue a tout vu."), 8.0)
+			ui.toast(("« Comme tu veux. » Quelques secondes plus tard, une vitre de ton studio vole en éclats. La rue a vu. La police aussi, peut-être." if broke else "« Comme tu veux. » Dylan est déjà loin. La rue a tout vu."), 8.0)
 	camp.opening["dette"] = kind
 	SessionLog.write("coup_dur", "dette de Dylan : %s" % kind)
 
@@ -4754,6 +4754,7 @@ var _toast_voice_off := false
 
 
 var _said_memory := {}
+var extras_enabled := true          # dette de Dylan, événements de rue, faim et fatigue : les tests qui n'en parlent pas les coupent
 var ambiance: Node
 var traffic: Node
 var besoins: RefCounted
@@ -5944,7 +5945,8 @@ func _process(delta: float) -> void:
 		playtime += delta
 	if not finished and not busy and not epilogue:
 		minutes += delta
-		camp.needs_tick(delta)                # 1 s réelle = 1 min de jeu : la faim et la fatigue suivent l'horloge
+		if extras_enabled:
+			camp.needs_tick(delta)                # 1 s réelle = 1 min de jeu : la faim et la fatigue suivent l'horloge
 		if minutes >= 1440.0:
 			minutes -= 1440.0
 			_advance_day()

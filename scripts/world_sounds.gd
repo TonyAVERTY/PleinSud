@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 	_clock += delta
 	for i in range(_follow.size() - 1, -1, -1):
 		var f: Dictionary = _follow[i]
-		var p: AudioStreamPlayer3D = f["p"]
+		var p = f["p"]                                   # volontairement sans type : le lecteur peut avoir été libéré avec son porteur
 		if not is_instance_valid(p):
 			_follow.remove_at(i)
 			continue
