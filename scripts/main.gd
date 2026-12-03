@@ -4280,7 +4280,7 @@ const SHOPS := {
 		{"name": "Un roman noir", "price": 9, "fatigue": 12.0},
 		{"name": "Le journal du quartier", "price": 2, "rumor": true}]},
 }
-const RUMORS := [
+const SHOP_RUMORS := [
 	"« Les flics ont fait deux descentes cette semaine, du côté de la gare. »",
 	"« Il paraît qu'un gars du quartier s'est fait racketter. Il n'a rien dit à personne. »",
 	"« Dylan a de nouveaux amis. Je ne sais pas si c'est bon signe. »",
@@ -4369,7 +4369,7 @@ func _shop_buy(type: String, idx: int) -> void:
 		health_changed.emit(health)
 		said.append("Tu te sens mieux.")
 	if bool(it.get("rumor", false)):
-		said.append(RUMORS[(day + idx * 2 + int(minutes / 60.0)) % RUMORS.size()])
+		said.append(SHOP_RUMORS[(day + idx * 2 + int(minutes / 60.0)) % SHOP_RUMORS.size()])
 	if not said.is_empty():
 		ui.toast(" ".join(said), 6.0)
 	_update_needs()
