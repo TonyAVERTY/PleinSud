@@ -187,7 +187,7 @@ func _fold(i: int, st: Node3D, k: String, want: int) -> void:
 			if step and life.has(k):
 				# il part en tirant son diable : les roulettes le suivent jusqu'au métro
 				var ag = life.get_agent(k)
-				game.sounds.attach("roulettes", ag.node, -4.0, func(): return not life.has(k) or ag.phase != "go", 40.0, 0.6)
+				game.sounds.attach("roulettes", ag.node, -9.0, func(): return not life.has(k) or ag.phase != "go", 40.0, 0.6)
 			stage_log.append("étal %d : parti" % i)
 
 
@@ -257,7 +257,7 @@ func _nino_wheels() -> void:
 	if ag.phase != "go" or str(ag.task().get("label", "")) != "pose le matériel sur scène" or _nino_rolling:
 		return
 	_nino_rolling = true
-	game.sounds.attach("roulettes", ag.node, -3.0, func():
+	game.sounds.attach("roulettes", ag.node, -8.0, func():
 		var done: bool = not life.has("nino") or ag.phase != "go"
 		if done:
 			_nino_rolling = false
