@@ -93,3 +93,18 @@ postcard_set_01, stationery_supplies, desk_lamp_arm_01.
 Pharmacie : les boîtes de médicaments et flacons sont générés par `tools/blender/props/build_boutiques.py` (noms de produits fictifs, textures dessinées avec Pillow) ; seule la caisse enregistreuse vient de Poly Haven.
 Librairie : les livres (dos et couvertures, titres fictifs) sont générés par `tools/blender/props/build_boutiques.py` ; Poly Haven fournit seulement les cartes postales, la papeterie, la lampe et la caisse.
 Épicerie, boulangerie, café : paquets, conserves, bocaux, bouteilles, pains, tasses, machine à café, ardoises sont générés par `tools/blender/props/packlib.py` (noms de produits fictifs) ; Poly Haven fournit les fruits, caisses, gâteaux, croissants, chaises, tabourets, plante, bouilloire et caisse enregistreuse.
+
+## Ambiances et circulation (assets/audio/*.ogg)
+Sons de Joseph Sardin, BigSoundBank (https://bigsoundbank.com), CC0 1.0 (https://bigsoundbank.com/licenses.html). Téléchargés le 2026-12-03 au format OGG, découpés, ramenés en mono 32 kHz, bouclés avec un fondu enchaîné (`ffmpeg`). Les titres et numéros sont ceux de la page du site ; les adresses des pages sont déduites du titre et du numéro.
+
+| Fichier du jeu | Son d'origine | Extrait | SHA-256 de l'original |
+|---|---|---|---|
+| `ville.ogg` | n° 0608, « Street and Roads » (https://bigsoundbank.com/street-and-roads-s0608.html) | 5 s → 65 s, boucle sans raccord (fondu enchaîné de 3 s) | `d1c5e84bc894410987a3825512003a28a977bf9a57d1cd073988fee084080929` |
+| `nuit.ogg` | n° 0621, « Night after rain » (https://bigsoundbank.com/night-after-rain-s0621.html) | 3 s → 58 s, boucle | `af90a64e4e87e1ef075224f7115b443cc11fe0658506a343d91ac660beb5ea6d` |
+| `pluie.ogg` | n° 1290, « Rain on concrete » (https://bigsoundbank.com/rain-on-concrete-s1290.html) | 5 s → 55 s, boucle | `72a8ebd83b33f3cd27ccc7b17a9c44b73f7aea0161de68176c182167839b3dbc` |
+| `foule.ogg` | n° 2969, « Outside Talks #2 » (https://bigsoundbank.com/outside-talks-2-s2969.html) | 8 s → 58 s, boucle, mono | `835e297daf11aca316c76ae8a0484de0d40d1e9dc8a3413dd9c6dba54fab26fe` |
+| `marche.ogg` | n° 2728, « Outdoor Market #1 » (https://bigsoundbank.com/outdoor-market-1-s2728.html) | 10 s → 65 s, boucle, mono | `e44724348024b127377bddb3dd5f124420e68eb0cf5ef607810eb74166246c28` |
+| `voiture.ogg` | n° 2987, « Car passing 50km/h #3 » (https://bigsoundbank.com/car-passing-50km-h-3-s2987.html) | 0 s → 11 s, mono | `0d6d2fedbefa8aa4d2b0245978b34f711e2f94c2aca5c96eb1f50a5ff073b4f9` |
+| `klaxon.ogg` | n° 0258, « Recent Car Horn #2 » (https://bigsoundbank.com/recent-car-horn-2-s0258.html) | complet, mono, volume −3 dB | `4f3a1667ef23b14ee2af93e98cec35817a6a6b8f19351bcdebe13a38bd3bc32c` |
+
+Usage : `scripts/ambiance.gd` (fond de ville, nuit, pluie, foule de terrasse, marché) et `scripts/traffic.gd` (passage de voiture, klaxon).

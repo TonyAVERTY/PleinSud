@@ -1524,6 +1524,27 @@ func _window_rail(x: float, y: float, face_z: float, normal: float, kind: String
 		box(self, Vector3(x, y - 0.02, z + normal * 0.03), Vector3(1.32, 0.04, 0.05), Color(0.6, 0.62, 0.64), false)
 
 
+# Vendeur derrière son comptoir (position dans le repère du modèle : x en travers, z négatif vers le fond) et personnage.
+const SHOP_SELLERS := {
+	"cafe": [0.55, -1.9, "crowd_4"], "pharmacie": [0.2, -1.6, "crowd_5"], "boulangerie": [-0.1, -1.45, "crowd_1"], "epicerie": [0.6, -1.05, "crowd_6"],
+}
+
+
+func _shop_interior(type: String, x: float, oz: float, normal: float, yaw: float) -> void:
+	# Intérieur vivant : deux lumières chaudes sous le plafond (jour seulement, comme la graineterie) et le vendeur à son comptoir.
+	var cy := cos(yaw)
+	var sy := sin(yaw)
+	for lz in [-0.8, -1.6]:
+		omni(Vector3(x + lz * sy, 2.3, oz + lz * cy), Color(1.0, 0.94, 0.82), 1.1, 4.0).set_meta("day", true)
+	if SHOP_SELLERS.has(type):
+		var s: Array = SHOP_SELLERS[type]
+		var seller := Node3D.new()
+		seller.position = Vector3(x + float(s[0]) * cy + float(s[1]) * sy, 0.045, oz - float(s[0]) * sy + float(s[1]) * cy)
+		seller.rotation.y = PI if normal > 0.0 else 0.0        # face aux clients (les modèles regardent -Z)
+		add_child(seller)
+		attach_person_model(seller, str(s[2]), "")
+
+
 func _shopfront(x: float, face_z: float, normal: float, type: String, sname: String, st: Dictionary) -> void:
 	# Devanture : intérieur modélisé (premiers mètres), menuiserie, vitrage, enseigne lisible, store pour les métiers de bouche.
 	if type == "graines":
@@ -1535,6 +1556,7 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 	if kit != null:
 		for c in kit.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil
+	_shop_interior(type, x, face_z - normal * 0.1, normal, yaw)
 	var fr: Color = st["frame"]
 	var z := face_z - normal * 0.05
 	for k in [-1.0, 1.0]:

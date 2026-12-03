@@ -647,3 +647,10 @@
 - Vêtements : la tenue de départ reste neutre ; sweat gris, cargo, cuir, bonnet moutarde rendent discret ; chemise, manteau, costume, chapeaux, richelieus, bottines donnent plus de respect ; casquette rouge, short, baskets blanches attirent les agents.
 - Onglet « Moi » du téléphone : statut, réputation, compétences, logement, tenue, souvenirs.
 - Test `progression`. Non exécuté (pas de Godot ici).
+
+## 2026-12-03 — Lot 7 : ambiances réelles, circulation, intérieurs des boutiques
+- Sons CC0 de BigSoundBank (crédits et empreintes dans `docs/CREDITS_ASSETS.md`) : `scripts/ambiance.gd` mixe cinq boucles (fond de ville, nuit, pluie, foule de terrasse, marché) selon le quartier, l'heure, la pluie, l'intérieur et l'abri ; elles s'arrêtent tout à fait quand elles sont inaudibles. Aucune ambiance à Montpellier.
+- Circulation (`scripts/traffic.gd`) : une voiture à la fois sur la voie nord de la rue de Gares (modèle de la voiture du jeu, peinture variable), avec le son d'un passage de voiture ; elle freine pour le joueur et les passants dans son couloir, klaxonne si on lui barre la route, puis repart. Aucune collision physique : elle s'arrête avant. Uniquement à Gares pour l'instant.
+- Boutiques : deux lumières chaudes par commerce (de jour) et un vendeur à son comptoir (café, pharmacie, boulangerie, épicerie). Positions déduites des plans du kit, jamais vues en jeu : à contrôler (vendeur dans un meuble ?). Pas de vendeur à la librairie, faute de comptoir.
+- Performances : rien n'a pu être mesuré (pas de Godot ici). Ajouts légers (cinq lecteurs audio, une voiture, dix lumières dans les boutiques) ; mesure à faire avec `--autotest=perf_place --detail`.
+- Test `ambiance`. Non exécuté.

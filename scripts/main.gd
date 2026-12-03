@@ -24,6 +24,8 @@ const NpcTalk := preload("res://scripts/npc_talk.gd")
 const NpcMemory := preload("res://scripts/npc_memory.gd")
 const StreetEvents := preload("res://scripts/street_events.gd")
 const Progress := preload("res://scripts/progress.gd")
+const Ambiance := preload("res://scripts/ambiance.gd")
+const Traffic := preload("res://scripts/traffic.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
@@ -333,6 +335,14 @@ func _ready() -> void:
 	sounds.name = "SonsDeRue"
 	add_child(sounds)
 	sounds.setup(self)
+	ambiance = Ambiance.new()
+	ambiance.name = "Ambiance"
+	add_child(ambiance)
+	ambiance.setup(self)
+	traffic = Traffic.new()
+	traffic.name = "Circulation"
+	add_child(traffic)
+	traffic.setup(self)
 	gares = GaresLife.new()
 	gares.name = "RueDeGares"
 	add_child(gares)
@@ -4848,6 +4858,8 @@ var _toast_voice_off := false
 
 
 var _said_memory := {}
+var ambiance: Node
+var traffic: Node
 
 
 func _talk_context() -> Dictionary:

@@ -143,6 +143,8 @@ func run(game: Node, mode: String) -> void:
 			await _test_street_events(game)
 		"progression":
 			await _test_progress(game)
+		"ambiance":
+			await _test_ambiance(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10868,3 +10870,54 @@ func _test_progress(game: Node) -> void:
 	_check(game.ui.phone_body.get_child_count() > 8, "l'onglet « Moi » se construit")
 	game.toggle_phone()
 	_finish("progression")
+
+
+func _test_ambiance(game: Node) -> void:
+	# Lot 7 : ambiances sonores réelles, circulation, intérieurs des boutiques.
+	const AM := preload("res://scripts/ambiance.gd")
+	const TR := preload("res://scripts/traffic.gd")
+	await _frames(6)
+	for f in ["ville", "nuit", "pluie", "foule", "marche", "voiture", "klaxon"]:
+		_check(ResourceLoader.exists("res://assets/audio/%s.ogg" % f), "son présent : %s.ogg" % f)
+	# niveaux : quartier, heure, météo, intérieur
+	var day := AM.targets("gares", 12.0, false, false, false)
+	_check(float(day["ville"]) > AM.OFF_DB and float(day["nuit"]) == AM.OFF_DB and float(day["pluie"]) == AM.OFF_DB, "Gares de jour, sec : fond de ville seul")
+	var night := AM.targets("gares", 2.0, false, false, false)
+	_check(float(night["nuit"]) > AM.OFF_DB and float(night["ville"]) < float(day["ville"]), "la nuit : ambiance de nuit, ville plus basse")
+	var rain := AM.targets("gares", 12.0, true, false, false)
+	var rain_in := AM.targets("gares", 12.0, true, true, false)
+	_check(float(rain["pluie"]) > float(rain_in["pluie"]) and float(rain_in["pluie"]) > AM.OFF_DB, "pluie plus faible à l'intérieur, mais audible")
+	_check(float(AM.targets("gares", 12.0, false, true, false)["ville"]) < float(day["ville"]), "à l'intérieur : la ville est étouffée")
+	_check(float(AM.targets("cdg", 14.0, false, false, false)["marche"]) > AM.OFF_DB and float(AM.targets("cdg", 9.0, false, false, false)["marche"]) == AM.OFF_DB, "marché de Charles-de-Gaulle seulement l'après-midi")
+	_check(float(AM.targets("sainte_anne", 15.0, false, false, false)["foule"]) > AM.OFF_DB, "terrasses de Sainte-Anne : murmure de foule")
+	_check(float(AM.targets("montpellier", 12.0, false, false, false)["ville"]) == AM.OFF_DB, "Montpellier : aucune ambiance de Rennes")
+	_check(game.ambiance != null and game.ambiance._layers.size() == 5, "les cinq couches sont chargées dans le jeu")
+	# circulation : une voiture freine devant une personne, repart quand la voie est libre
+	_check(TR.blocked(0.0, 1.0, [Vector3(5.0, 0.0, 3.5)]), "quelqu'un 5 m devant, sur la voie : il faut freiner")
+	_check(not TR.blocked(0.0, 1.0, [Vector3(5.0, 0.0, 6.0)]), "quelqu'un sur le trottoir sud : la voiture passe")
+	_check(not TR.blocked(0.0, 1.0, [Vector3(-5.0, 0.0, 3.5)]), "quelqu'un derrière la voiture : pas de freinage")
+	_check(not TR.blocked(0.0, -1.0, [Vector3(5.0, 0.0, 3.5)]), "dans l'autre sens, la même personne est derrière")
+	_check(not TR.blocked(0.0, 1.0, [Vector3(30.0, 0.0, 3.5)]), "trop loin devant : pas de freinage")
+	game.zone = "gares"
+	game.player.global_position = Vector3(-20.0, 0.1, 7.5)
+	game.traffic._spawn()
+	_check(game.traffic.car != null, "une voiture entre dans la rue de Gares")
+	var dirn: float = game.traffic.dir
+	game.traffic.car.position.x = 0.0
+	game.traffic.speed = TR.CRUISE
+	game.player.global_position = Vector3(5.0 * dirn, 0.1, TR.LANE_Z)
+	for i in 60:
+		game.traffic._process(0.05)
+	_check(game.traffic.speed == 0.0, "le joueur dans la voie : la voiture s'arrête")
+	_check(absf(game.traffic.car.position.x) < 5.0, "elle s'est arrêtée avant lui (%.1f m)" % game.traffic.car.position.x)
+	game.player.global_position = Vector3(-20.0, 0.1, 7.5)
+	for i in 40:
+		game.traffic._process(0.05)
+	_check(game.traffic.speed > 2.0, "voie libre : elle repart")
+	game.zone = "cdg"
+	game.traffic._process(0.05)
+	_check(game.traffic.car == null, "hors de Gares : la voiture disparaît")
+	game.zone = "gares"
+	# intérieurs : un vendeur et de la lumière dans chaque commerce du kit
+	_check(game.world.SHOP_SELLERS.size() == 4 and game.world.SHOP_SELLERS.has("cafe"), "quatre commerces ont leur vendeur à son comptoir")
+	_finish("ambiance")
