@@ -2,6 +2,7 @@
 import bpy, bmesh, math, os, random
 from mathutils import Vector
 from proplib import g, _new_obj, mat, CACHE, torus, lathe, cyl, box
+from phlib import placed
 
 BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -138,7 +139,7 @@ def atlas_box(name, material, x, y, z, w, h, d, fw, yaw=0.0, tilt=0.0):
         px, py, pz = v.co.x * w, v.co.y * d, v.co.z * h + h / 2
         py, pz = py * math.cos(tilt) - pz * math.sin(tilt), py * math.sin(tilt) + pz * math.cos(tilt)
         px, py = px * math.cos(yaw) - py * math.sin(yaw), px * math.sin(yaw) + py * math.cos(yaw)
-        v.co = Vector((px, py, pz)) + g(x, y, z)
+        v.co = Vector((px, py, pz + d / 2 * abs(math.sin(tilt)))) + g(x, y, z)
     ob = _new_obj(name, bm, material, "full")
     me = ob.data
     lay = me.uv_layers.active or me.uv_layers.new(name="UVMap")
@@ -241,18 +242,21 @@ BOTTLES = [("HUILE", "d'olive vierge", (0.35, 0.4, 0.1), (0.5, 0.65, 0.15)), ("J
            ("WHISKY", "Single malt", (0.4, 0.22, 0.05), (0.15, 0.15, 0.15))]
 
 
+@placed()
 def product_box(x, y, z, i, w=None, h=None, d=None, yaw=0.0):
     t, s, c, m = BOXES[i % len(BOXES)]
     mt = mat("Prod_%s" % t, image=paint_box("prod_%s" % t, t, s, c, m), rough=0.5)
     return atlas_box("paquet", mt, x, y, z, w or 0.11, h or 0.22, d or 0.07, 256 / 288.0, yaw)
 
 
+@placed()
 def can(x, y, z, i, r=0.037, h=0.11):
     t, s, c = CANS[i % len(CANS)]
     mt = mat("Conserve_%s" % t, image=paint_label("cons_%s" % t, t, s, (0.72, 0.73, 0.75), accent=c), rough=0.3, metal=0.6)
     return label_cyl("conserve", mt, x, y, z, r, h, seg=20)
 
 
+@placed()
 def jar(x, y, z, i, r=0.04, h=0.09):
     t, s, c = JARS[i % len(JARS)]
     mt = mat("Bocal_%s" % t, image=paint_label("bocal_%s" % t, t, s, (0.8, 0.82, 0.8), accent=c), rough=0.25)
@@ -260,6 +264,7 @@ def jar(x, y, z, i, r=0.04, h=0.09):
     cyl("couvercle", (x, y + h + 0.01, z), r * 1.02, 0.02, mat("Couvercle_%d" % (i % 3), color=(0.8, 0.1, 0.15) if i % 2 else (0.9, 0.78, 0.3), rough=0.35, metal=0.5), "y", 20)
 
 
+@placed()
 def bottle(x, y, z, i, h=0.26, r=0.04):
     t, s, glass, acc = BOTTLES[i % len(BOTTLES)]
     mt = mat("Bouteille_%s" % t, image=paint_label("bout_%s" % t, t, s, glass, accent=acc), rough=0.2)
@@ -271,6 +276,7 @@ def bottle(x, y, z, i, h=0.26, r=0.04):
     cyl("capsule", (x, y + h - 0.012, z), r * 0.4, 0.03, mat("Capsule_%d" % (i % 3), color=(0.75, 0.62, 0.2) if i % 2 else (0.12, 0.12, 0.12), rough=0.35, metal=0.5), "y", 14)
 
 
+@placed()
 def cup(x, y, z, scale=1.0, col=(0.96, 0.95, 0.92), coffee=True):
     """Tasse sur sa soucoupe, anse vers +x."""
     s = scale
