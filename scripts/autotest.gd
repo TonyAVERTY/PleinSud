@@ -129,6 +129,8 @@ func run(game: Node, mode: String) -> void:
 			await _shots_zones(game)
 		"pause":
 			await _test_pause(game)
+		"depart_souris":
+			await _test_start_controls(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10409,3 +10411,38 @@ func _perf_place(game: Node) -> void:
 	var r3 := await _perf_sample(game, "Charles-de-Gaulle, foule")
 	var worst_avg := maxf(r1["avg"], maxf(r2["avg"], r3["avg"]))
 	print("  place la plus lourde : %.1f ms en moyenne (%.0f images/s)" % [worst_avg, 1000.0 / worst_avg])
+
+
+func _test_start_controls(game: Node) -> void:
+	# Démarrage d'une partie : le joueur a la main sans passer par Échap, même si les contrôles ou la souris sont perdus.
+	await _frames(6)
+	_check(game.player.controls_enabled and game.mouse_captured, "départ : contrôles actifs et souris capturée")
+	_check(not game._menus_open(), "départ : aucun écran ne garde la main")
+	# contrôles coupés par erreur : le filet les rend au bout d'une demi-seconde (avant 8 s de jeu)
+	game.t = 0.0
+	game.player.controls_enabled = false
+	await get_tree().create_timer(0.8).timeout
+	_check(game.player.controls_enabled, "contrôles coupés au démarrage : rendus sans Échap")
+	# souris non capturée : reprise
+	game.t = 0.0
+	game.mouse_captured = false
+	await get_tree().create_timer(0.8).timeout
+	_check(game.mouse_captured, "souris libre au démarrage : reprise sans Échap")
+	# un écran ouvert garde la main : le filet n'y touche pas
+	game.t = 0.0
+	game.dialog_open = true
+	game.player.controls_enabled = false
+	await get_tree().create_timer(0.8).timeout
+	_check(not game.player.controls_enabled, "un dialogue ouvert garde les contrôles coupés")
+	game.dialog_open = false
+	game.player.controls_enabled = true
+	# journal de session
+	const SL := preload("res://scripts/session_log.gd")
+	var path := SL._path()
+	_check(path.contains("_test_"), "les tests écrivent dans un journal séparé")
+	SL.write("test", "ligne de contrôle")
+	var txt := FileAccess.get_file_as_string(path)
+	_check(txt.contains("ligne de contrôle") and txt.contains("| debut |"), "journal de session : début de partie et ligne ajoutées")
+	_check(game._state_line().contains("controles=true"), "l'état de démarrage est lisible dans le journal")
+	DirAccess.remove_absolute(path)
+	_finish("depart_souris")

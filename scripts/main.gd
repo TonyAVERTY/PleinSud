@@ -22,6 +22,7 @@ const Stage := preload("res://scripts/stage.gd")
 const High := preload("res://scripts/high.gd")
 const NpcTalk := preload("res://scripts/npc_talk.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
+const SessionLog := preload("res://scripts/session_log.gd")
 var hero_kind := "h"           # apparence du protagoniste (« h » / « f »), enregistrée dans la sauvegarde
 var hero_name := "Alex"        # prénom choisi à la création
 var creating_hero := false     # ancienne sauvegarde : écran de création proposé une fois
@@ -417,6 +418,8 @@ func _ready() -> void:
 	contract_sync()
 	_missions_check.call_deferred()
 	_grab_controls_after_load.call_deferred()
+	SessionLog.write("debut", "jour %d, quartier %s, nouvelle partie: %s" % [day, zone, str(fresh)])
+	_log_state_later.call_deferred()
 	if fresh:
 		save_game()   # première sauvegarde complète dès que la partie est initialisée
 	for a in OS.get_cmdline_user_args():
@@ -822,6 +825,33 @@ func _menus_open() -> bool:
 	return creating_hero or fitting_open or finished or phone_open or pause_open or busy or metro_open or dialog_open or card_open or map_open or stash_open
 
 
+func _state_line() -> String:
+	return "controles=%s souris_jeu=%s souris_reelle=%d pause_arbre=%s menus=%s" % [str(player.controls_enabled), str(mouse_captured), int(Input.mouse_mode), str(get_tree().paused), str(_menus_open())]
+
+
+func _log_state_later() -> void:
+	# Cliché de l'état du jeu 1 s, 4 s et 10 s après le démarrage : sert à comprendre un blocage au lancement.
+	for wait in [1.0, 3.0, 6.0]:
+		await get_tree().create_timer(wait).timeout
+		if not is_inside_tree():
+			return
+		SessionLog.write("etat", _state_line())
+
+
+func _mouse_lost() -> bool:
+	# Le jeu se croit en capture, mais le système a repris la souris (fenêtre pas encore au premier plan après le chargement).
+	return mouse_captured and DisplayServer.get_name() != "headless" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+
+
+func _notification(what: int) -> void:
+	# Retour au premier plan : si rien n'est ouvert, on reprend la souris sans passer par Échap.
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		SessionLog.write("fin", "jour %d, quartier %s, temps de jeu %d s" % [day, zone, int(playtime)])
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and player != null and not _menus_open():
+		player.controls_enabled = true
+		_set_mouse(true)
+
+
 func _grab_controls_after_load() -> void:
 	# Après l'écran de chargement, la capture de la souris posée dans _ready peut être ignorée par le système :
 	# on la reprend une fois la scène affichée, pour ne pas devoir passer par Échap.
@@ -932,7 +962,9 @@ func _input(event: InputEvent) -> void:
 			if _can_act():
 				cycle_slot(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if mouse_captured and _can_act():
+			if mouse_captured and _mouse_lost() and _can_act():
+				_set_mouse(true)              # souris reprise par le système : ce clic la rend au jeu, il ne frappe pas
+			elif mouse_captured and _can_act():
 				attack()
 			elif not phone_open and not pause_open and not mouse_captured and not busy and not dialog_open and not metro_open and not card_open and not stash_open:
 				_set_mouse(true)
@@ -1231,6 +1263,7 @@ func _update_zone() -> void:
 	var z: String = world.zone_id_at(player.global_position)
 	if z != "" and z != zone:
 		zone = z
+		SessionLog.write("quartier", "%s (jour %d, %02d:%02d)" % [z, day, int(minutes) / 60, int(minutes) % 60])
 		world.set_zone(z)
 		_update_cue()
 		zone_changed.emit(z, Transit.station_name(z))
@@ -1339,6 +1372,7 @@ func _advance_day() -> void:
 	yanis_chair.end_of_day()         # pas rappelé Yanis avant minuit : son vocal attend au réveil
 	day += 1
 	var before := camp.money
+	SessionLog.write("jour", "jour %d, argent %d" % [day, camp.money])
 	var ev := camp.new_day(day)
 	if not camp.grow["couriers"].is_empty():
 		camp.reconcile(inventory.count("brume"), day)
@@ -5614,7 +5648,7 @@ func _process(delta: float) -> void:
 	t += delta
 	# Filet de sécurité : rien d'ouvert, rien en cours, mais le joueur ne peut ni bouger ni regarder (contrôles restés coupés
 	# ou souris non capturée) pendant les premières secondes d'une partie : on lui rend la main sans passer par Échap.
-	if t < 8.0 and not _menus_open() and player != null and (not player.controls_enabled or not mouse_captured) and not get_tree().paused:
+	if t < 8.0 and not _menus_open() and player != null and (not player.controls_enabled or not mouse_captured or _mouse_lost()) and not get_tree().paused:
 		_stuck_t += delta
 		if _stuck_t > 0.5:
 			_stuck_t = 0.0
