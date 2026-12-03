@@ -3705,9 +3705,9 @@ func _do(action: String) -> void:
 				camp.customers["laverie"]["trust"] = maxf(0.0, float(camp.customers["laverie"]["trust"]) - 5.0)
 			ui.toast("La patrouille te laisse partir, pour cette fois. Ils ont noté ton visage.", 7.0)
 		"police_ctrl":
-			var carry := inventory.count("brume")
-			var res := camp.police_control(carry, day)
-			if arg == "lie" and carry >= Balance.CONTROL_CARRY:
+			var carried := inventory.count("brume")
+			var res := camp.police_control(carried, day)
+			if arg == "lie" and carried >= Balance.CONTROL_CARRY:
 				camp.money -= Balance.CONTROL_FINE
 				res["fine"] = int(res["fine"]) + Balance.CONTROL_FINE
 			if int(res["seized"]) > 0:
