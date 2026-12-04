@@ -665,3 +665,8 @@
 - Déménager = dormir dans l'un ou l'autre lit : le réveil (et le retour après un malaise) a lieu là où l'on s'est couché (`home`, sauvegardé ; anciennes parties : le studio). Les bacs, l'armoire et l'ordinateur sont accessibles dans les deux logements.
 - Intérieur : pas de pluie, ambiances de rue étouffées, aucun événement de rue, quartier affiché : République. Une sauvegarde faite à l'intérieur se recharge à l'intérieur.
 - Contrôlé avec des captures (Godot sous Xvfb, rendu logiciel) et le test `appartement`.
+
+## 2026-12-04 — Événements de rue avec figurants animés
+- `scripts/street_cast.gd` : l'événement se joue dans la rue avant que le choix ne s'ouvre. Altercation (deux hommes qui se frappent, se renvoient les coups, des badauds qui regardent), voleur qui court droit sur le joueur pendant que la vieille dame appelle, barrage de deux agents et d'un passant contrôlé, inconnu qui fait signe, voisine qui appelle. Vrais passants du pilote de rue (modèles, évitement, animations de NpcMotion : coups, esquive, haussement d'épaules, geste « viens »), qui bloquent le joueur comme n'importe quel passant.
+- Une phrase annonce la scène (« Des cris, plus loin devant toi. »). Le choix s'ouvre quand le joueur est assez près de l'action, ou après 16 s ; s'il s'éloigne à plus de 40 m, la scène se joue sans lui. À l'ouverture du choix, tout le monde se fige ; selon la réponse, les figurants jouent la suite (ça dégénère si on passe son chemin, le voleur est bloqué ou trébuche, les agents notent…) puis partent et sont retirés de la scène.
+- Contrôlé en images (Godot sous Xvfb) : les scènes se placent devant le joueur, les poses se voient (agente qui note, voleur qui court). Test `figurants`.

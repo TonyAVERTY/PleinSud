@@ -84,7 +84,7 @@ func run(game: Node, mode: String) -> void:
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
 	game.client_smoke_enabled = mode == "degustation"
 	game.traffic.enabled = mode == "ambiance"               # la circulation (aléatoire) ne vient pas fausser les tests chronométrés
-	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris", "appartement", "shots_appartement"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
+	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris", "appartement", "shots_appartement", "figurants", "shots_figurants"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
 	game.recap_enabled = mode == "rythme"                   # le bilan du soir (attend un clic) n'est testé que là       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
 		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
@@ -149,6 +149,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_ambiance(game)
 		"appartement":
 			await _test_appartement(game)
+		"figurants":
+			await _test_cast(game)
+		"shots_figurants":
+			await _shots_cast(game)
 		"shots_appartement":
 			await _shots_appartement(game)
 		"settings":
@@ -10780,8 +10784,14 @@ func _test_street_events(game: Node) -> void:
 	game.player.global_position = Vector3(60, 0.1, 5)
 	game._street_t = 999.0
 	game._check_street_event()
-	_check(game.dialog_open and int(c.street["day"]) == 5, "dehors et libre : l'événement du jour se déclenche")
+	_check(int(c.street["day"]) == 5 and (game._street_pending != "" or game.dialog_open), "dehors et libre : l'événement du jour se déclenche")
+	if game._street_pending != "":
+		_check(game.street_cast.active(), "les figurants sont en place dans la rue")
+		game.street_cast.waited = 99.0
+		game._check_street_event()
+	_check(game.dialog_open, "le choix s'ouvre une fois la scène vue")
 	game._close_dialog()
+	game.street_cast.clear()
 	_finish("evenements_rue")
 
 
@@ -11006,3 +11016,82 @@ func _shots_appartement(game: Node) -> void:
 		await _frames(6)
 		await _shot("appart_" + str(v[0]))
 	_finish("shots_appartement")
+
+
+func _cast_place(game: Node) -> void:
+	game.zone = "gares"
+	game.player.global_position = Vector3(-14.0, 0.05, 4.4)
+	game.player.rotation.y = -PI / 2.0
+	game.player.velocity = Vector3.ZERO
+	game.player.set_pitch(0.0)
+
+
+func _test_cast(game: Node) -> void:
+	# Les événements de rue se jouent avec de vrais figurants animés, qui repartent ensuite.
+	const SC := preload("res://scripts/street_cast.gd")
+	await _frames(6)
+	var cast = game.street_cast
+	for id in ["altercation", "vol", "controle", "rencontre", "renseignement"]:
+		_cast_place(game)
+		await _frames(3)
+		_check(cast.stage(id), "%s : les figurants entrent en scène" % id)
+		await _frames(30)
+		var n: int = cast.keys.size()
+		_check(n >= 1 and (id != "altercation" or n >= 2) and (id != "controle" or n >= 2), "%s : %d figurants" % [id, n])
+		var seen := 0
+		var near := 0
+		for k in cast.keys:
+			var a: Node3D = game.world.actor(k)
+			if a != null and is_instance_valid(a) and a.visible:
+				seen += 1
+				if a.global_position.distance_to(game.player.global_position) < 14.0:
+					near += 1
+		_check(seen == n and near == n, "%s : tous visibles, à moins de 14 m du joueur" % id)
+		_check(not cast.ready_for_choice(0.5) or id == "vol", "%s : le joueur est encore loin, le choix n'est pas ouvert" % id)
+		var lead: Vector3 = cast.lead_position()
+		game.player.global_position = Vector3(lead.x, 0.05, lead.z) - cast.fwd * 2.5
+		_check(cast.ready_for_choice(0.5), "%s : une fois près de l'action, le choix s'ouvre" % id)
+		cast.freeze()
+		await _frames(10)
+		cast.react(id, 0)
+		await _frames(60)
+		# pas d'erreur de script, la scène se poursuit puis se range
+		cast._clear_in = 0.5
+		cast.update(1.0)
+		await _frames(5)
+		_check(cast.keys.is_empty(), "%s : les figurants sont partis" % id)
+	# les figurants ne restent pas dans les agents ni dans le décor
+	_check(game.life.agents.keys().filter(func(k): return str(k).begins_with("evt_")).is_empty(), "plus aucun figurant dans la vie de rue")
+	_check(game.world.rennes.extras.keys().filter(func(k): return str(k).begins_with("evt_")).is_empty(), "plus aucun figurant dans le décor")
+	# jamais deux scènes en même temps : une nouvelle scène range l'ancienne
+	_cast_place(game)
+	cast.stage("rencontre")
+	var first: Array = cast.keys.duplicate()
+	cast.stage("renseignement")
+	_check(cast.keys.size() == 1 and not first.has(cast.keys[0]), "une nouvelle scène range l'ancienne")
+	cast.clear()
+	_finish("figurants")
+
+
+func _shots_cast(game: Node) -> void:
+	await _frames(8)
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	for id in ["altercation", "vol", "controle", "rencontre", "renseignement"]:
+		_cast_place(game)
+		await _frames(3)
+		game.street_cast.stage(id)
+		await _frames(20)
+		# on s'approche de l'action pour la voir de près
+		var lead: Vector3 = game.street_cast.lead_position()
+		var f: Vector3 = game.street_cast.fwd
+		game.player.global_position = Vector3(lead.x, 0.05, lead.z) - f * 4.0
+		game.player.rotation.y = atan2(-f.x, -f.z)
+		game.player.set_pitch(-0.05)
+		await _frames(25)
+		await _shot("cast_" + id + "_a")
+		await _frames(30)
+		await _shot("cast_" + id + "_b")
+		game.street_cast.clear()
+		await _frames(3)
+	_finish("shots_figurants")

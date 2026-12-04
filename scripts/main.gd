@@ -28,6 +28,7 @@ const Ambiance := preload("res://scripts/ambiance.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const Besoins := preload("res://scripts/besoins.gd")
 const Appartement := preload("res://scripts/appartement.gd")
+const StreetCast := preload("res://scripts/street_cast.gd")
 const Commerces := preload("res://scripts/commerces.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
@@ -338,6 +339,7 @@ func _ready() -> void:
 	sounds.name = "SonsDeRue"
 	add_child(sounds)
 	sounds.setup(self)
+	street_cast = StreetCast.new(self)
 	besoins = Besoins.new(self)
 	commerces = Commerces.new(self)
 	ambiance = Ambiance.new()
@@ -4369,6 +4371,20 @@ var _street_t := 0.0
 
 
 func _check_street_event() -> void:
+	if _street_pending != "":
+		# la scène se joue sous les yeux du joueur : le choix s'ouvre quand il s'en approche (ou après un moment)
+		if _menus_open() or busy:
+			return
+		var far := Vector2(player.global_position.x - street_cast.center.x, player.global_position.z - street_cast.center.z).length()
+		if far > 40.0 or not street_cast.active():
+			street_cast.clear()                    # il s'est éloigné : la scène se joue sans lui
+			_street_pending = ""
+		elif street_cast.ready_for_choice(0.5):
+			var pid := _street_pending
+			_street_pending = ""
+			street_cast.freeze()
+			_street_dialog(pid)
+		return
 	if not extras_enabled or day < 2 or int(camp.street["day"]) == day or finished or epilogue or busy or _menus_open() or not _rob.is_empty():
 		_street_t = 0.0 if int(camp.street["day"]) == day else _street_t
 		return
@@ -4385,7 +4401,11 @@ func _check_street_event() -> void:
 		return
 	camp.street["day"] = day
 	camp.street["last"] = id
-	_street_dialog(id)
+	if street_cast.stage(id):
+		_street_pending = id
+		ui.toast(StreetCast.CUES[id], 5.0)
+	else:
+		_street_dialog(id)                         # pas de place pour la scène : le choix s'ouvre tout de suite
 
 
 func _street_dialog(id: String) -> void:
@@ -4435,6 +4455,7 @@ func _street_choice(id: String, idx: int) -> void:
 		camp.decide("evt_%s_%d" % [id, idx], day, "Tu as agi.")
 	if said != "":
 		ui.toast(said, 8.0)
+	street_cast.react(id, idx)                          # ce qui se passe sous les yeux du joueur
 	var sk := "%s:%d" % [id, idx]
 	if STREET_SKILL.has(sk) and not (bool(fx.get("control", false)) and inventory.count("brume") >= Balance.CONTROL_CARRY):
 		_gain_skill(str(STREET_SKILL[sk]))
@@ -4801,6 +4822,8 @@ var ambiance: Node
 var traffic: Node
 var besoins: RefCounted
 var commerces: RefCounted
+var street_cast: RefCounted
+var _street_pending := ""          # événement de rue en train de se jouer, en attente du rapprochement du joueur
 
 
 func _talk_context() -> Dictionary:
@@ -6047,6 +6070,7 @@ func _process(delta: float) -> void:
 	malo_page.update(delta)          # la page du carnet de Malo (une seule fois par partie)
 	concert.update(delta)            # le concert de Charles-de-Gaulle (une seule fois par partie)
 	yanis_chair.update(delta)        # l'appel de Yanis la veille du loyer (une seule fois par partie)
+	street_cast.update(delta)        # les figurants d'un événement de rue repartent
 	life.update(delta)               # passants et patrouilles : destination, pas, virages, évitement (dont le joueur)
 	world.rennes.update(delta, minutes)
 	_update_npcs(delta)
