@@ -64,6 +64,8 @@ static func targets(zone: String, hour: float, raining: bool, indoors: bool, she
 
 func _indoors() -> bool:
 	var gp: Vector3 = game.player.global_position
+	if game.in_appart():
+		return true
 	for p in game.world.map_pois:
 		var r: Rect2 = p["inside"]
 		if r.size != Vector2.ZERO and r.has_point(Vector2(gp.x, gp.z)):

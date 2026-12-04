@@ -27,6 +27,7 @@ const Progress := preload("res://scripts/progress.gd")
 const Ambiance := preload("res://scripts/ambiance.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const Besoins := preload("res://scripts/besoins.gd")
+const Appartement := preload("res://scripts/appartement.gd")
 const Commerces := preload("res://scripts/commerces.gd")
 const CharacterCreator := preload("res://scripts/character_creator.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
@@ -708,7 +709,7 @@ func _apply_save(d: Dictionary) -> void:
 	var pos: Array = p.get("pos", [])
 	if pos.size() == 3:
 		var v := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
-		if v.is_finite() and world.zone_id_at(v) != "":
+		if v.is_finite() and (world.zone_id_at(v) != "" or Appartement.contains(v)):
 			player.position = v
 			player.rotation.y = float(p.get("yaw", 0.0))
 			player.set_pitch(float(p.get("pitch", 0.0)))
@@ -737,6 +738,44 @@ func _spot_ok(p: Vector3) -> bool:
 	var rq := PhysicsRayQueryParameters3D.create(p + Vector3(0, 0.5, 0), p + Vector3(0, -1.0, 0), 1, [player.get_rid()])
 	var hit := space.intersect_ray(rq)
 	return not hit.is_empty() and absf(float(hit["position"].y) - p.y) < 0.4
+
+
+func _teleport(to: Vector3, yaw: float) -> void:
+	# Passage d'une porte : fondu, déplacement, fondu, la main est rendue.
+	busy = true
+	player.controls_enabled = false
+	await ui.fade_to(1.0, 0.35)
+	player.global_position = to
+	player.velocity = Vector3.ZERO
+	player.rotation.y = yaw
+	player.set_pitch(0.0)
+	await get_tree().physics_frame
+	await get_tree().create_timer(0.15).timeout
+	await ui.fade_to(0.0, 0.35)
+	busy = false
+	_release_controls()
+
+
+func enter_appart() -> String:
+	if not bool(camp.grow["appart"]):
+		return ""
+	GameSettings.play_sfx("click")
+	_teleport(Appartement.arrival(), 0.0)
+	return "appart_in"
+
+
+func leave_appart() -> String:
+	if _appart_door == Vector3.INF:
+		return ""
+	var out := find_free_position(_appart_door + Vector3(0, 0.05, 0))
+	var d := Vector3(400.0, 0.0, 0.0) - out
+	GameSettings.play_sfx("click")
+	_teleport(out, atan2(-d.x, -d.z))
+	return "appart_out"
+
+
+func in_appart() -> bool:
+	return Appartement.contains(player.global_position)
 
 
 func find_free_position(v: Vector3) -> Vector3:
@@ -1282,6 +1321,8 @@ func _yc_end() -> void:
 
 func _update_zone() -> void:
 	var z: String = world.zone_id_at(player.global_position)
+	if z == "" and in_appart():
+		z = "republique"                           # l'appartement est à République
 	if z != "" and z != zone:
 		zone = z
 		SessionLog.write("quartier", "%s (jour %d, %02d:%02d)" % [z, day, int(minutes) / 60, int(minutes) % 60])
@@ -2499,7 +2540,7 @@ func _die() -> void:
 	if camp.contract_hot():
 		_contract_drop()
 	_wake_up("Tu t'effondres… Tu te réveilles dans ton studio. Tu as perdu %s (10 %% de ton argent)." % Campaign.fmt(lost) if lost > 0 else "Tu t'effondres… Tu te réveilles dans ton studio.")
-	player.global_position = RESPAWN_POS
+	player.global_position = Appartement.wake_point() if camp.home == "appart" else RESPAWN_POS
 	player.velocity = Vector3.ZERO
 	player.rotation.y = PI / 2.0
 	player.set_pitch(0.0)
@@ -2566,6 +2607,7 @@ var last_wake_save := ""             # "ok", "fail", "skip" (pas d'emplacement, 
 
 
 func _sleep_sequence() -> void:
+	camp.home = "appart" if Appartement.contains(player.global_position) else "studio"      # on dort où l'on se couche : c'est là qu'on se réveille
 	# Ordre : bilan du soir → fin du sommeil → conséquences de la nuit (une seule fois) → joueur au réveil → écriture → confirmation.
 	if recap_enabled and not finished:
 		await _evening_recap()
@@ -2591,7 +2633,7 @@ func _sleep_sequence() -> void:
 
 
 func _place_at_wake() -> void:
-	player.global_position = find_free_position(WAKE_POS)
+	player.global_position = Appartement.wake_point() if camp.home == "appart" else find_free_position(WAKE_POS)
 	player.velocity = Vector3.ZERO
 	player.rotation.y = PI / 2.0
 	player.set_pitch(0.0)
@@ -4331,7 +4373,7 @@ func _check_street_event() -> void:
 		_street_t = 0.0 if int(camp.street["day"]) == day else _street_t
 		return
 	var hour := minutes / 60.0
-	if hour < 9.0 or hour >= 21.0 or _inside_poi("studio") or camp.last_evening(day, minutes) or str(camp.opening.get("dette", "")) == "offered":
+	if hour < 9.0 or hour >= 21.0 or _inside_poi("studio") or in_appart() or camp.last_evening(day, minutes) or str(camp.opening.get("dette", "")) == "offered":
 		return
 	_street_t += 0.5
 	if _street_t < 75.0 + float((day * 37) % 60):          # entre 75 s et 135 s dehors, libre, avant qu'il arrive quelque chose
@@ -5565,7 +5607,18 @@ func _use_spot(id: String) -> String:
 		"placard":
 			return "grow" if _grow_menu("placard") else ""
 		"appart_rep":
+			return enter_appart()
+		"appart_exit":
+			return leave_appart()
+		"appart_plants":
 			return "grow" if _grow_menu("appart") else ""
+		"appart_bed":
+			return ask_sleep()
+		"armoire2":
+			return "armoire" if open_stash() else ""
+		"laptop2":
+			_laptop_menu()
+			return "laptop"
 		"bed":
 			return ask_sleep()
 		"shutters", "shutters_f1", "shutters_f2":
@@ -5832,7 +5885,17 @@ func _interaction_now() -> Array:
 				"placard":
 					return ["interact", "Placard de culture"] if bool(camp.grow["placard"]) else ["", ""]
 				"appart_rep":
-					return ["interact", "Appartement de culture"] if bool(camp.grow["appart"]) else ["", ""]
+					return ["interact", "Entrer chez toi (appartement de République)"] if bool(camp.grow["appart"]) else ["", ""]
+				"appart_exit":
+					return ["interact", "Sortir"]
+				"appart_plants":
+					return ["interact", "Les quatre tentes de culture"]
+				"appart_bed":
+					return ["interact", "Dormir ici" if (_is_night() or camp.daily_all_done(day)) else "Se reposer (attendre)"]
+				"armoire2":
+					return ["interact", "Ouvrir l'armoire"]
+				"laptop2":
+					return ["interact", "Ordinateur : comptes, boutique, production"]
 				"malo_page":
 					return ["interact", "Ramasser la page qui s'envole"]
 				"concert_enceinte":

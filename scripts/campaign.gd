@@ -109,6 +109,7 @@ var fx := {}
 var memories: Array = []
 var yanis_calls := 0
 var yanis_chair := {"state": "none", "day": 0, "outcome": "", "kind": "", "mtp": false}    # l'appel la veille du loyer, la deuxième chaise
+var home := "studio"                 # où l'on dort : « studio » (Gares) ou « appart » (République)
 var owns_car := false
 var car_zone := "gares"
 var has_crypto := false
@@ -2277,7 +2278,7 @@ func to_dict() -> Dictionary:
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls, "yanis_chair": yanis_chair.duplicate(),
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
-		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
+		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "home": home, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true), "contracts": contracts.duplicate(true),
 	}
 
@@ -2462,6 +2463,7 @@ func from_dict(d: Dictionary) -> void:
 		for k in fl:
 			daily_flags[k] = fl[k]
 	owns_car = bool(d.get("owns_car", false))
+	home = str(d.get("home", "studio")) if str(d.get("home", "studio")) in ["studio", "appart"] else "studio"
 	car_zone = str(d.get("car_zone", "gares"))
 	has_crypto = bool(d.get("has_crypto", false))
 	police = _police_defaults()

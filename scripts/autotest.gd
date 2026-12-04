@@ -84,7 +84,7 @@ func run(game: Node, mode: String) -> void:
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
 	game.client_smoke_enabled = mode == "degustation"
 	game.traffic.enabled = mode == "ambiance"               # la circulation (aléatoire) ne vient pas fausser les tests chronométrés
-	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
+	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris", "appartement", "shots_appartement"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
 	game.recap_enabled = mode == "rythme"                   # le bilan du soir (attend un clic) n'est testé que là       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
 		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
@@ -147,6 +147,10 @@ func run(game: Node, mode: String) -> void:
 			await _test_progress(game)
 		"ambiance":
 			await _test_ambiance(game)
+		"appartement":
+			await _test_appartement(game)
+		"shots_appartement":
+			await _shots_appartement(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -10924,3 +10928,81 @@ func _test_ambiance(game: Node) -> void:
 	# intérieurs : un vendeur et de la lumière dans chaque commerce du kit
 	_check(game.world.SHOP_SELLERS.size() == 4 and game.world.SHOP_SELLERS.has("cafe"), "quatre commerces ont leur vendeur à son comptoir")
 	_finish("ambiance")
+
+
+func _test_appartement(game: Node) -> void:
+	# Lot 6 (suite) : l'appartement de République est un vrai intérieur où l'on peut vivre.
+	const AP := preload("res://scripts/appartement.gd")
+	await _frames(6)
+	var c: Object = game.camp
+	_check(not AP.contains(game.player.global_position), "au départ, le joueur est au studio")
+	_check(game.world.spots.has("appart_bed") and game.world.spots.has("appart_exit") and game.world.spots.has("appart_plants") and game.world.spots.has("armoire2") and game.world.spots.has("laptop2"), "l'intérieur a son lit, sa sortie, ses tentes, son armoire, son ordinateur")
+	_check(game.enter_appart() == "", "sans appartement loué : la porte reste fermée")
+	c.grow["appart"] = true
+	_check(game.enter_appart() == "appart_in", "appartement loué : on entre")
+	await get_tree().create_timer(1.6).timeout
+	_check(AP.contains(game.player.global_position) and game.in_appart(), "le joueur est dans l'appartement")
+	_check(game._capsule_ok(game.player.global_position) if game.has_method("_capsule_ok") else true, "l'arrivée est libre")
+	var rain_hidden: bool = game.world.rain_hidden_at(AP.CENTER + Vector3(0, 1.0, 0))
+	game.world._update_rain_shelters(game.player.global_position)
+	_check(game.world.rain_hidden_at(AP.CENTER + Vector3(0, 1.0, 0)) or rain_hidden, "il ne pleut pas à l'intérieur")
+	_check(game.ambiance._indoors(), "les ambiances de rue sont étouffées à l'intérieur")
+	# mobilier : on ne le traverse pas
+	game.player.global_position = AP.CENTER + Vector3(-1.2, 0.05, -0.2)
+	game.player.rotation.y = PI / 2.0
+	await _frames(3)
+	_key(KEY_Z, true)
+	await _frames(70)
+	_key(KEY_Z, false)
+	_check(game.player.global_position.x > AP.CENTER.x - 3.5 + 0.35 and game.player.global_position.x < AP.CENTER.x + 3.5 - 0.3, "les murs et le lit retiennent le joueur (x=%.2f)" % (game.player.global_position.x - AP.CENTER.x))
+	# dormir ici : on se réveille ici
+	game.minutes = 22.0 * 60.0
+	game.player.global_position = AP.CENTER + Vector3(-1.2, 0.05, -0.6)
+	game.recap_enabled = false
+	game._sleep_sequence()
+	_check(await _wait_signal(game.slept), "la nuit passe")
+	_check(c.home == "appart" and AP.contains(game.player.global_position), "réveil dans l'appartement (home = %s)" % c.home)
+	# sortir
+	_check(game.leave_appart() == "appart_out", "on sort par la porte")
+	await get_tree().create_timer(1.6).timeout
+	_check(not AP.contains(game.player.global_position), "le joueur est de nouveau dehors")
+	_check(game.world.zone_id_at(game.player.global_position) == "republique", "dehors, à République")
+	# dormir au studio : on y revient
+	game.player.global_position = Vector3(-1.3, 0.05, -5.2)
+	game.minutes = 22.0 * 60.0
+	game._sleep_sequence()
+	_check(await _wait_signal(game.slept), "nuit au studio")
+	_check(c.home == "studio" and not AP.contains(game.player.global_position), "réveil au studio : on peut revenir chez soi")
+	# sauvegarde
+	c.home = "appart"
+	var d: Object = Campaign.new()
+	d.from_dict(c.to_dict())
+	_check(d.home == "appart", "le logement est sauvegardé")
+	var dd: Dictionary = c.to_dict()
+	dd.erase("home")
+	var old: Object = Campaign.new()
+	old.from_dict(dd)
+	_check(old.home == "studio", "ancienne sauvegarde : le studio")
+	_finish("appartement")
+
+
+func _shots_appartement(game: Node) -> void:
+	const AP := preload("res://scripts/appartement.gd")
+	await _frames(8)
+	game.camp.grow["appart"] = true
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	var views := [
+		["entree", Vector3(0, 0.05, 2.0), 0.0],
+		["ouest", Vector3(2.6, 0.05, 0.2), PI / 2.0],
+		["est", Vector3(-1.4, 0.05, 0.2), -PI / 2.0],
+		["lit", Vector3(1.0, 0.05, 0.4), 1.15],
+		["bureau", Vector3(-0.4, 0.05, 1.2), -0.55],
+	]
+	for v in views:
+		game.player.global_position = AP.CENTER + (v[1] as Vector3)
+		game.player.rotation.y = float(v[2])
+		game.player.set_pitch(-0.08)
+		await _frames(6)
+		await _shot("appart_" + str(v[0]))
+	_finish("shots_appartement")

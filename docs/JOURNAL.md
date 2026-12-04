@@ -659,3 +659,9 @@
 - Extraits de `main.gd`, avec des fonctions de délégation du même nom (aucun appel existant ne change) : `scripts/besoins.gd` (faim et fatigue : avertissements, ralentissement, perte de forces) et `scripts/commerces.gd` (données des cinq commerces et achats au comptoir). `SHOPS` reste accessible dans `main.gd` par alias.
 - Circulation dans les autres quartiers : non faite. Charles-de-Gaulle (esplanade), République (quais) et Sainte-Anne (place) sont piétons dans la carte : il n'y a pas de route à y suivre.
 - Changer d'appartement et événements de rue avec figurants animés : reportés, à reprendre une fois le jeu lancé et les lots 0 à 7 vérifiés en vrai (intérieur modélisé et scènes animées ne se jugent qu'à l'écran).
+
+## 2026-12-04 — L'appartement de République
+- `scripts/appartement.gd` : un vrai intérieur (chambre avec lit double, bureau et ordinateur, armoire, quatre tentes de culture, canapé, étagère, tableaux, fenêtre, plafonnier et lampes), bâti à l'écart de la place, hors de la zone de République. Une fois l'appartement loué (contrat de Dylan), la porte de la façade devient « Entrer chez toi » ; la porte intérieure ramène dehors. Fondu à chaque passage.
+- Déménager = dormir dans l'un ou l'autre lit : le réveil (et le retour après un malaise) a lieu là où l'on s'est couché (`home`, sauvegardé ; anciennes parties : le studio). Les bacs, l'armoire et l'ordinateur sont accessibles dans les deux logements.
+- Intérieur : pas de pluie, ambiances de rue étouffées, aucun événement de rue, quartier affiché : République. Une sauvegarde faite à l'intérieur se recharge à l'intérieur.
+- Contrôlé avec des captures (Godot sous Xvfb, rendu logiciel) et le test `appartement`.

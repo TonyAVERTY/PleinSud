@@ -2,6 +2,7 @@
 const Inventory := preload("res://scripts/inventory.gd")
 const Rennes := preload("res://scripts/rennes.gd")
 const Transit := preload("res://scripts/transit.gd")
+const Appartement := preload("res://scripts/appartement.gd")
 # Décor de Kerdalu (quartier breton fictif) : granite, ardoise, pluie fine, lampadaires au sodium.
 # Studio au centre, arrêt de bus à gauche, laverie Ker Écume en face à droite.
 
@@ -399,6 +400,7 @@ func build_steps() -> Array:
 		_buildings())
 	steps.append(func():
 		_studio()
+		Appartement.build(self)
 		_street_props()
 		_laverie()
 		_bus_stop()
