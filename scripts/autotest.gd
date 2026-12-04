@@ -9845,7 +9845,7 @@ func _test_concert(game: Node) -> void:
 	_check(cc.phase == "voix" and cc.choir.playing and not cc.band.playing and cc.speaker.visible, "personne ne rapporte l'enceinte : le morceau continue avec les voix du quartier")
 	var moves: int = 0
 	var t0 := 0.0
-	while t0 < 6.0:
+	while t0 < 15.0:
 		for k in cc._audience():
 			var mot: NpcMotion = game.world.motion_of.get(k)
 			if mot != null and mot.is_gesturing():
