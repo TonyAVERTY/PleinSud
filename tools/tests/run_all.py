@@ -45,6 +45,8 @@ SEQUENCES = {
 }
 # Modes joués dans la scène du menu principal (pas dans la partie).
 MENU_MODES = ["pad_menu", "creation"]
+# Scène de démonstration artistique (indépendante du jeu) : contrôle de construction en headless.
+DEMO_MODES = ["demo_art"]
 PART_OF_SEQUENCE = {m for steps in SEQUENCES.values() for (_, _, m) in steps}
 ERR = re.compile(r"SCRIPT ERROR|Parse Error|Invalid access|Invalid call|Cannot infer|Identifier not|Nonexistent function")
 
@@ -56,7 +58,10 @@ def modes():
 
 def run_one(mode, timeout, extra=(), scene="main", data=None):
     # data : dossier de données isolé (XDG_DATA_HOME) : deux tests lancés en parallèle ne partagent jamais leurs sauvegardes.
-    cmd = [GODOT, "--headless", "--path", str(ROOT)] + (["scenes/main.tscn"] if scene == "main" else []) + ["--", "--test-sandbox", *extra, f"--autotest={mode}"]
+    if scene == "demo":
+        cmd = [GODOT, "--headless", "--path", str(ROOT), "scenes/demo_art.tscn", "--", "--test-sandbox", "--demo-check"]
+    else:
+        cmd = [GODOT, "--headless", "--path", str(ROOT)] + (["scenes/main.tscn"] if scene == "main" else []) + ["--", "--test-sandbox", *extra, f"--autotest={mode}"]
     env = dict(os.environ)
     if data:
         Path(data).mkdir(parents=True, exist_ok=True)
@@ -91,7 +96,7 @@ def run_group(mode, timeout, tmp):
                 agg["ok"] = False
                 break
         return agg
-    r = run_one(mode, timeout, (), "menu" if mode in MENU_MODES else "main", data)
+    r = run_one(mode, timeout, (), "demo" if mode in DEMO_MODES else ("menu" if mode in MENU_MODES else "main"), data)
     if not r["ok"] and mode in FLAKY:
         r2 = run_one(mode, timeout, (), "main", Path(tmp) / (mode + "_2"))
         r2["secs"] += r["secs"]
@@ -118,7 +123,7 @@ def main():
     every = [m for m in every if m not in PART_OF_SEQUENCE or m in SEQUENCES] + [s for s in SEQUENCES if s not in every]
     chosen = a.modes or [m for m in every if a.all or not NEEDS_WINDOW.search(m)]
     if not a.modes:
-        chosen += [m for m in MENU_MODES if m not in chosen]
+        chosen += [m for m in MENU_MODES + DEMO_MODES if m not in chosen]
     skipped = [m for m in every if m not in chosen]
     import tempfile
     tmp = tempfile.mkdtemp(prefix="plein_sud_tests_")

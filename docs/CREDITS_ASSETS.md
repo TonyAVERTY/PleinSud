@@ -108,3 +108,8 @@ Sons de Joseph Sardin, BigSoundBank (https://bigsoundbank.com), CC0 1.0 (https:/
 | `klaxon.ogg` | n° 0258, « Recent Car Horn #2 » (https://bigsoundbank.com/recent-car-horn-2-s0258.html) | complet, mono, volume −3 dB | `4f3a1667ef23b14ee2af93e98cec35817a6a6b8f19351bcdebe13a38bd3bc32c` |
 
 Usage : `scripts/ambiance.gd` (fond de ville, nuit, pluie, foule de terrasse, marché) et `scripts/traffic.gd` (passage de voiture, klaxon).
+
+## Bibliothèque cartoon (assets/art/) — refonte artistique, lot 1
+Modèles **créés pour le projet** avec Blender 5.3 en ligne de commande (`tools/blender/art/build_facade_kit.py`, `build_rue_kit.py`, `build_perso.py`), sans ressource externe :
+façades modulaires (`fac_*.glb`), mobilier de rue et végétation (`rue_*.glb`), personnages (`art_*.glb`, construits sur le squelette de `assets/characters/crowd_0.glb`, lui-même issu de MPFB/MakeHuman CC0).
+Textures de sol de la scène de démonstration : ambientCG (CC0), déjà listées plus haut. Aucune licence supplémentaire.
