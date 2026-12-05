@@ -7,6 +7,7 @@ const V := preload("res://scripts/variants.gd")
 const W := preload("res://scripts/wardrobe.gd")
 const Transit := preload("res://scripts/transit.gd")
 const M := preload("res://scripts/missions.gd")
+const P := preload("res://scripts/progress.gd")
 const K := preload("res://scripts/contracts.gd")
 
 var wardrobe_owned: Array = W.default_owned()   # vêtements possédés (par emplacement de sauvegarde)
@@ -108,6 +109,7 @@ var fx := {}
 var memories: Array = []
 var yanis_calls := 0
 var yanis_chair := {"state": "none", "day": 0, "outcome": "", "kind": "", "mtp": false}    # l'appel la veille du loyer, la deuxième chaise
+var home := "studio"                 # où l'on dort : « studio » (Gares) ou « appart » (République)
 var owns_car := false
 var car_zone := "gares"
 var has_crypto := false
@@ -126,7 +128,110 @@ var grow: Dictionary = _grow_defaults()   # production : bacs, placard, appartem
 var day_stats := {"start_money": B.START_MONEY, "sales": 0}   # bilan du soir : argent au réveil, ventes du jour
 var announced := {}                    # moments forts déjà annoncés la veille : id -> jour
 var heat := {}                         # chaleur policière par quartier (0 à 100) : ce que la police a vu ici récemment
-var opening := {"loic": false, "outside": false}   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+var opening := {"loic": false, "outside": false, "dette": ""}
+var rep := {"gares": 0, "cdg": 0, "republique": 0, "sainte_anne": 0}   # réputation par quartier (-100 méfiance, +100 confiance)
+var street := {"day": 0, "last": "", "ignored": 0, "seq": 0}           # événements de rue : dernier jour, dernier événement, aides refusées
+var skills := {"discretion": 0, "persuasion": 0, "debrouille": 0}      # points d'expérience par compétence
+var collection: Array = []                                             # souvenirs rassemblés
+var needs := {"faim": 100.0, "fatigue": 100.0}   # besoins de base (100 = rassasié, reposé)   # début de partie : Loïc a écrit (volets ouverts), première sortie du studio
+
+
+func has_gear(id: String) -> bool:
+	return grow["gear"].has(id) and bool(grow["gear"][id])
+
+
+func skill_level(id: String) -> int:
+	return P.level(int(skills.get(id, 0)))
+
+
+func skill_xp(id: String, n: int = 1) -> bool:
+	# Vrai si ce point fait monter d'un niveau.
+	if not skills.has(id):
+		return false
+	var before := P.level(int(skills[id]))
+	skills[id] = int(skills[id]) + n
+	return P.level(int(skills[id])) > before
+
+
+func unlock(id: String) -> bool:
+	if not P.COLLECTION.has(id) or collection.has(id):
+		return false
+	collection.append(id)
+	return true
+
+
+func rep_sum() -> int:
+	var s := 0
+	for z in rep:
+		s += int(rep[z])
+	return s
+
+
+func _tag_extra(tag: String) -> int:
+	# Articles portés qui disent quelque chose, la tenue de départ ne comptant pas.
+	var n := 0
+	for s in wardrobe_worn:
+		var id := str(wardrobe_worn[s])
+		if (W.TAGS[tag] as Array).has(id) and id != str(W.DEFAULT_WORN.get(s, "")):
+			n += 1
+	return n
+
+
+func heat_scale() -> float:
+	return (1.0 - 0.10 * float(skill_level("discretion"))) * (1.0 - 0.05 * float(mini(4, _tag_extra("discret")))) * (1.0 + 0.08 * float(mini(3, _tag_extra("suspect"))))
+
+
+func add_rep(zone: String, n: int) -> void:
+	if rep.has(zone):
+		if n > 0:
+			n = int(round(float(n) * (1.0 + 0.12 * float(mini(4, _tag_extra("respect"))))))      # bien habillé, on t'accorde plus
+		rep[zone] = clampi(int(rep[zone]) + n, -100, 100)
+
+
+func rep_of(zone: String) -> int:
+	return int(rep.get(zone, 0))
+
+
+static func rep_label(v: int) -> String:
+	if v >= 30:
+		return "on t'apprécie ici"
+	if v >= 10:
+		return "on commence à te connaître"
+	if v <= -30:
+		return "on se méfie de toi ici"
+	if v <= -10:
+		return "regards en coin"
+	return "personne ne te connaît"
+
+
+func price_with_rep(zone: String, base: int) -> int:
+	# Un quartier qui t'apprécie fait un geste ; un quartier qui se méfie majore ses prix.
+	var v := rep_of(zone)
+	if v >= 30:
+		return maxi(1, int(round(float(base) * 0.85)))
+	if v <= -30:
+		return int(round(float(base) * 1.25))
+	return base
+
+
+func needs_tick(m: float) -> void:
+	# m minutes de jeu écoulées éveillé.
+	var k := 1.0 - 0.05 * float(skill_level("debrouille"))
+	needs["faim"] = maxf(0.0, float(needs["faim"]) - B.HUNGER_PER_MIN * m * k * (0.8 if has_gear("cuisine") else 1.0))
+	needs["fatigue"] = maxf(0.0, float(needs["fatigue"]) - B.FATIGUE_PER_MIN * m * k)
+
+
+func eat(amount: float) -> void:
+	needs["faim"] = minf(100.0, float(needs["faim"]) + amount)
+
+
+func rest_up(amount: float) -> void:
+	needs["fatigue"] = minf(100.0, float(needs["fatigue"]) + amount)
+
+
+func after_sleep() -> void:
+	needs["fatigue"] = 100.0
+	needs["faim"] = maxf(0.0, float(needs["faim"]) - (B.NIGHT_HUNGER * 0.5 if has_gear("literie") else B.NIGHT_HUNGER))
 
 
 func _init() -> void:
@@ -489,7 +594,7 @@ func loic_writes(day: int) -> void:
 
 func skip_opening(day: int) -> void:
 	# Début de partie considéré comme joué (Loïc a écrit, studio déjà quitté) : commandes du jour comme d'habitude.
-	opening = {"loic": true, "outside": true}
+	opening = {"loic": true, "outside": true, "dette": "skip"}
 	if demands.is_empty():
 		_make_demands(day)
 		build_daily(day)
@@ -665,7 +770,7 @@ func _production_day(day: int, ev: Array) -> void:
 	# perquisitions : là où ça pousse et où le quartier est chaud
 	for spot in [["studio", "gares"], ["appart", "republique"]]:
 		var h := heat_of(spot[1])
-		if h >= B.RAID_HEAT and growing_count(spot[0]) > 0 and r.randf() < float(h - 50) / 100.0:
+		if h >= B.RAID_HEAT + (15 if has_gear("serrure") else 0) and growing_count(spot[0]) > 0 and r.randf() < float(h - 50) / 100.0:
 			_raid(spot[0], spot[1], day, ev)
 	# vol par un rival quand tu deviens trop gros
 	if total_slots() >= B.THEFT_MIN_SLOTS and total_qty() > 0 and r.randf() < B.THEFT_CHANCE:
@@ -788,6 +893,8 @@ func announce_tomorrow(day: int) -> Array:
 
 func add_heat(zone: String, n: int) -> int:
 	# La police a vu quelque chose dans ce quartier : la chaleur monte (elle redescend chaque nuit).
+	if n > 0:
+		n = int(round(float(n) * heat_scale()))      # discrétion, tenue : la chaleur monte moins (ou plus) vite
 	heat[zone] = clampi(int(heat.get(zone, 0)) + n, 0, 100)
 	return int(heat[zone])
 
@@ -1227,9 +1334,11 @@ func new_day(day: int) -> Array:
 			add_notif("livreur_%s" % fid, nm, nm, ("Je peux livrer tes commandes, si tu veux. Je prends %d %%, et je ne fais pas de bêtises." if fid == "ines" else "Yo ! Je livre pour toi ? Je prends %d %%, je suis rapide. Enfin… presque toujours.") % int(round(float(B.COURIERS[fid]["rate"]) * 100.0)),
 				[{"label": "D'accord, livre pour moi", "do": "hire:%s" % fid}, {"label": "Pas maintenant", "do": "close"}])
 	for z in heat.keys():
-		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY)
+		heat[z] = maxi(0, int(heat[z]) - B.HEAT_DECAY - (5 if has_gear("rideaux_epais") else 0))
 		if int(heat[z]) == 0:
 			heat.erase(z)
+	if heat.is_empty():
+		skill_xp("discretion")                    # une nuit sans que la police te regarde : tu apprends à te faire oublier
 	if act < 2 and act2_ready():
 		act = 2
 		ev.append("Acte 2 : « Tout le monde se connaît ».")
@@ -1241,6 +1350,8 @@ func new_day(day: int) -> Array:
 		add_notif("acte3_loic", "Loïc", "Loïc", "Dis donc, on parle beaucoup de toi dans le quartier. Fais attention. Si tu as du budget, une voiture et un téléphone plus discret, ça aide.")
 	_police_day(day, ev)
 	_departure_day(day, ev)
+	_living_day(day, ev)
+	_dylan_day(day, ev)
 	# dépendance qui retombe sans livraison, rancune, faveurs
 	for k in customers:
 		var st: Dictionary = customers[k]
@@ -1268,6 +1379,53 @@ func new_day(day: int) -> Array:
 	build_daily(day)
 	missions_new_day(day)
 	return ev
+
+
+# ---------- Dylan, l'antagoniste du quartier ----------
+
+func _dylan_day(day: int, ev: Array) -> void:
+	# Le jour 3, Dylan donne suite à la dette du premier soir. Ce que tu as répondu ne s'efface pas.
+	if day != 3:
+		return
+	match str(opening.get("dette", "")):
+		"pay":
+			add_notif("dylan_suite", "Dylan", "Dylan", "On est quittes pour la dette. Pas pour le reste : j'aurai bientôt du travail pour quelqu'un qui sait se taire. Reste joignable.")
+		"weed":
+			add_notif("dylan_suite", "Dylan", "Dylan", "Ta marchandise a plu. J'en veux régulièrement, et je passerai la chercher. Ne vends pas à n'importe qui : je n'aime pas la concurrence.")
+		"refuse":
+			add_notif("dylan_suite", "Dylan", "Dylan", "La vitre, c'était gratuit. Maintenant c'est 150 €, avec les intérêts. Je serai devant ta porte demain, à la même heure qu'hier.",
+				[{"label": "Je paie 150 €", "do": "impr:pay:dette:150"}, {"label": "Toujours non", "do": "impr:refuse:racket:150"}])
+		_:
+			return
+	ev.append("Un message de Dylan t'attend.")
+
+
+# ---------- vie courante et coups durs (après le premier loyer) ----------
+
+func living_cost(day: int) -> int:
+	# Courses, métro, charges : une fois par semaine, un peu plus à mesure que la vie s'installe. Jamais assez pour
+	# faire passer sous le découvert à elle seule : ce qui ne peut pas être payé est reporté, sans fin de partie.
+	var mult: float = [1.0, 1.0, 1.5, 2.2][clampi(act - 1, 0, 3)]
+	return int(round(float(B.LIVING_COST) * mult / 5.0)) * 5
+
+
+func _living_day(day: int, ev: Array) -> void:
+	if day <= B.RENT_FIRST_DAY:
+		return
+	if (day - B.RENT_FIRST_DAY) % B.LIVING_PERIOD == 0:
+		var cost := mini(living_cost(day), maxi(0, int(floor(float(money_c) / 100.0)) - int(B.LIVING_FLOOR)))
+		if cost > 0:
+			money -= cost
+			ev.append("Vie courante : −%s (courses, métro, charges)." % fmt(cost))
+	if day >= B.IMPREVU_FIRST_DAY and (day - B.IMPREVU_FIRST_DAY) % B.IMPREVU_PERIOD == 0:
+		var keys: Array = B.IMPREVUS.keys()
+		var key: String = keys[((day - B.IMPREVU_FIRST_DAY) / B.IMPREVU_PERIOD) % keys.size()]
+		var d: Dictionary = B.IMPREVUS[key]
+		var mult: float = [1.0, 1.0, 1.5, 2.2][clampi(act - 1, 0, 3)]
+		var amount := int(round(float(d["amount"]) * mult / 5.0)) * 5
+		add_notif("imprevu_%d" % day, str(d["from"]), str(d["title"]), str(d["text"]).replace("{amount}", fmt(amount)),
+			[{"label": "Payer %s" % fmt(amount), "do": "impr:pay:%s:%d" % [key, amount]}, {"label": str(d["refuse"]), "do": "impr:refuse:%s:%d" % [key, amount]}])
+		ev.append("%s : %s" % [str(d["title"]), str(d["from"])])
 
 
 # ---------- missions de découverte ----------
@@ -1922,9 +2080,7 @@ func offer_departure(day: int) -> void:
 	act = 4
 	departure["state"] = "offered"
 	departure["offer_day"] = day
-	var lead := "Tu as le million et ton loyer est à jour, tu m'as dit que ce serait le signal."
-	if money < B.GOAL_MONEY:
-		lead = "Tu as %s de côté et ton loyer est à jour. Pas le million, je sais. Mais le million, c'était un chiffre pour se donner du courage. Toi, c'est maintenant que je te veux ici." % fmt(money)
+	var lead := "Tu as %s de côté et ton loyer est à jour. Tu m'as dit que ce serait le signal. Moi, c'est maintenant que je te veux ici." % fmt(money)
 	if int(departure["declined"]) > 0:
 		lead = "Je te repose la question, parce que je tiens à toi. Tu as %s. Chaque jour de plus là-haut, c'est un jour de risque en plus." % fmt(money)
 	add_notif("yanis_depart_%d_%d" % [day, int(departure["declined"])], "Yanis", "Yanis",
@@ -2003,15 +2159,19 @@ func build_daily(day: int) -> void:
 		t.append({"id": "plant", "text": "Replanter le bac du studio" if has_any_seed() else "Acheter des graines à la Graineterie des Quais (République), puis replanter le bac du studio"})
 	elif pot["state"] == "growing" and int(pot["care"]) < V.MAX_CARE and int(pot["care_day"]) != day:
 		t.append({"id": "water", "text": "Arroser la plante du studio"})
-	var total := 0
+	# Pistes du jour : peu de choses, qui racontent quelque chose. Les trois plus grosses commandes seulement ;
+	# les autres restent dans le téléphone, sans compter dans la journée.
+	var asked: Array = []
 	for k in demands:
 		if demands[k]["state"] == "new" or demands[k]["state"] == "accepted":
-			t.append({"id": "deliver:" + k, "text": "Livrer %s (%d unités)" % [B.CUSTOMERS[k]["name"], int(demands[k]["qty"])]})
-			total += demand_total(k)
-	if total > 0:
-		var goal := mini(int(B.DAILY_GOAL[clampi(act - 1, 0, 3)]), int(total * 0.8))
-		t.append({"id": "earn", "text": "Gagner %s de ventes aujourd'hui" % fmt(goal), "target": goal})
-	t.append({"id": "call_yanis", "text": "Appeler Yanis"})
+			asked.append(k)
+	asked.sort_custom(func(a, b): return demand_total(a) > demand_total(b))
+	for k in asked.slice(0, B.DAILY_MAX_DELIVERIES):
+		t.append({"id": "deliver:" + k, "text": "%s attend %d unités" % [B.CUSTOMERS[k]["name"], int(demands[k]["qty"])], "piste": true})
+	if not contracts["offers"].is_empty() and contracts["active"].is_empty():
+		t.append({"id": "offre", "text": "Une proposition t'attend dans tes messages : à toi de décider", "piste": true})
+	if day % B.YANIS_CALL_EVERY == 0:
+		t.append({"id": "call_yanis", "text": "Yanis a essayé de t'appeler : le rappeler", "piste": true})
 	if departure["state"] == "accepted" and not bool(departure["train_taken"]):
 		t.append({"id": "depart", "text": "Dernière soirée à Rennes : promesses, amis, Malo… ou prendre directement le train (quais de la gare)"})
 	if act >= 2:
@@ -2026,9 +2186,6 @@ func build_daily(day: int) -> void:
 		t.append({"id": "malo_meet", "text": "Retrouver Malo au parvis de la gare"})
 	if police["summon_status"] == "pending" and day == int(police["summon_day"]):
 		t.append({"id": "summon", "text": "Te rendre au commissariat de Gares (à partir de %d h)" % B.SUMMON_HOUR})
-	if act >= 2 and day >= 3:
-		var zid: String = B.ERRAND_ZONES[day % B.ERRAND_ZONES.size()]
-		t.append({"id": "errand:" + zid, "text": "Faire un tour à %s" % ["Charles-de-Gaulle" if zid == "cdg" else ("République" if zid == "republique" else ("Sainte-Anne" if zid == "sainte_anne" else "Gares"))]})
 	if act >= 2 and ingredients.is_empty() and day % 3 == 0:
 		t.append({"id": "seeds", "text": "Acheter des graines d'une autre variété à la Graineterie des Quais (République)"})
 	daily = {"day": day, "tasks": t}
@@ -2063,6 +2220,8 @@ func task_done(task: Dictionary, day: int) -> bool:
 			return not demands.has(parts[1]) or demands[parts[1]]["state"] == "done" or demands[parts[1]]["state"] == "interrupted"
 		"earn":
 			return earned_today >= int(task.get("target", 0)) or not _can_supply(day)
+		"offre":
+			return contracts["offers"].is_empty() or not contracts["active"].is_empty()
 		"call_yanis":
 			return yanis_called_day == day
 		"depart":
@@ -2111,7 +2270,7 @@ func daily_all_done(day: int) -> bool:
 func to_dict() -> Dictionary:
 	return {
 		"money": money, "money_c": money_c, "classic_seeds": classic_seeds, "contacts": contacts.duplicate(true), "wardrobe": {"owned": wardrobe_owned.duplicate(), "worn": wardrobe_worn.duplicate()}, "debt_end": debt_end.duplicate(), "act": act, "rent_status": rent_status, "rent_due_day": rent_due_day, "rent_paid_count": rent_paid_count,
-		"shutters_open": shutters_open, "opening": opening.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
+		"shutters_open": shutters_open, "opening": opening.duplicate(), "needs": needs.duplicate(), "skills": skills.duplicate(), "collection": collection.duplicate(), "rep": rep.duplicate(), "street": street.duplicate(), "heat": heat.duplicate(), "day_stats": day_stats.duplicate(), "announced": announced.duplicate(), "grow": grow.duplicate(true), "curtains_closed": curtains_closed, "windows_broken": windows_broken.duplicate(), "pot": pot.duplicate(true), "demands": demands.duplicate(true),
 		"notifs": notifs.duplicate(true), "yanis_debt": yanis_debt, "yanis_friendship": yanis_friendship,
 		"yanis_called_day": yanis_called_day, "late_count": late_count, "police_seen": police_seen,
 		"lots": lots.duplicate(true), "stash_lots": stash_lots.duplicate(true), "next_lot": next_lot, "selected_lot": selected_lot, "ingredients": ingredients.duplicate(),
@@ -2119,7 +2278,7 @@ func to_dict() -> Dictionary:
 		"friends": friends.duplicate(true), "nourrices": nourrices.duplicate(true), "decisions": decisions.duplicate(true),
 		"fx": fx.duplicate(), "memories": memories.duplicate(), "yanis_calls": yanis_calls, "yanis_chair": yanis_chair.duplicate(),
 		"daily": daily.duplicate(true), "earned_today": earned_today, "visited_today": visited_today.duplicate(), "daily_flags": daily_flags.duplicate(),
-		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
+		"departure": departure.duplicate(true), "door": door.duplicate(), "owns_car": owns_car, "home": home, "car_zone": car_zone, "has_crypto": has_crypto, "police": police.duplicate(true),
 		"map_discovered": map_discovered.duplicate(), "map_target": map_target, "missions": missions.duplicate(true), "contracts": contracts.duplicate(true),
 	}
 
@@ -2189,8 +2348,16 @@ func from_dict(d: Dictionary) -> void:
 	rent_paid_count = int(d.get("rent_paid_count", 0))
 	shutters_open = bool(d.get("shutters_open", false))
 	# partie neuve (état vide) : le début de partie reste à jouer ; ancienne sauvegarde : il est derrière
-	opening = {"loic": not d.is_empty(), "outside": not d.is_empty()}
+	opening = {"loic": not d.is_empty(), "outside": not d.is_empty(), "dette": ""}
 	_merge(opening, d.get("opening", {}))
+	_merge(needs, d.get("needs", {}))
+	_merge(rep, d.get("rep", {}))
+	_merge(skills, d.get("skills", {}))
+	collection = []
+	for cid in d.get("collection", []):
+		if P.COLLECTION.has(str(cid)) and not collection.has(str(cid)):
+			collection.append(str(cid))
+	_merge(street, d.get("street", {}))
 	grow = _grow_defaults()
 	_merge(grow, d.get("grow", {}))
 	day_stats = {"start_money": money, "sales": 0}
@@ -2296,6 +2463,7 @@ func from_dict(d: Dictionary) -> void:
 		for k in fl:
 			daily_flags[k] = fl[k]
 	owns_car = bool(d.get("owns_car", false))
+	home = str(d.get("home", "studio")) if str(d.get("home", "studio")) in ["studio", "appart"] else "studio"
 	car_zone = str(d.get("car_zone", "gares"))
 	has_crypto = bool(d.get("has_crypto", false))
 	police = _police_defaults()

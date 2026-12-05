@@ -54,7 +54,7 @@ const DEFS := {
 		],
 	},
 	"braquage_epicerie": {
-		"title": "La caisse de l'épicerie", "from": "Dylan", "danger": 2, "act": 2, "min_day": 6, "pay": [300, 450],
+		"title": "La caisse de l'épicerie", "from": "Dylan", "danger": 2, "act": 2, "min_day": 6, "pay": [220, 340],
 		"rob": {"seconds": 6.0, "escape_m": 60.0, "armed": false},
 		"offer": "{s0}, à {z0} : la caisse est pleine le soir et le gérant ne joue jamais les héros. Tu vides la caisse, tu sors, tu disparais. L'alarme partira, les flics aussi. Entre {pmin} et {pmax} si tu t'en sors.",
 		"steps": [
@@ -62,7 +62,7 @@ const DEFS := {
 		],
 	},
 	"braquage_pharmacie": {
-		"title": "Le coffre de la pharmacie", "from": "Dylan", "danger": 3, "act": 3, "min_day": 20, "pay": [900, 1300],
+		"title": "Le coffre de la pharmacie", "from": "Dylan", "danger": 3, "act": 3, "min_day": 20, "pay": [600, 900],
 		"rob": {"seconds": 10.0, "escape_m": 80.0, "armed": true},
 		"offer": "Le coffre de {s0} ({z0}). Plus gros, plus risqué : l'alarme est reliée au commissariat et les flics arriveront armés. Dix secondes pour ouvrir, ensuite tu cours. Entre {pmin} et {pmax}. Si tu prends une balle, je ne te connais pas.",
 		"steps": [

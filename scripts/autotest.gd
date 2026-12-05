@@ -83,6 +83,8 @@ func run(game: Node, mode: String) -> void:
 	game.debt_end_enabled = mode == "decouvert"
 	# Le début de partie (Loïc écrit aux volets, minicarte à la première sortie) n'est joué que par les tests qui en parlent.
 	game.client_smoke_enabled = mode == "degustation"
+	game.traffic.enabled = mode == "ambiance"               # la circulation (aléatoire) ne vient pas fausser les tests chronométrés
+	game.extras_enabled = mode in ["dette", "evenements_rue", "commerces", "vie_courante", "progression", "memoire_pnj", "ambiance", "depart_souris", "appartement", "shots_appartement", "figurants", "shots_figurants"]   # dette, événements de rue, faim : ne viennent pas gêner les autres tests
 	game.recap_enabled = mode == "rythme"                   # le bilan du soir (attend un clic) n'est testé que là       # le client qui fume avant son avis n'est testé que là
 	if not ["intro", "parcours1", "parcours2", "missions", "cinematique"].has(mode):
 		game._first_sale_seen = true          # la première vente en scène (Loïc) est testée par parcours1
@@ -129,6 +131,30 @@ func run(game: Node, mode: String) -> void:
 			await _shots_zones(game)
 		"pause":
 			await _test_pause(game)
+		"depart_souris":
+			await _test_start_controls(game)
+		"dette":
+			await _test_dette(game)
+		"vie_courante":
+			await _test_living(game)
+		"commerces":
+			await _test_shops(game)
+		"memoire_pnj":
+			await _test_npc_memory(game)
+		"evenements_rue":
+			await _test_street_events(game)
+		"progression":
+			await _test_progress(game)
+		"ambiance":
+			await _test_ambiance(game)
+		"appartement":
+			await _test_appartement(game)
+		"figurants":
+			await _test_cast(game)
+		"shots_figurants":
+			await _shots_cast(game)
+		"shots_appartement":
+			await _shots_appartement(game)
 		"settings":
 			await _test_settings(game)
 		"persist1":
@@ -1766,13 +1792,13 @@ func _test_depart(game: Node) -> void:
 			msg = str(n["text"])
 			for ch in n["choices"]:
 				labels.append(str(ch["label"]))
-	_check("Pas le million" in msg and "Je te propose de venir" in msg, "le message de Yanis assume de partir sans le million")
+	_check("de côté" in msg and not "million" in msg and "Je te propose de venir" in msg, "le message de Yanis ne parle plus de million : on part avec ce qu'on a")
 	_check(labels.has("Je viens, c'est décidé") and labels.any(func(l): return "dernier coup" in l), "choix : partir ou tenter un dernier coup")
 	# HUD : départ tant que la somme n'est pas réunie, puis le million
 	game.camp.money = B.DEPARTURE_GOAL - 1
 	_check(game._goal_line().begins_with("Départ") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : objectif de départ (%s)" % game._goal_line())
 	game.camp.money = B.DEPARTURE_GOAL
-	_check(game._goal_line().begins_with("Million") and game.goal_target() == B.GOAL_MONEY, "HUD : somme réunie, le million redevient le rêve affiché")
+	_check(game._goal_line().begins_with("Prêt à partir") and game.goal_target() == B.DEPARTURE_GOAL, "HUD : somme réunie, « prêt à partir » (pas de million)")
 
 
 func _place_at_storefront(game: Node, sf: Dictionary) -> void:
@@ -1908,7 +1934,7 @@ func _test_contracts(game: Node) -> void:
 	c.contracts["active"]["origin"] = [game.player.global_position.x + 200.0, game.player.global_position.z]
 	await _frames(6)
 	_check(c.contracts["active"].is_empty() and c.money == m1 + int(ro["pay"]), "police semée, loin du magasin : butin de %d €" % int(ro["pay"]))
-	_check(int(ro["pay"]) >= 300, "un braquage rapporte gros (%d €)" % int(ro["pay"]))
+	_check(int(ro["pay"]) >= 200, "un braquage rapporte gros (%d €)" % int(ro["pay"]))
 	# 6. arrêté pendant la fuite : butin perdu, amende alourdie
 	tg = game._contract_targets("braquage_epicerie")
 	c.contract_offer("braquage_epicerie", 9, tg[0], tg[1], tg[2])
@@ -2136,7 +2162,7 @@ const NARRATION_OK := [
 	"Il ne note plus : il menace.",                      # journal de l'histoire avec Malo
 	"Yanis t'appelle",                                   # titre du dialogue (l'appel entrant)
 ]
-const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd", "npc_talk.gd"]   # high.gd : pensées intérieures ; npc_talk.gd : uniquement des répliques
+const NARRATION_SKIP_FILES := ["autotest.gd", "collision_audit.gd", "yanis_calls.gd", "voices.gd", "high.gd", "npc_talk.gd", "npc_memory.gd"]   # high.gd : pensées intérieures ; npc_talk.gd et npc_memory.gd : uniquement des répliques
 
 
 func _test_narration(_game: Node) -> void:
@@ -2802,7 +2828,7 @@ func _test_overdraft(game: Node) -> void:
 
 
 func DEBT_TEXT_OK(game: Node) -> bool:
-	return game.DEBT_END_TEXT == "Tu as abandonné ton objectif de devenir millionnaire."
+	return game.DEBT_END_TEXT == "Tu as renoncé à partir plein Sud."
 
 
 func _test_door_lock(game: Node) -> void:
@@ -3056,9 +3082,9 @@ func _shots_stamina(game: Node) -> void:
 
 
 func _run_dist(game: Node, seconds: float) -> float:
+	# On compte les pas de physique (et non l'horloge réelle) : le résultat ne dépend pas de la charge de la machine.
 	var p0: Vector3 = game.player.global_position
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(seconds * 1000.0):
+	for i in int(seconds * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame
 	return game.player.global_position.distance_to(p0) / seconds
 
@@ -4576,7 +4602,7 @@ func _test_journee(game: Node) -> void:
 	var ids: Array = []
 	for t in a.daily["tasks"]:
 		ids.append(t["id"])
-	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and not ids.has("deliver:arret") and ids.has("earn") and ids.has("call_yanis"), "jour 1 : %d objectifs, seule la commande de Loïc (%s)" % [ids.size(), ", ".join(ids)])
+	_check(ids.has("read") and ids.has("harvest") and ids.has("plant") and ids.has("deliver:laverie") and not ids.has("deliver:arret") and not ids.has("earn") and not ids.has("call_yanis"), "jour 1 : %d pistes, seule la commande de Loïc, ni objectif de ventes ni appel quotidien (%s)" % [ids.size(), ", ".join(ids)])
 	_check(not a.daily_all_done(1), "jour 1 : il reste des choses à faire")
 	# tout accomplir
 	a.money = 100
@@ -4589,8 +4615,6 @@ func _test_journee(game: Node) -> void:
 		if a.demands[k]["state"] == "new" and int(a.demands[k]["unit"]) > 0:
 			a.accept(k, 600.0)
 			a.complete(k, 610.0, 1)
-	_check(not a.daily_all_done(1), "livraisons faites, il reste l'appel à Yanis")
-	a.yanis_called_day = 1
 	_check(a.daily_all_done(1) and a.daily_progress(1)[0] == a.daily_progress(1)[1], "tout est fait : plus rien à faire")
 	# jamais bloqué : sans marchandise possible, on ne demande pas de livrer
 	var b := C.new()
@@ -4610,19 +4634,12 @@ func _test_journee(game: Node) -> void:
 	var tid: Array = []
 	for t in c.daily["tasks"]:
 		tid.append(t["id"])
-	_check(tid.has("visit:ines") and tid.has("errand:cdg"), "jour 4 : passer voir Inès et faire un tour à CDG (%s)" % ", ".join(tid))
-	var errand: Dictionary = {}
-	for t in c.daily["tasks"]:
-		if str(t["id"]).begins_with("errand"):
-			errand = t
-	_check(not c.task_done(errand, 4), "tour de quartier : pas encore fait")
-	c.visited_today.append("cdg")
-	_check(c.task_done(errand, 4), "tour de quartier : fait en y allant")
+	_check(tid.has("visit:ines") and not tid.any(func(i): return str(i).begins_with("errand")), "jour 4 : passer voir Inès, plus de tour de quartier imposé (%s)" % ", ".join(tid))
 	c.new_day(5)
 	var tid5: Array = []
 	for t in c.daily["tasks"]:
 		tid5.append(t["id"])
-	_check(tid5.has("visit:nino") and tid5.has("errand:republique") and c.visited_today.is_empty(), "jour 5 : autres objectifs, rien de reporté")
+	_check(tid5.has("visit:nino") and c.visited_today.is_empty(), "jour 5 : autres pistes, rien de reporté")
 	var d := C.new()
 	d.from_dict(c.to_dict())
 	_check(d.daily["tasks"].size() == c.daily["tasks"].size() and int(d.daily["day"]) == 5, "objectifs du jour sauvegardés")
@@ -4633,10 +4650,10 @@ func _test_journee(game: Node) -> void:
 		n["read"] = true
 	game.day = 1
 	game.minutes = 12.0 * 60.0
-	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
+	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(1, 1300.0), "ingredients": [], "care": 3, "care_day": 1}      # prête ce soir : une piste ouverte
 	g.build_daily(1)
 	game._refresh()
-	_check("objectifs du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
+	_check("pistes du jour" in game.ui._objective and "/" in game.ui._objective, "HUD : « %s »" % game.ui._objective)
 	_look_at_point(game, game.world.bed_point, 1.5)
 	await _frames(3)
 	_check(game.interaction_text.begins_with("Se reposer"), "il reste des choses : le lit dit « %s »" % game.interaction_text)
@@ -4646,7 +4663,7 @@ func _test_journee(game: Node) -> void:
 	game.ui.show_tab("daily")
 	var labels: Array = []
 	_collect_labels(game.ui.phone_body, labels)
-	_check(labels.any(func(t): return str(t).begins_with("Objectifs du jour :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
+	_check(labels.any(func(t): return str(t).begins_with("Pistes du jour :")) and labels.any(func(t): return str(t).begins_with("○")), "Téléphone → Journée : liste des objectifs")
 	game.toggle_phone()
 	# tout terminer
 	g.pot = {"state": "growing", "yield": 8, "ready_at": C.abs_time(9, 0.0), "ingredients": [], "care": 3, "care_day": 1}
@@ -4832,6 +4849,7 @@ func _test_fins(game: Node) -> void:
 	a.new_day(40)
 	_check(a.act == 4 and a.departure["state"] == "offered" and a.notifs.any(func(n): return str(n["id"]).begins_with("yanis_depart") and n["choices"].size() == 2), "acte 4 : Yanis propose une date (accepter ou rester)")
 	a.decline_departure(40)
+	a.money = B.DEPARTURE_GOAL                # la vie courante a pu entamer la somme entre-temps
 	_check(a.departure["state"] == "declined" and not a.departure_ready(44) and a.departure_ready(45), "refus : il attend %d jours avant de reproposer" % B.REOFFER_DAYS)
 	a.new_day(45)
 	_check(a.departure["state"] == "offered", "nouvelle proposition")
@@ -9827,7 +9845,7 @@ func _test_concert(game: Node) -> void:
 	_check(cc.phase == "voix" and cc.choir.playing and not cc.band.playing and cc.speaker.visible, "personne ne rapporte l'enceinte : le morceau continue avec les voix du quartier")
 	var moves: int = 0
 	var t0 := 0.0
-	while t0 < 6.0:
+	while t0 < 15.0:
 		for k in cc._audience():
 			var mot: NpcMotion = game.world.motion_of.get(k)
 			if mot != null and mot.is_gesturing():
@@ -10409,3 +10427,671 @@ func _perf_place(game: Node) -> void:
 	var r3 := await _perf_sample(game, "Charles-de-Gaulle, foule")
 	var worst_avg := maxf(r1["avg"], maxf(r2["avg"], r3["avg"]))
 	print("  place la plus lourde : %.1f ms en moyenne (%.0f images/s)" % [worst_avg, 1000.0 / worst_avg])
+
+
+func _test_start_controls(game: Node) -> void:
+	# Démarrage d'une partie : le joueur a la main sans passer par Échap, même si les contrôles ou la souris sont perdus.
+	await _frames(6)
+	_check(game.player.controls_enabled and game.mouse_captured, "départ : contrôles actifs et souris capturée")
+	_check(not game._menus_open(), "départ : aucun écran ne garde la main")
+	# contrôles coupés par erreur : le filet les rend au bout d'une demi-seconde (avant 8 s de jeu)
+	game.t = 0.0
+	game.player.controls_enabled = false
+	await get_tree().create_timer(0.8).timeout
+	_check(game.player.controls_enabled, "contrôles coupés au démarrage : rendus sans Échap")
+	# souris non capturée : reprise
+	game.t = 0.0
+	game.mouse_captured = false
+	await get_tree().create_timer(0.8).timeout
+	_check(game.mouse_captured, "souris libre au démarrage : reprise sans Échap")
+	# un écran ouvert garde la main : le filet n'y touche pas
+	game.t = 0.0
+	game.dialog_open = true
+	game.player.controls_enabled = false
+	await get_tree().create_timer(0.8).timeout
+	_check(not game.player.controls_enabled, "un dialogue ouvert garde les contrôles coupés")
+	game.dialog_open = false
+	game.player.controls_enabled = true
+	# journal de session
+	const SL := preload("res://scripts/session_log.gd")
+	var path := SL._path()
+	_check(path.contains("_test_"), "les tests écrivent dans un journal séparé")
+	SL.write("test", "ligne de contrôle")
+	var txt := FileAccess.get_file_as_string(path)
+	_check(txt.contains("ligne de contrôle") and txt.contains("| debut |"), "journal de session : début de partie et ligne ajoutées")
+	_check(game._state_line().contains("controles=true"), "l'état de démarrage est lisible dans le journal")
+	DirAccess.remove_absolute(path)
+	_finish("depart_souris")
+
+
+func _test_dette(game: Node) -> void:
+	# Le coup dur du jour 1 : la dette de Dylan, trois issues, une seule fois.
+	await _frames(6)
+	game.camp.opening["dette"] = ""
+	game.day = 1
+	game.minutes = 12.0 * 60.0
+	game._check_dette()
+	_check(not game.dialog_open, "avant 17 h : rien")
+	game.minutes = 17.0 * 60.0 + 1.0
+	game._check_dette()
+	_check(game.dialog_open and str(game.camp.opening["dette"]) == "offered", "17 h, jour 1 : Dylan réclame la dette")
+	_check(not bool(game._dialog.get("cancel", true)), "on ne peut pas fermer le dialogue sans choisir")
+	# paiement
+	var m0: int = game.camp.money
+	game.choose_dialog(0)
+	_check(game.camp.money == m0 - game.DETTE_EUROS and str(game.camp.opening["dette"]) == "pay", "payer : %d € retirés" % game.DETTE_EUROS)
+	_check(game.camp.has_decision("dette_dylan"), "la décision est enregistrée")
+	game._check_dette()
+	_check(not game.dialog_open, "une seule fois")
+	# weed insuffisante : le dialogue revient
+	game.camp.opening["dette"] = "offered"
+	game._dette_dialog()
+	var before_stock: int = game.inventory.count("brume")
+	game.inventory.remove("brume", before_stock)
+	game.choose_dialog(1)
+	_check(game.dialog_open, "pas assez de weed : la question est reposée")
+	game.inventory.add("brume", 8)
+	game.camp.add_lot([], 60, 8, 1)
+	game._close_dialog()
+	game._dette_dialog()
+	game.choose_dialog(1)
+	_check(str(game.camp.opening["dette"]) == "weed" and game.inventory.count("brume") == 0, "weed : %d unités remises" % game.DETTE_WEED)
+	# refus : vitre brisée, chaleur
+	game.camp.opening["dette"] = "offered"
+	var heat0: int = game.camp.heat_of("gares")
+	game._dette_dialog()
+	game.choose_dialog(2)
+	_check(str(game.camp.opening["dette"]) == "refuse" and game.camp.heat_of("gares") > heat0, "refus : chaleur policière en hausse")
+	_check(not game.world.broken_windows.is_empty() and game.camp.windows_broken.size() > 0, "refus : une vitre du studio est brisée")
+	# jamais sur une partie avancée
+	game.camp.opening["dette"] = ""
+	game.day = 9
+	game._check_dette()
+	_check(not game.dialog_open, "jour 9 : pas de dette")
+	_finish("dette")
+
+
+func _test_living(game: Node) -> void:
+	# Lot 2 : vie courante hebdomadaire, coups durs tous les 9 jours, pistes du jour limitées.
+	var c := Campaign.new()
+	c.rent_due_day = 999
+	c.money = 500
+	var m0 := c.money
+	c.new_day(5)
+	_check(c.money == m0, "jour 5 : pas encore de frais (premier loyer)")
+	c.new_day(12)                              # 7 jours après le jour 5
+	_check(c.money == m0 - c.living_cost(12), "jour 12 : vie courante prélevée (%s)" % Campaign.fmt(c.living_cost(12)))
+	var cost12 := c.living_cost(12)
+	c.act = 3
+	_check(c.living_cost(19) > cost12, "la vie courante coûte plus cher à l'acte 3")
+	# jamais de fin de partie par la vie courante
+	var p := Campaign.new()
+	p.rent_due_day = 999
+	p.set_cents(-14900)
+	p.new_day(12)
+	_check(p.money_c >= -15000 or p.money_c == -14900, "proche du plancher : la vie courante ne fait pas tomber sous -150 €")
+	var q := Campaign.new()
+	q.rent_due_day = 999
+	q.set_cents(-19000)
+	q.new_day(12)
+	_check(q.money_c == -19000, "déjà sous le plancher : rien n'est prélevé")
+	# coups durs
+	var n := Campaign.new()
+	n.rent_due_day = 999
+	n.new_day(8)
+	_check(not n.notif("imprevu_8").is_empty() and n.notif("imprevu_8")["choices"].size() == 2, "jour 8 : un coup dur arrive avec deux réponses")
+	n.new_day(9)
+	_check(n.notif("imprevu_9").is_empty(), "jour 9 : pas de coup dur")
+	n.new_day(17)
+	_check(not n.notif("imprevu_17").is_empty(), "jour 17 : le suivant, et il est différent")
+	_check(str(n.notif("imprevu_8")["title"]) != str(n.notif("imprevu_17")["title"]), "deux coups durs différents")
+	# réponses en jeu
+	var m1: int = game.camp.money
+	game._imprevu_choice("pay", "racket", 90)
+	_check(game.camp.money == m1 - 90, "payer : 90 € retirés")
+	var heat0: int = game.camp.heat_of("gares")
+	game._imprevu_choice("refuse", "racket", 90)
+	_check(game.camp.heat_of("gares") > heat0 and not game.world.broken_windows.is_empty(), "refuser le racket : chaleur et vitre brisée")
+	game.camp.set_cents(-19000)
+	game._imprevu_choice("pay", "panne", 80)
+	_check(game.camp.money_c == -19000, "impossible de payer sans passer sous le découvert : refus automatique")
+	# pistes limitées
+	var d := Campaign.new()
+	d.rent_due_day = 999
+	d.act = 2
+	d.build_daily(2)
+	var deliveries := 0
+	for t in d.daily["tasks"]:
+		if str(t["id"]).begins_with("deliver:"):
+			deliveries += 1
+	_check(deliveries <= 3, "au plus 3 pistes de livraison (%d)" % deliveries)
+	_finish("vie_courante")
+
+
+func _test_shops(game: Node) -> void:
+	# Lot 3 : faim, fatigue, commerces utilisables au comptoir.
+	await _frames(6)
+	var c: Object = game.camp
+	c.needs["faim"] = 100.0
+	c.needs["fatigue"] = 100.0
+	c.needs_tick(60.0)
+	_check(float(c.needs["faim"]) < 95.0 and float(c.needs["fatigue"]) < 97.0, "une heure éveillé : faim et fatigue baissent")
+	c.needs_tick(100000.0)
+	_check(float(c.needs["faim"]) == 0.0 and float(c.needs["fatigue"]) == 0.0, "les jauges s'arrêtent à 0")
+	c.eat(30.0)
+	c.rest_up(25.0)
+	_check(is_equal_approx(float(c.needs["faim"]), 30.0) and is_equal_approx(float(c.needs["fatigue"]), 25.0), "manger et se reposer remontent les jauges")
+	c.eat(500.0)
+	_check(float(c.needs["faim"]) == 100.0, "la faim plafonne à 100")
+	# à jeun : on perd des forces, mais on ne meurt pas de faim
+	c.needs["faim"] = 0.0
+	game.health = 3.0
+	for i in 400:
+		game._update_needs()
+	_check(game.health >= 1.0 and game.health < 3.0, "à jeun : forces perdues, jamais sous 1 cœur (%.1f)" % game.health)
+	_check(game.player.needs_mult < 1.0, "à jeun : allure ralentie")
+	c.needs["faim"] = 100.0
+	c.needs["fatigue"] = 100.0
+	game._update_needs()
+	_check(game.player.needs_mult == 1.0, "rassasié et reposé : allure normale")
+	# sommeil
+	c.needs["fatigue"] = 10.0
+	c.needs["faim"] = 90.0
+	c.after_sleep()
+	_check(float(c.needs["fatigue"]) == 100.0 and float(c.needs["faim"]) < 90.0, "dormir : reposé, mais l'estomac se vide")
+	# sauvegarde
+	c.needs["faim"] = 42.0
+	var d: Object = Campaign.new()
+	d.from_dict(c.to_dict())
+	_check(is_equal_approx(float(d.needs["faim"]), 42.0), "les besoins sont sauvegardés")
+	var old: Object = Campaign.new()
+	var dd: Dictionary = c.to_dict()
+	dd.erase("needs")
+	old.from_dict(dd)
+	_check(float(old.needs["faim"]) == 100.0, "ancienne sauvegarde : rassasié par défaut")
+	# commerces : un par type, achats qui coûtent et soignent
+	var seen := {}
+	for sf in game.world.storefronts:
+		var t := str(sf["type"])
+		if not game.SHOPS.has(t) or seen.has(t):
+			continue
+		seen[t] = true
+		game.camp.money = 100
+		game.camp.needs["faim"] = 10.0
+		game.camp.needs["fatigue"] = 10.0
+		game.health = 5.0
+		_check(game._use_spot(str(sf["id"])) == "shop" and game.dialog_open, "%s : le comptoir s'ouvre" % t)
+		var items: Array = game.SHOPS[t]["items"]
+		var it: Dictionary = items[0]
+		game.choose_dialog(0)
+		_check(game.camp.money == 100 - int(it["price"]), "%s : « %s » payé %d €" % [t, it["name"], int(it["price"])])
+		_check(game.dialog_open, "%s : on peut acheter autre chose" % t)
+		_check(float(game.camp.needs["faim"]) > 10.0 or float(game.camp.needs["fatigue"]) > 10.0 or game.health > 5.0 or int(it["price"]) == 0 or bool(it.get("rumor", false)), "%s : l'achat a un effet" % t)
+		game._close_dialog()
+	_check(seen.size() == 5, "les cinq commerces sont utilisables (%d trouvés)" % seen.size())
+	# découvert : jamais d'achat qui provoque la fin de partie
+	game.camp.set_cents(-19900)
+	for sf in game.world.storefronts:
+		if str(sf["type"]) == "pharmacie":
+			game._use_spot(str(sf["id"]))
+			game.choose_dialog(2)                 # antidouleur à 10 €
+			break
+	_check(game.camp.money_c == -19900, "sous le plancher du découvert : l'achat est refusé")
+	game._close_dialog()
+	_finish("commerces")
+
+
+func _test_npc_memory(game: Node) -> void:
+	# Lot 4 : les PNJ évoquent ce que le joueur a fait, une seule fois, puis reprennent leur routine.
+	const NM := preload("res://scripts/npc_memory.gd")
+	const YC := preload("res://scripts/yanis_calls.gd")
+	var base := {"hour": 12.0, "dette": "", "heat": 0, "act": 1, "malo_grave": false, "windows": 0, "customers": {}}
+	var said := {}
+	_check(NM.pick("laverie", base, said) == "", "rien de particulier : pas de réplique de mémoire")
+	var refused := base.duplicate()
+	refused["dette"] = "refuse"
+	var l1 := NM.pick("laverie", refused, said)
+	_check(l1.contains("Dylan"), "dette refusée : Loïc parle de Dylan")
+	_check(NM.pick("laverie", refused, said) == "", "une seule fois par personnage")
+	var other := NM.pick("arret", refused, said)
+	_check(other != "" and other != l1, "un autre personnage a sa propre réaction")
+	var hot := base.duplicate()
+	hot["heat"] = 60
+	_check(NM.pick("laverie", hot, said).contains("bleus"), "chaleur policière : Loïc s'en inquiète")
+	var night := base.duplicate()
+	night["hour"] = 23.5
+	_check(NM.pick("foule_3", night, {}) != "", "la nuit, les passants de la foule en parlent")
+	var cu := base.duplicate()
+	cu["customers"] = {"nora": {"sat": 20.0, "trust": 50.0}}
+	_check(NM.pick("nora", cu, {}).contains("prix"), "client insatisfait : Nora le dit")
+	_check(NM.pick("police_1", base, {}) == "", "un policier n'a rien à dire sans raison")
+	# branché sur les conversations du jeu
+	game.camp.opening["dette"] = "refuse"
+	game._said_memory = {}
+	var line := str(game.npc_next_line("malo"))
+	_check(line != "", "npc_next_line renvoie une réplique pour Malo")
+	game.camp.opening["dette"] = ""
+	# les lignes de mémoire n'ont ni chiffre ni montant (leur voix est générée une fois)
+	var bad := 0
+	for e in NM.LINES:
+		for ch in str(e["text"]):
+			if ch == "€" or (ch >= "0" and ch <= "9"):
+				bad += 1
+	_check(bad == 0, "aucun chiffre ni montant dans les répliques de mémoire")
+	# Yanis réagit, une fois par réaction
+	var used := {}
+	var rx: Dictionary = YC.reaction({"dette": "refuse", "heat": 0, "money": 50}, used)
+	_check(str(rx.get("key", "")) == "refuse" and (rx["step"]["choices"] as Array).size() == 2, "dette refusée : Yanis s'inquiète de ta voix")
+	used["yr_refuse"] = 1
+	var rx2: Dictionary = YC.reaction({"dette": "refuse", "heat": 0, "money": 50}, used)
+	_check(rx2.is_empty(), "la même réaction ne revient pas")
+	var rx3: Dictionary = YC.reaction({"dette": "", "heat": 0, "money": -10}, {})
+	_check(str(rx3.get("key", "")) == "debt", "à découvert : Yanis propose de t'avancer de l'argent")
+	_check(YC.reaction({"dette": "", "heat": 0, "money": 100}, {}).is_empty(), "rien à signaler : pas de réaction")
+	# Dylan donne suite le jour 3, selon ce qui a été répondu
+	for kind in ["pay", "weed", "refuse"]:
+		var c := Campaign.new()
+		c.rent_due_day = 999
+		c.opening["dette"] = kind
+		c.new_day(3)
+		var n: Dictionary = c.notif("dylan_suite")
+		_check(not n.is_empty(), "jour 3 (%s) : Dylan écrit" % kind)
+		if kind == "refuse":
+			_check((n["choices"] as Array).size() == 2, "dette refusée : il réclame de nouveau, avec une réponse à donner")
+	var c2 := Campaign.new()
+	c2.rent_due_day = 999
+	c2.new_day(3)
+	_check(c2.notif("dylan_suite").is_empty(), "pas de dette : Dylan n'écrit pas")
+	_finish("memoire_pnj")
+
+
+func _test_street_events(game: Node) -> void:
+	# Lot 5 : événements de rue (un par jour), réputation par quartier, inaction mémorisée.
+	const SE := preload("res://scripts/street_events.gd")
+	await _frames(6)
+	var seen := {}
+	var last := ""
+	var repeat := false
+	for i in 60:
+		var id := SE.pick(2, 0, last, i * 17)
+		if id == last:
+			repeat = true
+		seen[id] = true
+		last = id
+	_check(not repeat, "jamais deux fois le même événement de suite")
+	_check(seen.size() >= 4, "au moins quatre événements différents sur 60 tirages (%d)" % seen.size())
+	_check(SE.pick(1, 0, "", 3) != "rencontre", "l'acte 1 n'a pas la rencontre à sac")
+	var c: Object = game.camp
+	c.street["day"] = 0
+	c.rep["gares"] = 0
+	game.zone = "gares"
+	game.health = 6.0
+	var m0: int = c.money
+	# aider : réputation, santé, argent
+	game._street_choice("vol", 0)
+	_check(c.rep_of("gares") == 10 and c.money == m0 + 20 and game.health == 5.5, "aider la vieille dame : réputation, billet, un bleu")
+	# passer son chemin : réputation en baisse, aide refusée mémorisée
+	game._street_choice("altercation", 2)
+	_check(c.rep_of("gares") == 7 and int(c.street["ignored"]) == 1 and c.has_decision("evt_altercation_ignore"), "passer son chemin : réputation en baisse, mémorisé")
+	game._street_choice("vol", 2)
+	_check(int(c.street["ignored"]) == 2, "deuxième aide refusée")
+	var ctx: Dictionary = game._talk_context()
+	_check(const_pick_ignored(ctx), "après deux aides refusées, Loïc le dit")
+	# jamais mortel
+	game.health = 1.0
+	game._street_choice("controle", 2)
+	_check(game.health >= 1.0, "courir ne tue jamais")
+	# contrôle : saisie seulement avec beaucoup de weed
+	var carried: int = game.inventory.count("brume")
+	game.inventory.remove("brume", carried)
+	game._sync_stock()
+	var heat0: int = c.heat_of("gares")
+	game._street_choice("controle", 0)
+	_check(c.heat_of("gares") == heat0, "contrôle sans rien sur toi : aucune saisie, pas de chaleur")
+	# réputation et prix
+	c.rep["gares"] = 40
+	_check(c.price_with_rep("gares", 10) == 9, "quartier qui t'apprécie : prix réduit")
+	c.rep["gares"] = -40
+	_check(c.price_with_rep("gares", 10) == 13, "quartier qui se méfie : prix majoré")
+	c.rep["gares"] = 0
+	_check(c.price_with_rep("gares", 10) == 10, "inconnu : prix normal")
+	_check(Campaign.rep_label(40) != Campaign.rep_label(-40), "libellés de réputation distincts")
+	# bornes et sauvegarde
+	c.add_rep("gares", 500)
+	_check(c.rep_of("gares") == 100, "réputation bornée à 100")
+	var d: Object = Campaign.new()
+	d.from_dict(c.to_dict())
+	_check(d.rep_of("gares") == 100 and int(d.street["ignored"]) == 2, "réputation et événements sauvegardés")
+	var old: Object = Campaign.new()
+	var dd: Dictionary = c.to_dict()
+	dd.erase("rep")
+	dd.erase("street")
+	old.from_dict(dd)
+	_check(old.rep_of("gares") == 0 and int(old.street["ignored"]) == 0, "ancienne sauvegarde : valeurs neutres")
+	# déclenchement : jamais au jour 1, une seule fois par jour, pas dans un menu
+	c.street["day"] = 0
+	game.day = 1
+	game._street_t = 999.0
+	game.minutes = 12.0 * 60.0
+	game._check_street_event()
+	_check(not game.dialog_open, "jour 1 : pas d'événement de rue")
+	game.day = 5
+	c.street["day"] = 5
+	game._check_street_event()
+	_check(not game.dialog_open, "déjà un événement aujourd'hui : pas de deuxième")
+	c.street["day"] = 0
+	game.zone = "gares"
+	game.player.global_position = Vector3(60, 0.1, 5)
+	game._street_t = 999.0
+	game._check_street_event()
+	_check(int(c.street["day"]) == 5 and (game._street_pending != "" or game.dialog_open), "dehors et libre : l'événement du jour se déclenche")
+	if game._street_pending != "":
+		_check(game.street_cast.active(), "les figurants sont en place dans la rue")
+		game.street_cast.waited = 99.0
+		game._check_street_event()
+	_check(game.dialog_open, "le choix s'ouvre une fois la scène vue")
+	game._close_dialog()
+	game.street_cast.clear()
+	_finish("evenements_rue")
+
+
+func const_pick_ignored(ctx: Dictionary) -> bool:
+	const NM := preload("res://scripts/npc_memory.gd")
+	return NM.pick("laverie", ctx, {}).contains("détournes")
+
+
+func _test_progress(game: Node) -> void:
+	# Lot 6 : compétences, statut, souvenirs, logement, tenue.
+	const P := preload("res://scripts/progress.gd")
+	const WD := preload("res://scripts/wardrobe.gd")
+	await _frames(6)
+	_check(P.level(0) == 0 and P.level(4) == 1 and P.level(10) == 2 and P.level(55) == 5 and P.level(999) == 5, "niveaux de compétence : seuils 4, 10, 20, 35, 55")
+	_check(P.next_threshold(0) == 4 and P.next_threshold(55) == -1, "prochain palier")
+	_check(P.status(0) == "Nouveau venu" and P.status(70) == "Respecté" and P.status(-70) == "Indésirable" and P.status(200) == "Pilier du quartier", "statuts selon la réputation")
+	var c := Campaign.new()
+	c.rent_due_day = 999
+	_check(is_equal_approx(c.heat_scale(), 1.0) and c.add_heat("gares", 20) == 20, "départ neutre : la chaleur monte de 20 pour 20")
+	c.heat.clear()
+	# discrétion : monte avec l'expérience
+	var up := false
+	for i in 4:
+		up = c.skill_xp("discretion") or up
+	_check(up and c.skill_level("discretion") == 1, "4 points : niveau 1 de discrétion")
+	_check(c.add_heat("gares", 20) == 18, "discrétion 1 : 20 de chaleur deviennent 18")
+	# une nuit sans chaleur donne de l'expérience
+	var d := Campaign.new()
+	d.rent_due_day = 999
+	d.new_day(2)
+	_check(int(d.skills["discretion"]) == 1, "une nuit calme : un point de discrétion")
+	# débrouille : la faim baisse moins vite
+	var e := Campaign.new()
+	var f := Campaign.new()
+	for i in 10:
+		f.skill_xp("debrouille")
+	e.needs_tick(100.0)
+	f.needs_tick(100.0)
+	_check(float(f.needs["faim"]) > float(e.needs["faim"]), "débrouille : la faim baisse moins vite")
+	# vêtements : la tenue de départ est neutre, le reste compte
+	var g := Campaign.new()
+	g.wardrobe_worn["tete"] = "casquette_rouge"
+	_check(g.heat_scale() > 1.0, "casquette rouge : la police te repère davantage")
+	g.wardrobe_worn = WD.DEFAULT_WORN.duplicate()
+	g.wardrobe_worn["haut"] = "sweat_gris"
+	_check(g.heat_scale() < 1.0, "sweat gris : tu te fonds dans le décor")
+	g.wardrobe_worn = WD.DEFAULT_WORN.duplicate()
+	g.wardrobe_worn["haut"] = "costume_mesure"
+	g.wardrobe_worn["bas"] = "pantalon_costume"
+	g.add_rep("gares", 10)
+	_check(g.rep_of("gares") == 12, "costume : on t'accorde plus de respect (10 devient 12)")
+	g.add_rep("gares", -10)
+	_check(g.rep_of("gares") == 2, "mais un mauvais geste coûte autant qu'avant")
+	# logement : chaque aménagement a un effet
+	var h := Campaign.new()
+	h.grow["gear"]["literie"] = true
+	h.needs["faim"] = 80.0
+	h.after_sleep()
+	_check(float(h.needs["faim"]) == 80.0 - Balance.NIGHT_HUNGER * 0.5, "literie : l'estomac se vide moins la nuit")
+	var i2 := Campaign.new()
+	i2.grow["gear"]["cuisine"] = true
+	var j := Campaign.new()
+	i2.needs_tick(100.0)
+	j.needs_tick(100.0)
+	_check(float(i2.needs["faim"]) > float(j.needs["faim"]), "coin cuisine : la faim baisse moins vite")
+	var k := Campaign.new()
+	k.grow["gear"]["rideaux_epais"] = true
+	k.heat["gares"] = 30
+	k.new_day(2)
+	_check(k.heat_of("gares") == 30 - Balance.HEAT_DECAY - 5, "rideaux occultants : la chaleur redescend plus vite")
+	_check(Balance.SHOP.has("serrure") and Campaign.new().shop_can_buy("serrure") == "", "la serrure est en vente à l'ordinateur")
+	# souvenirs
+	var m := Campaign.new()
+	_check(m.unlock("tesson") and not m.unlock("tesson") and not m.unlock("inconnu"), "un souvenir ne s'ajoute qu'une fois, les inconnus sont refusés")
+	# sauvegarde
+	m.skill_xp("persuasion", 6)
+	var n := Campaign.new()
+	n.from_dict(m.to_dict())
+	_check(n.collection.has("tesson") and int(n.skills["persuasion"]) == 6, "compétences et souvenirs sauvegardés")
+	var old := Campaign.new()
+	var dd: Dictionary = m.to_dict()
+	dd.erase("skills")
+	dd.erase("collection")
+	old.from_dict(dd)
+	_check(old.collection.is_empty() and int(old.skills["persuasion"]) == 0, "ancienne sauvegarde : rien de gagné")
+	# fiche du téléphone en jeu
+	game.camp.unlock("billet_vieille")
+	var prof: Dictionary = game._profile_view()
+	_check((prof["collection"] as Array).size() >= 1 and (prof["skills"] as Array).size() == 3 and (prof["rep"] as Array).size() == 4, "la fiche réunit réputation, compétences, souvenirs")
+	game.toggle_phone()
+	game.ui.show_tab("moi")
+	await _frames(3)
+	_check(game.ui.phone_body.get_child_count() > 8, "l'onglet « Moi » se construit")
+	game.toggle_phone()
+	_finish("progression")
+
+
+func _test_ambiance(game: Node) -> void:
+	# Lot 7 : ambiances sonores réelles, circulation, intérieurs des boutiques.
+	const AM := preload("res://scripts/ambiance.gd")
+	const TR := preload("res://scripts/traffic.gd")
+	await _frames(6)
+	for f in ["ville", "nuit", "pluie", "foule", "marche", "voiture", "klaxon"]:
+		_check(ResourceLoader.exists("res://assets/audio/%s.ogg" % f), "son présent : %s.ogg" % f)
+	# niveaux : quartier, heure, météo, intérieur
+	var day := AM.targets("gares", 12.0, false, false, false)
+	_check(float(day["ville"]) > AM.OFF_DB and float(day["nuit"]) == AM.OFF_DB and float(day["pluie"]) == AM.OFF_DB, "Gares de jour, sec : fond de ville seul")
+	var night := AM.targets("gares", 2.0, false, false, false)
+	_check(float(night["nuit"]) > AM.OFF_DB and float(night["ville"]) < float(day["ville"]), "la nuit : ambiance de nuit, ville plus basse")
+	var rain := AM.targets("gares", 12.0, true, false, false)
+	var rain_in := AM.targets("gares", 12.0, true, true, false)
+	_check(float(rain["pluie"]) > float(rain_in["pluie"]) and float(rain_in["pluie"]) > AM.OFF_DB, "pluie plus faible à l'intérieur, mais audible")
+	_check(float(AM.targets("gares", 12.0, false, true, false)["ville"]) < float(day["ville"]), "à l'intérieur : la ville est étouffée")
+	_check(float(AM.targets("cdg", 14.0, false, false, false)["marche"]) > AM.OFF_DB and float(AM.targets("cdg", 9.0, false, false, false)["marche"]) == AM.OFF_DB, "marché de Charles-de-Gaulle seulement l'après-midi")
+	_check(float(AM.targets("sainte_anne", 15.0, false, false, false)["foule"]) > AM.OFF_DB, "terrasses de Sainte-Anne : murmure de foule")
+	_check(float(AM.targets("montpellier", 12.0, false, false, false)["ville"]) == AM.OFF_DB, "Montpellier : aucune ambiance de Rennes")
+	_check(game.ambiance != null and game.ambiance._layers.size() == 5, "les cinq couches sont chargées dans le jeu")
+	# circulation : une voiture freine devant une personne, repart quand la voie est libre
+	_check(TR.blocked(0.0, 1.0, [Vector3(5.0, 0.0, 3.5)]), "quelqu'un 5 m devant, sur la voie : il faut freiner")
+	_check(not TR.blocked(0.0, 1.0, [Vector3(5.0, 0.0, 6.0)]), "quelqu'un sur le trottoir sud : la voiture passe")
+	_check(not TR.blocked(0.0, 1.0, [Vector3(-5.0, 0.0, 3.5)]), "quelqu'un derrière la voiture : pas de freinage")
+	_check(not TR.blocked(0.0, -1.0, [Vector3(5.0, 0.0, 3.5)]), "dans l'autre sens, la même personne est derrière")
+	_check(not TR.blocked(0.0, 1.0, [Vector3(30.0, 0.0, 3.5)]), "trop loin devant : pas de freinage")
+	game.zone = "gares"
+	game.player.global_position = Vector3(-20.0, 0.1, 7.5)
+	game.traffic._spawn()
+	_check(game.traffic.car != null, "une voiture entre dans la rue de Gares")
+	var dirn: float = game.traffic.dir
+	game.traffic.car.position.x = 0.0
+	game.traffic.speed = TR.CRUISE
+	game.player.global_position = Vector3(5.0 * dirn, 0.1, TR.LANE_Z)
+	for i in 60:
+		game.traffic._process(0.05)
+	_check(game.traffic.speed == 0.0, "le joueur dans la voie : la voiture s'arrête")
+	_check(absf(game.traffic.car.position.x) < 5.0, "elle s'est arrêtée avant lui (%.1f m)" % game.traffic.car.position.x)
+	game.player.global_position = Vector3(-20.0, 0.1, 7.5)
+	for i in 40:
+		game.traffic._process(0.05)
+	_check(game.traffic.speed > 2.0, "voie libre : elle repart")
+	game.zone = "cdg"
+	game.traffic._process(0.05)
+	_check(game.traffic.car == null, "hors de Gares : la voiture disparaît")
+	game.zone = "gares"
+	# intérieurs : un vendeur et de la lumière dans chaque commerce du kit
+	_check(game.world.SHOP_SELLERS.size() == 4 and game.world.SHOP_SELLERS.has("cafe"), "quatre commerces ont leur vendeur à son comptoir")
+	_finish("ambiance")
+
+
+func _test_appartement(game: Node) -> void:
+	# Lot 6 (suite) : l'appartement de République est un vrai intérieur où l'on peut vivre.
+	const AP := preload("res://scripts/appartement.gd")
+	await _frames(6)
+	var c: Object = game.camp
+	_check(not AP.contains(game.player.global_position), "au départ, le joueur est au studio")
+	_check(game.world.spots.has("appart_bed") and game.world.spots.has("appart_exit") and game.world.spots.has("appart_plants") and game.world.spots.has("armoire2") and game.world.spots.has("laptop2"), "l'intérieur a son lit, sa sortie, ses tentes, son armoire, son ordinateur")
+	_check(game.enter_appart() == "", "sans appartement loué : la porte reste fermée")
+	c.grow["appart"] = true
+	_check(game.enter_appart() == "appart_in", "appartement loué : on entre")
+	await get_tree().create_timer(1.6).timeout
+	_check(AP.contains(game.player.global_position) and game.in_appart(), "le joueur est dans l'appartement")
+	_check(game._capsule_ok(game.player.global_position) if game.has_method("_capsule_ok") else true, "l'arrivée est libre")
+	var rain_hidden: bool = game.world.rain_hidden_at(AP.CENTER + Vector3(0, 1.0, 0))
+	game.world._update_rain_shelters(game.player.global_position)
+	_check(game.world.rain_hidden_at(AP.CENTER + Vector3(0, 1.0, 0)) or rain_hidden, "il ne pleut pas à l'intérieur")
+	_check(game.ambiance._indoors(), "les ambiances de rue sont étouffées à l'intérieur")
+	# mobilier : on ne le traverse pas
+	game.player.global_position = AP.CENTER + Vector3(-1.2, 0.05, -0.2)
+	game.player.rotation.y = PI / 2.0
+	await _frames(3)
+	_key(KEY_Z, true)
+	await _frames(70)
+	_key(KEY_Z, false)
+	_check(game.player.global_position.x > AP.CENTER.x - 3.5 + 0.35 and game.player.global_position.x < AP.CENTER.x + 3.5 - 0.3, "les murs et le lit retiennent le joueur (x=%.2f)" % (game.player.global_position.x - AP.CENTER.x))
+	# dormir ici : on se réveille ici
+	game.minutes = 22.0 * 60.0
+	game.player.global_position = AP.CENTER + Vector3(-1.2, 0.05, -0.6)
+	game.recap_enabled = false
+	game._sleep_sequence()
+	_check(await _wait_signal(game.slept), "la nuit passe")
+	_check(c.home == "appart" and AP.contains(game.player.global_position), "réveil dans l'appartement (home = %s)" % c.home)
+	# sortir
+	_check(game.leave_appart() == "appart_out", "on sort par la porte")
+	await get_tree().create_timer(1.6).timeout
+	_check(not AP.contains(game.player.global_position), "le joueur est de nouveau dehors")
+	_check(game.world.zone_id_at(game.player.global_position) == "republique", "dehors, à République")
+	# dormir au studio : on y revient
+	game.player.global_position = Vector3(-1.3, 0.05, -5.2)
+	game.minutes = 22.0 * 60.0
+	game._sleep_sequence()
+	_check(await _wait_signal(game.slept), "nuit au studio")
+	_check(c.home == "studio" and not AP.contains(game.player.global_position), "réveil au studio : on peut revenir chez soi")
+	# sauvegarde
+	c.home = "appart"
+	var d: Object = Campaign.new()
+	d.from_dict(c.to_dict())
+	_check(d.home == "appart", "le logement est sauvegardé")
+	var dd: Dictionary = c.to_dict()
+	dd.erase("home")
+	var old: Object = Campaign.new()
+	old.from_dict(dd)
+	_check(old.home == "studio", "ancienne sauvegarde : le studio")
+	_finish("appartement")
+
+
+func _shots_appartement(game: Node) -> void:
+	const AP := preload("res://scripts/appartement.gd")
+	await _frames(8)
+	game.camp.grow["appart"] = true
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	var views := [
+		["entree", Vector3(0, 0.05, 2.0), 0.0],
+		["ouest", Vector3(2.6, 0.05, 0.2), PI / 2.0],
+		["est", Vector3(-1.4, 0.05, 0.2), -PI / 2.0],
+		["lit", Vector3(1.0, 0.05, 0.4), 1.15],
+		["bureau", Vector3(-0.4, 0.05, 1.2), -0.55],
+	]
+	for v in views:
+		game.player.global_position = AP.CENTER + (v[1] as Vector3)
+		game.player.rotation.y = float(v[2])
+		game.player.set_pitch(-0.08)
+		await _frames(6)
+		await _shot("appart_" + str(v[0]))
+	_finish("shots_appartement")
+
+
+func _cast_place(game: Node) -> void:
+	game.zone = "gares"
+	game.player.global_position = Vector3(-14.0, 0.05, 4.4)
+	game.player.rotation.y = -PI / 2.0
+	game.player.velocity = Vector3.ZERO
+	game.player.set_pitch(0.0)
+
+
+func _test_cast(game: Node) -> void:
+	# Les événements de rue se jouent avec de vrais figurants animés, qui repartent ensuite.
+	const SC := preload("res://scripts/street_cast.gd")
+	await _frames(6)
+	var cast = game.street_cast
+	for id in ["altercation", "vol", "controle", "rencontre", "renseignement"]:
+		_cast_place(game)
+		await _frames(3)
+		_check(cast.stage(id), "%s : les figurants entrent en scène" % id)
+		await _frames(30)
+		var n: int = cast.keys.size()
+		_check(n >= 1 and (id != "altercation" or n >= 2) and (id != "controle" or n >= 2), "%s : %d figurants" % [id, n])
+		var seen := 0
+		var near := 0
+		for k in cast.keys:
+			var a: Node3D = game.world.actor(k)
+			if a != null and is_instance_valid(a) and a.visible:
+				seen += 1
+				if a.global_position.distance_to(game.player.global_position) < 14.0:
+					near += 1
+		_check(seen == n and near == n, "%s : tous visibles, à moins de 14 m du joueur" % id)
+		_check(not cast.ready_for_choice(0.5) or id == "vol", "%s : le joueur est encore loin, le choix n'est pas ouvert" % id)
+		var lead: Vector3 = cast.lead_position()
+		game.player.global_position = Vector3(lead.x, 0.05, lead.z) - cast.fwd * 2.5
+		_check(cast.ready_for_choice(0.5), "%s : une fois près de l'action, le choix s'ouvre" % id)
+		cast.freeze()
+		await _frames(10)
+		cast.react(id, 0)
+		await _frames(60)
+		# pas d'erreur de script, la scène se poursuit puis se range
+		cast._clear_in = 0.5
+		cast.update(1.0)
+		await _frames(5)
+		_check(cast.keys.is_empty(), "%s : les figurants sont partis" % id)
+	# les figurants ne restent pas dans les agents ni dans le décor
+	_check(game.life.agents.keys().filter(func(k): return str(k).begins_with("evt_")).is_empty(), "plus aucun figurant dans la vie de rue")
+	_check(game.world.rennes.extras.keys().filter(func(k): return str(k).begins_with("evt_")).is_empty(), "plus aucun figurant dans le décor")
+	# jamais deux scènes en même temps : une nouvelle scène range l'ancienne
+	_cast_place(game)
+	cast.stage("rencontre")
+	var first: Array = cast.keys.duplicate()
+	cast.stage("renseignement")
+	_check(cast.keys.size() == 1 and not first.has(cast.keys[0]), "une nouvelle scène range l'ancienne")
+	cast.clear()
+	_finish("figurants")
+
+
+func _shots_cast(game: Node) -> void:
+	await _frames(8)
+	game.minutes = 14.0 * 60.0
+	game.world.set_time(game.minutes)
+	for id in ["altercation", "vol", "controle", "rencontre", "renseignement"]:
+		_cast_place(game)
+		await _frames(3)
+		game.street_cast.stage(id)
+		await _frames(20)
+		# on s'approche de l'action pour la voir de près
+		var lead: Vector3 = game.street_cast.lead_position()
+		var f: Vector3 = game.street_cast.fwd
+		game.player.global_position = Vector3(lead.x, 0.05, lead.z) - f * 4.0
+		game.player.rotation.y = atan2(-f.x, -f.z)
+		game.player.set_pitch(-0.05)
+		await _frames(25)
+		await _shot("cast_" + id + "_a")
+		await _frames(30)
+		await _shot("cast_" + id + "_b")
+		game.street_cast.clear()
+		await _frames(3)
+	_finish("shots_figurants")

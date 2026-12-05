@@ -606,3 +606,75 @@
 - Dépôt public : https://github.com/TonyAVERTY/PleinSud (remote `github`). Forgejo reste le remote `origin`.
 - Historique de `main` et de la branche réécrit avant publication (fichier de descriptions d'images retiré, mentions d'outils reformulées). Sauvegarde de l'état d'avant : `Documents/GameProject_avant_nettoyage_2026-12-01.bundle`. Les autres branches locales et les branches `tmp/lot-*` de Forgejo gardent l'ancien historique et ne sont pas publiées.
 - Image `assets/textures/enseigne_ker_ecume.jpg` publiée telle quelle, avec ses métadonnées d'origine.
+
+## 2026-12-03 — Audit et lots 0 et 1
+- Lot 0 : reprise de la souris perdue au lancement (le filet de sécurité regarde le mode réel de la souris ; un clic ou le retour au premier plan la rend au jeu), journal de session local `session_log.txt` (aucun envoi réseau), test `depart_souris`.
+- Lot 1 : le but est de partir plein Sud (15 000 €), le million disparaît de l'interface, du README et des textes de Yanis ; ton « polar de rue tendu ». Le projet s'appelle « Plein Sud » : les sauvegardes et réglages de l'ancien dossier sont copiés au premier lancement (l'ancien dossier reste intact).
+- Coup dur du jour 1 (17 h) : Dylan réclame la dette de l'ancien locataire (120 €). Payer, donner 8 unités de weed, ou refuser (une vitre brisée, chaleur policière). Décision enregistrée (`dette_dylan`). Test `dette`.
+- Non vérifié en jeu : tout ce qui précède (pas de Godot dans l'environnement de développement).
+
+## 2026-12-03 — Lot 2 : la boucle du jour
+- Pistes du jour : plus d'objectif de ventes, plus de « tour de quartier » imposé, plus d'appel quotidien à Yanis (il relance tous les 3 jours). Au plus 3 pistes de livraison (les plus grosses commandes) ; une piste « proposition en attente » quand un contrat attend une réponse. Le HUD dit « pistes du jour ».
+- Vie courante : 30 € par semaine après le premier loyer (×1,5 à l'acte 3, ×2,2 à l'acte 4), plafonnée pour ne jamais provoquer la fin de partie à elle seule (plancher −150 €).
+- Coups durs tous les 9 jours dès le jour 8 (racket, amende, chauffe-eau) : payer ou refuser, chaque refus a sa conséquence (vitre brisée et chaleur, chaleur, plante abîmée). Ne pas pouvoir payer sans passer sous le découvert force le refus.
+- Contrats risqués rééquilibrés pour que la weed rivalise : braquage de l'épicerie 220–340 € (avant 300–450), de la pharmacie 600–900 € (avant 900–1 300).
+- Test `vie_courante` ; tests `journee` adaptés. Non exécutés (pas de Godot ici) : lancer la suite complète.
+
+## 2026-12-03 — Lot 3 : commerces utilisables, faim et fatigue
+- Besoins de base (faim, fatigue) : deux jauges de cinq pastilles sous les cœurs, qui baissent avec l'horloge (faim −100 en environ 15 h de jeu, fatigue en 20 h). Dormir remet la fatigue à 100 et creuse l'estomac ; s'allonger récupère un peu. À jeun complet : une demi-vie perdue par heure, jamais sous 1 cœur ; faim ou fatigue extrêmes : allure ralentie. Sauvegardés, valeurs par défaut pour les anciennes parties.
+- Café, épicerie, boulangerie, pharmacie, librairie : « Entrer chez … » depuis la devanture ouvre un comptoir en dialogue (nourriture, café, vitamines, soins, livres, journal). Plusieurs achats de suite, jamais sous le plancher du découvert. Le café et le journal donnent des rumeurs. Pas d'emploi légal pour l'instant (choix du lot 3).
+- Test `commerces`. Non exécuté (pas de Godot ici).
+
+## 2026-12-03 — Lot 4 : des PNJ qui se souviennent
+- `scripts/npc_memory.gd` : 27 répliques de mémoire (Loïc, l'Inconnu, Malo, Maryse, Nora, Théo, Léna, Sam, Ruben, police, passants de la foule), conditionnées par la dette de Dylan, la chaleur policière, l'heure, la fiabilité envers un client, une vitre brisée, Malo. Chaque personnage les dit une fois, avant ses cinq répliques de base. Registre plus tendu (polar de rue).
+- Dylan écrit le jour 3 selon ta réponse (payé, weed, refusé : il réclame 150 € avec une réponse à donner).
+- Yanis réagit en début d'appel (ta voix, les contrôles, la dette, le découvert), une fois chacune.
+- Voix : 66 entrées ajoutées à `tools/voices/manifest.json`. Sans fichier audio, les répliques restent sous-titrées. Pour les générer : `ELEVENLABS_API_KEY=... python3 tools/voices/generate_voices.py --dry-run`, puis sans `--dry-run`, puis ouvrir le projet dans Godot.
+- Test `memoire_pnj`. Non exécuté (pas de Godot ici). Corrigé au passage : une constante `RUMORS` en double dans `main.gd` (lot 3).
+
+## 2026-12-03 — Lot 5 : événements de rue et réputation par quartier
+- `scripts/street_events.gd` : cinq scènes à choix (altercation, vol à empêcher, barrage de police, inconnu qui propose un sac, conseil d'une voisine). Environ une par jour, à partir du jour 2, quand le joueur est dehors et libre (entre 9 h et 21 h, après 75 à 135 s). Jamais deux fois la même de suite ; les contrôles reviennent plus souvent quand le quartier est chaud. Rien n'est mortel.
+- Passer son chemin est un choix : réputation en baisse, aide refusée mémorisée (`evt_..._ignore`). À partir de deux aides refusées, Loïc et Maryse le disent.
+- Réputation par quartier (−100 à +100), affichée en entrant dans le quartier, qui réduit (à partir de +30) ou majore (à partir de −30) les prix des commerces. Sauvegardée.
+- Scènes jouées en dialogue (pas de figurants animés) : les personnages de l'événement ne sont pas modélisés dans la rue.
+- Test `evenements_rue`. Non exécuté (pas de Godot ici).
+
+## 2026-12-03 — Lot 6 : progression et personnalisation
+- Compétences (`scripts/progress.gd`) : discrétion (la chaleur policière monte moins vite), persuasion (−6 % sur les coups durs payés), débrouille (faim et fatigue baissent moins vite). Niveaux 1 à 5 (4, 10, 20, 35, 55 points), gagnés par l'usage : événements de rue, achats, nuits sans chaleur, coups durs payés.
+- Statut dans le quartier (Nouveau venu → Suspect/Indésirable ou Visage connu → Respecté → Pilier), d'après la réputation des quatre quartiers.
+- Souvenirs à rassembler (9) : billet de la vieille dame, mot du racketteur, reçu de Dylan, sachet pesé, éclat de vitre, sac de l'inconnu, mot de la voisine, roman noir, journal du quartier.
+- Logement : quatre aménagements en vente à l'ordinateur — serrure renforcée (perquisitions : seuil +15), rideaux occultants (chaleur −5 de plus par nuit), vraie literie (nuit : estomac moins vidé, repos ×1,5), coin cuisine (faim −20 %). Changer d'appartement n'est pas fait : il faudrait modéliser un second intérieur (à décider en fin de feuille de route).
+- Vêtements : la tenue de départ reste neutre ; sweat gris, cargo, cuir, bonnet moutarde rendent discret ; chemise, manteau, costume, chapeaux, richelieus, bottines donnent plus de respect ; casquette rouge, short, baskets blanches attirent les agents.
+- Onglet « Moi » du téléphone : statut, réputation, compétences, logement, tenue, souvenirs.
+- Test `progression`. Non exécuté (pas de Godot ici).
+
+## 2026-12-03 — Lot 7 : ambiances réelles, circulation, intérieurs des boutiques
+- Sons CC0 de BigSoundBank (crédits et empreintes dans `docs/CREDITS_ASSETS.md`) : `scripts/ambiance.gd` mixe cinq boucles (fond de ville, nuit, pluie, foule de terrasse, marché) selon le quartier, l'heure, la pluie, l'intérieur et l'abri ; elles s'arrêtent tout à fait quand elles sont inaudibles. Aucune ambiance à Montpellier.
+- Circulation (`scripts/traffic.gd`) : une voiture à la fois sur la voie nord de la rue de Gares (modèle de la voiture du jeu, peinture variable), avec le son d'un passage de voiture ; elle freine pour le joueur et les passants dans son couloir, klaxonne si on lui barre la route, puis repart. Aucune collision physique : elle s'arrête avant. Uniquement à Gares pour l'instant.
+- Boutiques : deux lumières chaudes par commerce (de jour) et un vendeur à son comptoir (café, pharmacie, boulangerie, épicerie). Positions déduites des plans du kit, jamais vues en jeu : à contrôler (vendeur dans un meuble ?). Pas de vendeur à la librairie, faute de comptoir.
+- Performances : rien n'a pu être mesuré (pas de Godot ici). Ajouts légers (cinq lecteurs audio, une voiture, dix lumières dans les boutiques) ; mesure à faire avec `--autotest=perf_place --detail`.
+- Test `ambiance`. Non exécuté.
+
+## 2026-12-03 — Lot 8 (début) : découpage de main.gd
+- Extraits de `main.gd`, avec des fonctions de délégation du même nom (aucun appel existant ne change) : `scripts/besoins.gd` (faim et fatigue : avertissements, ralentissement, perte de forces) et `scripts/commerces.gd` (données des cinq commerces et achats au comptoir). `SHOPS` reste accessible dans `main.gd` par alias.
+- Circulation dans les autres quartiers : non faite. Charles-de-Gaulle (esplanade), République (quais) et Sainte-Anne (place) sont piétons dans la carte : il n'y a pas de route à y suivre.
+- Changer d'appartement et événements de rue avec figurants animés : reportés, à reprendre une fois le jeu lancé et les lots 0 à 7 vérifiés en vrai (intérieur modélisé et scènes animées ne se jugent qu'à l'écran).
+
+## 2026-12-04 — L'appartement de République
+- `scripts/appartement.gd` : un vrai intérieur (chambre avec lit double, bureau et ordinateur, armoire, quatre tentes de culture, canapé, étagère, tableaux, fenêtre, plafonnier et lampes), bâti à l'écart de la place, hors de la zone de République. Une fois l'appartement loué (contrat de Dylan), la porte de la façade devient « Entrer chez toi » ; la porte intérieure ramène dehors. Fondu à chaque passage.
+- Déménager = dormir dans l'un ou l'autre lit : le réveil (et le retour après un malaise) a lieu là où l'on s'est couché (`home`, sauvegardé ; anciennes parties : le studio). Les bacs, l'armoire et l'ordinateur sont accessibles dans les deux logements.
+- Intérieur : pas de pluie, ambiances de rue étouffées, aucun événement de rue, quartier affiché : République. Une sauvegarde faite à l'intérieur se recharge à l'intérieur.
+- Contrôlé avec des captures (Godot sous Xvfb, rendu logiciel) et le test `appartement`.
+
+## 2026-12-04 — Événements de rue avec figurants animés
+- `scripts/street_cast.gd` : l'événement se joue dans la rue avant que le choix ne s'ouvre. Altercation (deux hommes qui se frappent, se renvoient les coups, des badauds qui regardent), voleur qui court droit sur le joueur pendant que la vieille dame appelle, barrage de deux agents et d'un passant contrôlé, inconnu qui fait signe, voisine qui appelle. Vrais passants du pilote de rue (modèles, évitement, animations de NpcMotion : coups, esquive, haussement d'épaules, geste « viens »), qui bloquent le joueur comme n'importe quel passant.
+- Une phrase annonce la scène (« Des cris, plus loin devant toi. »). Le choix s'ouvre quand le joueur est assez près de l'action, ou après 16 s ; s'il s'éloigne à plus de 40 m, la scène se joue sans lui. À l'ouverture du choix, tout le monde se fige ; selon la réponse, les figurants jouent la suite (ça dégénère si on passe son chemin, le voleur est bloqué ou trébuche, les agents notent…) puis partent et sont retirés de la scène.
+- Contrôlé en images (Godot sous Xvfb) : les scènes se placent devant le joueur, les poses se voient (agente qui note, voleur qui court). Test `figurants`.
+
+## 2026-12-05 — Refonte artistique cartoon, lot 1 : fondations
+- Direction artistique cartoon 3D (`docs/DIRECTION_ARTISTIQUE.md`) : palette, matériaux, profils de lumière jour/soir/nuit, standards de modélisation.
+- Rendu : `shaders/toon.gdshader` (éclairage à paliers doux, GL Compatibility), `shaders/outline.gdshader` (contour), `scripts/art_style.gd` (palette, matériaux partagés, passage des modèles au rendu cartoon, lumière).
+- Modèles faits sur mesure (Blender, `tools/blender/art/`) : 11 modules de façade (fenêtres à volets, balcon en fer forgé, vitrine à store, porte, corniche, toits, lucarne, cheminée), 11 objets de rue et végétation (lampadaire, banc, poubelle, borne, boîte aux lettres, pot fleuri, deux arbres, buisson, haie, panneau), 3 personnages sur le squelette existant (Malo, une passante, un passant).
+- Scène de démonstration `scenes/demo_art.tscn` (rue de Gares : 7 bâtiments, mobilier, platanes, voiture, 3 personnages) et captures de référence avant/après dans `docs/captures/art_lot1/`.
+- Quaternius et Kenney autorisés par l'utilisateur, mais leurs fichiers sont hébergés sur Google Drive et itch.io (hôtes non autorisés) et Kenney renvoie 403 : tout a été fait sur mesure.
+- Le jeu lui-même n'est pas encore modifié : les lots suivants remplacent le décor, les personnages et les véhicules du monde réel.

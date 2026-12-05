@@ -2,6 +2,14 @@ extends RefCounted
 # Sons générés en code (budget 0 € : aucun fichier audio externe).
 
 
+static func _edge(i: int, n: int, rate: int, loop: bool) -> float:
+	# fondu de 6 ms au début et à la fin : plus de « clic » quand le son démarre ou s'arrête (pas pour les boucles)
+	if loop:
+		return 1.0
+	var f := maxi(1, int(0.006 * rate))
+	return clampf(minf(float(i), float(n - 1 - i)) / float(f), 0.0, 1.0)
+
+
 static func render(events: Array, total: float, rate := 22050, loop := false) -> AudioStreamWAV:
 	# events : [fréquence, début (s), durée (s), volume]
 	var n := int(total * rate)
@@ -26,7 +34,7 @@ static func render(events: Array, total: float, rate := 22050, loop := false) ->
 	var data := PackedByteArray()
 	data.resize(n * 2)
 	for i in range(n):
-		data.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32000.0))
+		data.encode_s16(i * 2, int(clampf(buf[i] * _edge(i, n, rate, loop), -1.0, 1.0) * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = rate
@@ -127,7 +135,7 @@ static func _noise(total: float, env: Callable, smooth: float, rate := 22050, se
 	var y := 0.0
 	for i in range(n):
 		y += (rng.randf_range(-1.0, 1.0) - y) * smooth
-		var v: float = y * float(env.call(float(i) / float(n)))
+		var v: float = y * float(env.call(float(i) / float(n))) * _edge(i, n, rate, false)
 		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
@@ -231,7 +239,7 @@ static func _to_wav(buf: PackedFloat32Array, rate: int, loop: bool, gain := 1.0)
 	var data := PackedByteArray()
 	data.resize(buf.size() * 2)
 	for i in range(buf.size()):
-		data.encode_s16(i * 2, int(clampf(buf[i] * gain, -1.0, 1.0) * 32000.0))
+		data.encode_s16(i * 2, int(clampf(buf[i] * gain * _edge(i, buf.size(), rate, loop), -1.0, 1.0) * 32000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = rate

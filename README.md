@@ -2,7 +2,7 @@
 
 Jeu narratif à la première personne, Godot 4.7 (GDScript, rendu GL Compatibility).
 
-Rennes, un studio, un solde à −50 € et un loyer dans cinq jours. Yanis, ton meilleur ami, t'attend dans le Sud. Le rêve, c'est le million. Pour partir, il suffit d'avoir de quoi vivre là-bas et un loyer à jour : à toi de choisir quand.
+Rennes, un studio, un solde à −50 € et un loyer dans cinq jours. Yanis, ton meilleur ami, t'attend dans le Sud. Pour partir, il suffit d'avoir de quoi vivre là-bas et un loyer à jour : à toi de choisir quand.
 
 Un sachet se vend 10 € : la weed paie le loyer, pas le départ. L'argent sérieux vient des contrats du quartier, reçus par message : aider un voisin rapporte quelques euros, livrer un colis sous le nez des patrouilles bien plus, braquer une épicerie ou une pharmacie encore plus, avec l'alarme, la poursuite et la garde à vue en cas d'échec.
 
@@ -50,3 +50,11 @@ Chaque réplique peut être dite : le jeu cherche `assets/voices/<voix>_<emprein
 Les voix de la bibliothèque ElevenLabs demandent un abonnement payant, qui couvre aussi l'usage commercial.
 
 Guide des scènes du quartier : `docs/GUIDE_SCENES.md`.
+
+## Lancer tous les tests d'un coup
+```
+python3 tools/tests/run_all.py            # tous les modes headless, en parallèle (GODOT=chemin si godot n'est pas dans le PATH)
+python3 tools/tests/run_all.py dette commerces
+python3 tools/tests/run_all.py --list     # les modes et leur catégorie
+```
+Les sauvegardes de chaque test sont isolées ; les modes en plusieurs processus (persist, parcours, reveil, ancienne, missions, carte) sont enchaînés automatiquement. Les modes qui demandent une vraie fenêtre (captures, films, plein écran, mesures) sont ignorés : `--all` les inclut. La suite tourne aussi sur GitHub à chaque envoi (`.github/workflows/tests.yml`).

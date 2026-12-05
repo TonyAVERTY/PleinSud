@@ -28,6 +28,32 @@ const CLIENTS := {
 	"arret": {"qty": 2, "unit": 35},
 }
 
+# ---------- vie courante et coups durs ----------
+const LIVING_COST := 30               # courses, métro, charges : chaque semaine après le premier loyer (en euros)
+const LIVING_PERIOD := 7
+const LIVING_FLOOR := -150            # la vie courante ne fait jamais passer sous ce solde (le découvert reste à -200)
+const IMPREVU_FIRST_DAY := 8          # un coup dur tous les 9 jours, à partir du jour 8
+const IMPREVU_PERIOD := 9
+const IMPREVUS := {
+	"racket": {"from": "Dylan", "title": "Une protection qui coûte cher", "amount": 90, "refuse": "Je ne paie rien.",
+		"text": "Des types passent dans la rue : « une protection », {amount} par mois, pour que rien n'arrive à ta vitrine. Dylan t'a vu discuter avec eux. Il te conseille de payer. Une fois."},
+	"amende": {"from": "Préfecture", "title": "Une amende qui tombe mal", "amount": 60, "refuse": "Je la déchire.",
+		"text": "Une amende au courrier : {amount}. Stationnement d'un véhicule que tu n'as jamais eu. Contester prendrait des semaines, et attirer l'attention n'est pas ce qu'il te faut."},
+	"panne": {"from": "Propriétaire", "title": "Le chauffe-eau lâche", "amount": 80, "refuse": "Je me débrouille.",
+		"text": "Le chauffe-eau du studio est mort. Le propriétaire veut bien envoyer quelqu'un : {amount}, et il verra tout ce qu'il y a dans l'appartement. Ou tu t'en passes."},
+}
+const DAILY_MAX_DELIVERIES := 3       # pistes de livraison du jour
+const YANIS_CALL_EVERY := 3           # Yanis relance tous les 3 jours
+
+# ---------- besoins : faim et fatigue ----------
+const HUNGER_PER_MIN := 0.11          # 100 -> 0 en environ 15 h de jeu
+const FATIGUE_PER_MIN := 0.085        # 100 -> 0 en environ 20 h de jeu
+const NEED_LOW := 30.0                # en dessous : avertissement
+const NEED_CRITICAL := 12.0           # en dessous : moins rapide
+const STARVE_MINUTES := 60.0          # à jeun complet : une demi-vie perdue par heure (jamais sous 1 cœur)
+const NIGHT_HUNGER := 25.0            # la nuit de sommeil creuse l'estomac
+const REST_FATIGUE_PER_HOUR := 25.0   # s'allonger récupère un peu
+
 # ---------- acte 2 : habitués, amis, nourrices ----------
 const ACT2_DAY := 6                   # l'acte 2 s'ouvre après le premier loyer
 const DEPENDENCE_PER_DELIVERY := 6
@@ -134,6 +160,10 @@ const SHOP := {
 	"lampe": {"name": "Lampe de croissance LED", "price": 260, "max": 1, "note": "+6 unités par plant au studio. Consomme de l'électricité."},
 	"engrais": {"name": "Engrais bio", "price": 150, "max": 1, "note": "Meilleure qualité de toutes les récoltes."},
 	"arrosage": {"name": "Arrosage automatique", "price": 220, "max": 1, "note": "Les plants supplémentaires se soignent seuls (qualité comme bien arrosés)."},
+	"serrure": {"name": "Serrure renforcée", "price": 180, "max": 1, "note": "Les perquisitions te trouvent moins facilement (seuil de chaleur relevé de 15)."},
+	"rideaux_epais": {"name": "Rideaux occultants", "price": 90, "max": 1, "note": "Personne ne voit l'intérieur : la chaleur redescend plus vite chaque nuit."},
+	"literie": {"name": "Vraie literie", "price": 120, "max": 1, "note": "Tu dors mieux : l'estomac se vide moins la nuit, et s'allonger repose davantage."},
+	"cuisine": {"name": "Coin cuisine équipé", "price": 150, "max": 1, "note": "Tu manges chez toi : la faim baisse 20 % moins vite."},
 	"placard": {"name": "Placard de culture ventilé", "price": 650, "max": 1, "note": "2 plants invisibles de la rue, rendement plus haut. Électricité."},
 }
 const GROW_BASE := {"studio": 16, "placard": 20, "appart": 22}

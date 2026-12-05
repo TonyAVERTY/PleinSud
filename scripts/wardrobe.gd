@@ -60,6 +60,22 @@ static func ids_in(slot: String) -> Array:
 	return out
 
 
+# Ce que la tenue dit de toi (hors tenue de départ, neutre) : les vêtements ont des effets concrets.
+const TAGS := {
+	"discret": ["sweat_gris", "cargo_kaki", "blouson_cuir", "bonnet_moutarde"],      # on se fond dans le décor
+	"respect": ["chemise_lin", "manteau_laine", "costume_mesure", "pantalon_costume", "chapeau_feutre", "panama", "richelieus", "bottes_cuir"],
+	"suspect": ["casquette_rouge", "short_toile", "baskets_blanches"],               # ce qui attire l'œil des agents
+}
+
+
+static func tag_count(worn: Dictionary, tag: String) -> int:
+	var n := 0
+	for s in worn:
+		if (TAGS[tag] as Array).has(str(worn[s])):
+			n += 1
+	return n
+
+
 static func price_of(id: String) -> int:
 	return int(ITEMS[id]["price"]) if ITEMS.has(id) else 0
 

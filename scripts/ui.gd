@@ -59,6 +59,7 @@ var pursuit_state := "none"
 var _prompt_key: Label
 var _prompt_text: Label
 var _item_label: Label
+var _needs_label: Label
 var hotbar_slots: Array = []
 var _slots: Array = []
 var _selected := 0
@@ -515,6 +516,9 @@ func _build_hud() -> void:
 	st_wrap.add_child(_stam_root)
 	_stam_wrap = st_wrap
 	top.add_child(st_wrap)
+	_needs_label = Style.outline(Style.label("", _s(Style.FS_SMALL), Style.TEXT_2))
+	_needs_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bv.add_child(_needs_label)
 	bv.add_child(top)
 	var bh := HBoxContainer.new()
 	bh.add_theme_constant_override("separation", _s(6))
@@ -637,6 +641,16 @@ func _update_hotbar() -> void:
 			qty.text = "×%d" % e["qty"] if int(e["qty"]) > 1 else ""
 	var cur: Dictionary = _slots[_selected] if _selected < _slots.size() else {}
 	_item_label.text = "" if cur.is_empty() else str(defs[cur["id"]]["name"])
+
+
+func set_needs(faim: float, fatigue: float) -> void:
+	# Deux jauges de cinq pastilles sous les cœurs ; elles rougissent quand elles sont presque vides.
+	if _needs_label == null:
+		return
+	var f := clampi(int(ceil(faim / 20.0)), 0, 5)
+	var r := clampi(int(ceil(fatigue / 20.0)), 0, 5)
+	_needs_label.text = "Faim %s%s    Fatigue %s%s" % ["●".repeat(f), "○".repeat(5 - f), "●".repeat(r), "○".repeat(5 - r)]
+	_needs_label.add_theme_color_override("font_color", Color(0.95, 0.45, 0.4) if minf(faim, fatigue) < 20.0 else Style.TEXT_2)
 
 
 func _on_health(v: float) -> void:
@@ -1810,9 +1824,9 @@ func process_pad_focus(delta: float) -> void:
 
 
 func _phone_tab_ids() -> Array:
-	var ids: Array = ["daily", "demandes", "messages", "clients", "stock", "bank"]
+	var ids: Array = ["daily", "demandes", "messages", "clients", "stock", "moi", "bank"]
 	if _last_state.get("crypto", false):
-		ids = ["dash", "daily", "demandes", "messages", "clients", "stock", "bank"]
+		ids = ["dash", "daily", "demandes", "messages", "clients", "stock", "moi", "bank"]
 	return ids
 
 
@@ -1870,8 +1884,8 @@ func _portrait(id: String, px: int) -> Control:
 	return p
 
 
-const TAB_ICONS := {"dash": "layout-dashboard", "daily": "target", "demandes": "inbox", "messages": "message", "clients": "users", "stock": "package", "bank": "building-bank"}
-const TAB_TITLES := {"dash": "Tableau", "daily": "Objectifs", "demandes": "Demandes", "messages": "Messages", "clients": "Clients", "stock": "Stock", "bank": "Banque"}
+const TAB_ICONS := {"dash": "layout-dashboard", "daily": "target", "demandes": "inbox", "messages": "message", "clients": "users", "stock": "package", "moi": "users", "bank": "building-bank"}
+const TAB_TITLES := {"dash": "Tableau", "daily": "Objectifs", "demandes": "Demandes", "messages": "Messages", "clients": "Clients", "stock": "Stock", "moi": "Moi", "bank": "Banque"}
 
 
 func _tab_button(label: String, id: String, badge := 0) -> Button:
@@ -1956,6 +1970,8 @@ func _tab_title_text(id: String, st: Dictionary) -> String:
 			return "%d à lire" % u if u > 0 else ""
 		"stock":
 			return "%d u." % int(st["stock"])
+		"moi":
+			return str(st.get("profile", {}).get("status", ""))
 		"bank":
 			return Campaign.fmt(int(st["money"]))
 	return ""
@@ -2000,6 +2016,8 @@ func _build_phone_content(st: Dictionary) -> void:
 			_clients_view(st)
 		"stock":
 			_stock_view(st)
+		"moi":
+			_profile_view(st)
 		_:
 			_offers_view(st)
 	var foot := HBoxContainer.new()
@@ -2068,12 +2086,38 @@ func _daily_view(st: Dictionary) -> void:
 	for t in tasks:
 		if t["done"]:
 			done += 1
-	phone_body.add_child(Style.mono("Objectifs du jour : %d/%d" % [done, tasks.size()], Style.FS_CAPTION, Style.TEXT_3))
+	phone_body.add_child(Style.mono("Pistes du jour : %d/%d" % [done, tasks.size()], Style.FS_CAPTION, Style.TEXT_3))
 	for t in tasks:
 		var row := Style.wrap_label(("✓  " if t["done"] else "○  ") + str(t["text"]), Style.FS_CAPTION, Style.TEXT_2 if t["done"] else Style.TEXT, 300)
 		phone_body.add_child(row)
 	if st["daily_done"]:
 		phone_body.add_child(Style.wrap_label("Plus rien à faire aujourd'hui : va te coucher dans ton studio (le lit est disponible).", Style.FS_CAPTION, Style.ACCENT, 300))
+
+
+func _profile_view(st: Dictionary) -> void:
+	# Fiche du joueur : tout ce qui progresse sans être de l'argent.
+	var p: Dictionary = st.get("profile", {})
+	if p.is_empty():
+		return
+	phone_body.add_child(Style.caption("Réputation"))
+	for r in p["rep"]:
+		phone_body.add_child(Style.wrap_label("%s : %s" % [r["zone"], r["label"]], Style.FS_CAPTION, Style.TEXT, 300))
+	phone_body.add_child(Style.caption("Compétences"))
+	for s in p["skills"]:
+		var pips := "●".repeat(int(s["level"])) + "○".repeat(5 - int(s["level"]))
+		phone_body.add_child(Style.wrap_label("%s  %s" % [s["name"], pips], Style.FS_CAPTION, Style.TEXT, 300))
+		phone_body.add_child(Style.wrap_label(str(s["text"]), Style.FS_SMALL, Style.TEXT_3, 300))
+	phone_body.add_child(Style.caption("Logement"))
+	var home: Array = p["home"]
+	phone_body.add_child(Style.wrap_label("Studio, Gares : %s" % (", ".join(home) if not home.is_empty() else "aucun aménagement (ordinateur → boutique)"), Style.FS_CAPTION, Style.TEXT, 300))
+	if bool(p["appart"]):
+		phone_body.add_child(Style.wrap_label("Appartement de République : loué.", Style.FS_CAPTION, Style.TEXT, 300))
+	phone_body.add_child(Style.caption("Tenue"))
+	var outfit: Array = p["outfit"]
+	phone_body.add_child(Style.wrap_label(("Ta tenue te rend : %s." % ", ".join(outfit)) if not outfit.is_empty() else "Tenue neutre : personne ne s'y arrête.", Style.FS_CAPTION, Style.TEXT, 300))
+	phone_body.add_child(Style.caption("Souvenirs (%d/%d)" % [(p["collection"] as Array).size(), int(p["collection_total"])]))
+	for n in p["collection"]:
+		phone_body.add_child(Style.wrap_label("• %s" % n, Style.FS_CAPTION, Style.TEXT, 300))
 
 
 func _dash_view(st: Dictionary) -> void:
@@ -2322,7 +2366,7 @@ func _bank_view(st: Dictionary) -> void:
 		v.add_child(Style.label("Dette envers Yanis : %s" % Campaign.fmt(int(st["yanis_debt"])), Style.FS_CAPTION, Style.TEXT_2))
 	card.add_child(v)
 	phone_body.add_child(card)
-	phone_body.add_child(Style.wrap_label("Pour partir plein Sud : %s de côté, loyer à jour, et Yanis te propose une date (à partir de l'acte 3). Le million, c'est le rêve : personne ne t'oblige à l'attendre." % Campaign.fmt(Campaign.B.DEPARTURE_GOAL), Style.FS_CAPTION, Style.TEXT_2, 300))
+	phone_body.add_child(Style.wrap_label("Pour partir plein Sud : %s de côté, loyer à jour, et Yanis te propose une date (à partir de l'acte 3). Pas besoin de plus : le but, c'est de partir, pas de s'enrichir." % Campaign.fmt(Campaign.B.DEPARTURE_GOAL), Style.FS_CAPTION, Style.TEXT_2, 300))
 	if int(st["act"]) >= 3:
 		phone_body.add_child(Style.caption("Achats"))
 		var bc := Button.new()

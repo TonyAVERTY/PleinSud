@@ -2,6 +2,7 @@
 const Inventory := preload("res://scripts/inventory.gd")
 const Rennes := preload("res://scripts/rennes.gd")
 const Transit := preload("res://scripts/transit.gd")
+const Appartement := preload("res://scripts/appartement.gd")
 # Décor de Kerdalu (quartier breton fictif) : granite, ardoise, pluie fine, lampadaires au sodium.
 # Studio au centre, arrêt de bus à gauche, laverie Ker Écume en face à droite.
 
@@ -399,6 +400,7 @@ func build_steps() -> Array:
 		_buildings())
 	steps.append(func():
 		_studio()
+		Appartement.build(self)
 		_street_props()
 		_laverie()
 		_bus_stop()
@@ -1389,7 +1391,7 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 	box(self, Vector3(hinge_x - 0.03, 0.04, inner.call(0.75)), Vector3(0.06, 0.06, 1.25), fr, false)
 	# intérieur : sol, murs clairs, plafond, lumière
 	var room_c: float = inner.call(depth * 0.5)
-	box(self, Vector3(x, 0.012, room_c), Vector3(SHOP_W - 0.02, 0.02, depth - 0.1), Color(0.55, 0.42, 0.3), false)
+	box(self, Vector3(x, 0.05, room_c), Vector3(SHOP_W - 0.02, 0.02, depth - 0.1), Color(0.55, 0.42, 0.3), false)
 	box(self, Vector3(x - SHOP_W * 0.5 + 0.02, 1.4, room_c), Vector3(0.04, 2.8, depth - 0.1), Color(0.86, 0.84, 0.76), false)
 	box(self, Vector3(x + SHOP_W * 0.5 - 0.02, 1.4, room_c), Vector3(0.04, 2.8, depth - 0.1), Color(0.86, 0.84, 0.76), false)
 	box(self, Vector3(x, 1.4, inner.call(depth - 0.02)), Vector3(SHOP_W, 2.8, 0.04), Color(0.62, 0.74, 0.55), false)
@@ -1524,6 +1526,27 @@ func _window_rail(x: float, y: float, face_z: float, normal: float, kind: String
 		box(self, Vector3(x, y - 0.02, z + normal * 0.03), Vector3(1.32, 0.04, 0.05), Color(0.6, 0.62, 0.64), false)
 
 
+# Vendeur derrière son comptoir (position dans le repère du modèle : x en travers, z négatif vers le fond) et personnage.
+const SHOP_SELLERS := {
+	"cafe": [0.55, -1.9, "crowd_4"], "pharmacie": [0.2, -1.6, "crowd_5"], "boulangerie": [-0.1, -1.45, "crowd_1"], "epicerie": [0.6, -1.05, "crowd_6"],
+}
+
+
+func _shop_interior(type: String, x: float, oz: float, normal: float, yaw: float) -> void:
+	# Intérieur vivant : deux lumières chaudes sous le plafond (jour seulement, comme la graineterie) et le vendeur à son comptoir.
+	var cy := cos(yaw)
+	var sy := sin(yaw)
+	for lz in [-0.8, -1.6]:
+		omni(Vector3(x + lz * sy, 2.3, oz + lz * cy), Color(1.0, 0.94, 0.82), 1.1, 4.0).set_meta("day", true)
+	if SHOP_SELLERS.has(type):
+		var s: Array = SHOP_SELLERS[type]
+		var seller := Node3D.new()
+		seller.position = Vector3(x + float(s[0]) * cy + float(s[1]) * sy, 0.045, oz - float(s[0]) * sy + float(s[1]) * cy)
+		seller.rotation.y = PI if normal > 0.0 else 0.0        # face aux clients (les modèles regardent -Z)
+		add_child(seller)
+		attach_person_model(seller, str(s[2]), "")
+
+
 func _shopfront(x: float, face_z: float, normal: float, type: String, sname: String, st: Dictionary) -> void:
 	# Devanture : intérieur modélisé (premiers mètres), menuiserie, vitrage, enseigne lisible, store pour les métiers de bouche.
 	if type == "graines":
@@ -1531,10 +1554,11 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		return
 	var yaw := 0.0 if normal > 0.0 else PI
 	var model_type := "epicerie" if type == "graines" else type          # la graineterie réutilise l'intérieur de l'épicerie (étagères)
-	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.01, face_z - normal * 0.1), yaw, 32.0)   # 1 cm au-dessus du trottoir : sols et plafonds sans scintillement
+	var kit := model(self, "res://assets/props/boutique_%s.glb" % model_type, Vector3(x, 0.045, face_z - normal * 0.1), yaw, 32.0)   # le sol du kit (+0,5 cm) doit dépasser le dessus des pavés (4 cm) : sinon ils transparaissent dans la boutique
 	if kit != null:
 		for c in kit.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil
+	_shop_interior(type, x, face_z - normal * 0.1, normal, yaw)
 	var fr: Color = st["frame"]
 	var z := face_z - normal * 0.05
 	for k in [-1.0, 1.0]:
@@ -1921,9 +1945,11 @@ func _laverie_rest(teal: Color, fr: Color) -> void:
 		box(self, Vector3(12.8, 0.5, 8.0), Vector3(1.6, 0.1, 0.4), Color(0.4, 0.28, 0.15), false)
 		box(self, Vector3(12.2, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
 		box(self, Vector3(13.4, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
+	solid_box(Vector3(12.8, 0.45, 8.15), Vector3(1.7, 0.9, 0.5))             # banc : on ne le traverse plus
 	for px in [6.8, 15.9]:
 		cyl(self, Vector3(px, 0.3, 8.3), 0.25, 0.6, Color(0.5, 0.28, 0.2))
 		ball(self, Vector3(px, 0.75, 8.3), 0.3, Color(0.2, 0.52, 0.28))
+		solid_box(Vector3(px, 0.5, 8.3), Vector3(0.55, 1.0, 0.55))             # pot et arbuste
 	box(self, Vector3(10.2, 0.045, 7.7), Vector3(6.6, 0.004, 2.0), Color(1.0, 0.88, 0.6), false, 0.5, 0.14)
 	omni(Vector3(10.2, 2.2, 7.6), Color(1.0, 0.92, 0.75), 1.2, 7.0)
 
@@ -1935,6 +1961,7 @@ func _bus_stop() -> void:
 	var dark := Color(0.15, 0.17, 0.2)
 	if model(self, "res://assets/props/abribus.glb", Vector3(cx, 0, z), PI, 70.0) != null:
 		solid_box(Vector3(cx, 1.2, z - 0.7), Vector3(3.3, 2.4, 0.06))      # dos vitré
+		solid_box(Vector3(cx, 0.45, z - 0.4), Vector3(2.3, 0.9, 0.45))     # banc de l'abribus
 		omni(Vector3(cx + 1.2, 2.2, z + 0.5), Color(0.75, 0.95, 1.0), 0.9, 6.0)
 		_bus_totem()
 		return
