@@ -183,6 +183,8 @@ func run(game: Node, mode: String) -> void:
 			await _shots_commerces(game)
 		"shots_hero":
 			await _shots_hero(game)
+		"shots_studio":
+			await _shots_studio(game)
 		"shots_accroupi":
 			await _shots_accroupi(game)
 		"sonde_camera":
@@ -7055,6 +7057,25 @@ func _shots_commerces(game: Node) -> void:
 	await _frames(30)
 	await _shot("graineterie_interieur_comptoir")
 	print("  captures des commerces enregistrées")
+
+
+func _shots_studio(game: Node) -> void:
+	# Le studio vu de l'intérieur, jour et nuit (revue du rendu cartoon des intérieurs) : --shots-dir=... --size=1280x720
+	_size_from_args()
+	game.debt_end_enabled = false
+	game._spy_cd = 1.0e9
+	game.camp.shutters_open = true
+	var views := [["entree", Vector3(0.0, 0.05, -1.8), PI, 0.0], ["fond", Vector3(0.0, 0.05, -2.2), 0.0, -0.05], ["gauche", Vector3(1.5, 0.05, -4.0), PI / 2.0, 0.0], ["droite", Vector3(-1.5, 0.05, -4.0), -PI / 2.0, 0.0]]
+	for t in [[11.0 * 60.0, "jour"], [22.0 * 60.0, "nuit"]]:
+		game.minutes = t[0]
+		game.world.set_time(game.minutes)
+		for v in views:
+			game.player.global_position = v[1]
+			game.player.rotation.y = v[2]
+			game.player.set_pitch(v[3])
+			await _frames(12)
+			await _shot("studio_%s_%s" % [v[0], t[1]])
+	_finish("shots_studio")
 
 
 func _shots_hero(game: Node) -> void:

@@ -708,3 +708,9 @@
 - Yeux rouges (`High.set_red_eyes`) : fonctionne aussi sur la surface « OeilBlanc » des corps cartoon.
 - Tests : `violence` ajouté aux modes relancés une fois en cas d'échec (dépend de la position des passants).
 - Pas encore fait : le corps du joueur (garde-robe, création de personnage, cabine d'essayage) garde l'ancien modèle, car la garde-robe repose sur ses surfaces nommées ; à refaire en lot à part.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 6 : objets et intérieurs
+- Rendu cartoon des intérieurs : studio, porte du studio, laverie, cinq boutiques (boulangerie, épicerie, café, pharmacie, librairie), tente de culture, plante, balcon de Yanis et carnet passent par le shader cartoon (textures conservées, éclairage à paliers) ; murs intérieurs en enduit crème, murs de pierre et toits ardoise en matériaux cartoon.
+- Tout le décor en formes simples (mobilier, objets de la graineterie, appartement de République, comptoirs, étagères) utilise des matériaux cartoon partagés aux couleurs ravivées (`World._mat`) ; les surfaces lumineuses et transparentes gardent leur matériau d'origine (lumières, vitres, halos).
+- Nouveau mode de captures `shots_studio` (le studio jour et nuit) ; captures dans `docs/captures/art_lot6/`.
+- Pas refait : les modèles eux-mêmes (le mobilier du studio, de la laverie et des boutiques reste réaliste de forme, seulement rendu en cartoon), le corps du joueur, les objets tenus en main.

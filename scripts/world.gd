@@ -31,7 +31,7 @@ const RAIN_MAX_SHELTERS := 64
 const ArtKit := preload("res://scripts/art_kit.gd")
 const Art := preload("res://scripts/art_style.gd")
 # modèles importés d'extérieur repeints au rendu cartoon (couleurs conservées, éclairage à paliers)
-const ART_TOON_PROPS := ["abribus", "metro", "palmier", "terrasse", "arceau", "velo", "banc", "departs"]
+const ART_TOON_PROPS := ["abribus", "metro", "palmier", "terrasse", "arceau", "velo", "banc", "departs", "studio", "studio_porte", "laverie", "boutique_boulangerie", "boutique_epicerie", "boutique_cafe", "boutique_pharmacie", "boutique_librairie", "tente", "plant", "balcon_yanis", "carnet"]
 # anciens modèles de véhicules -> modèles cartoon
 const ART_VEHICLES := {"voiture": "veh_voiture", "fourgon": "veh_fourgon"}
 var art_mode := true               # façades cartoon (modules assets/art) ; false = ancien décor en boîtes
@@ -110,7 +110,10 @@ static func load_tex(path: String) -> Texture2D:
 
 # ---------- helpers ----------
 
-func _mat(color: Color, glow := 0.0, alpha := 1.0, rough := 0.85) -> StandardMaterial3D:
+func _mat(color: Color, glow := 0.0, alpha := 1.0, rough := 0.85) -> Material:
+	if art_mode and glow <= 0.0 and alpha >= 1.0:
+		# décor en formes simples (mobilier, murs, objets) : rendu cartoon, couleur un peu ravivée
+		return Art.toon(Color.from_hsv(color.h, clampf(color.s * 0.9 + 0.06, 0.0, 1.0), clampf(color.v * 0.72 + 0.12, 0.0, 1.0)))
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = rough
@@ -170,6 +173,12 @@ func _art_ground(name: String) -> ShaderMaterial:
 func surf(kind: int, color: Color, tile := 1.0, rough := 0.9, dirt := 0.35) -> ShaderMaterial:
 	if art_mode and (kind == 2 or kind == 3):
 		return _art_ground("asphalte" if kind == 2 else "dalles")
+	if art_mode and kind == 1:
+		return Art.toon(color.lerp(Art.color("creme"), 0.45))                              # enduit des murs intérieurs
+	if art_mode and kind == 0:
+		return Art.toon(Art.color("pierre").lerp(color, 0.3).darkened(0.1))              # murs de pierre (bouts de rue, flancs)
+	if art_mode and kind == 4:
+		return Art.toon(Art.color("ardoise"))
 	if _shader == null:
 		_shader = load("res://shaders/surface.gdshader")
 	var m := ShaderMaterial.new()
