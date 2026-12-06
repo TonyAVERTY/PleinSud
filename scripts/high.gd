@@ -1,4 +1,5 @@
 extends Node
+const Art := preload("res://scripts/art_style.gd")
 # Goûter sa weed : chaque variété a ses effets (image, son, déplacement, comportement), un bonus et un revers.
 # Les yeux de celui qui a fumé deviennent rouges (le joueur comme les clients qui fument sur place).
 
@@ -171,26 +172,43 @@ func _process(delta: float) -> void:
 
 
 func set_red_eyes(n: Node, on: bool, secs := SECONDS) -> int:
-	# Teinte rouge sur le maillage des yeux (« low-poly ») d'un personnage ; retourne le nombre d'yeux touchés.
+	# Teinte rouge sur les yeux d'un personnage : maillage « low-poly » (anciens modèles) ou surface « OeilBlanc » du corps cartoon ;
+	# retourne le nombre d'yeux touchés.
 	if n == null or not is_instance_valid(n):
 		_red.erase(n)
 		return 0
 	var count := 0
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		if not str(mi.name).ends_with("low-poly"):
-			continue
 		var m := mi as MeshInstance3D
-		if on:
-			if not _eye_mats.has(m):
-				_eye_mats[m] = m.material_override
-				var src: Material = m.get_active_material(0)
-				var red := (src.duplicate() if src is StandardMaterial3D else StandardMaterial3D.new()) as StandardMaterial3D
-				red.albedo_color = Color(1.0, 0.32, 0.3)
-				m.material_override = red
-		elif _eye_mats.has(m):
-			m.material_override = _eye_mats[m]
-			_eye_mats.erase(m)
-		count += 1
+		if str(mi.name).ends_with("low-poly"):
+			if on:
+				if not _eye_mats.has(m):
+					_eye_mats[m] = m.material_override
+					var src: Material = m.get_active_material(0)
+					var red := (src.duplicate() if src is StandardMaterial3D else StandardMaterial3D.new()) as StandardMaterial3D
+					red.albedo_color = Color(1.0, 0.32, 0.3)
+					m.material_override = red
+			elif _eye_mats.has(m):
+				m.material_override = _eye_mats[m]
+				_eye_mats.erase(m)
+			count += 1
+			continue
+		if m.mesh == null:
+			continue
+		for i in m.mesh.get_surface_count():
+			var sm := m.mesh.surface_get_material(i)
+			if sm == null or not sm.resource_name.begins_with("OeilBlanc"):
+				continue
+			if on:
+				if not _eye_mats.has(m):
+					_eye_mats[m] = {"surf": i, "old": m.get_surface_override_material(i)}
+					m.set_surface_override_material(i, Art.toon(Color(1.0, 0.45, 0.42), {"shade_tint": Color(0.9, 0.7, 0.7)}))
+			elif _eye_mats.has(m):
+				var rec = _eye_mats[m]
+				if rec is Dictionary:
+					m.set_surface_override_material(int(rec["surf"]), rec["old"])
+				_eye_mats.erase(m)
+			count += 1
 	if on:
 		_red[n] = secs
 	else:
@@ -200,6 +218,6 @@ func set_red_eyes(n: Node, on: bool, secs := SECONDS) -> int:
 
 func has_red_eyes(n: Node) -> bool:
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		if str(mi.name).ends_with("low-poly") and _eye_mats.has(mi):
+		if _eye_mats.has(mi):
 			return true
 	return false

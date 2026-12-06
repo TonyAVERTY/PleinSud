@@ -2282,6 +2282,9 @@ var _anims: Array = []          # repli sans bibliothèque d'animations : {"node
 func attach_person_model(n: Node3D, kind: String, key := "") -> bool:
 	# Modèle humain squelette (glb) à la place du corps en formes simples. Le modèle regarde -Z comme les autres PNJ.
 	var path := "res://assets/characters/%s.glb" % kind
+	var cartoon := art_mode and ResourceLoader.exists("res://assets/art/art_%s.glb" % kind)
+	if cartoon:
+		path = "res://assets/art/art_%s.glb" % kind          # même squelette que l'ancien modèle : animations et regards inchangés
 	if not ResourceLoader.exists(path):
 		return false
 	var ps := load(path) as PackedScene
@@ -2289,6 +2292,8 @@ func attach_person_model(n: Node3D, kind: String, key := "") -> bool:
 		return false
 	var m := ps.instantiate() as Node3D
 	m.name = "Modele"
+	if cartoon:
+		Art.toonify_character(m)
 	m.rotation.y = PI
 	n.add_child(m)
 	var light := kind.begins_with("crowd_") and key == ""

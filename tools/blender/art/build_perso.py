@@ -21,6 +21,7 @@ SKIN = {"1": "#F6D3B3", "2": "#E9B88F", "3": "#C98F63", "4": "#9A6540", "5": "#6
 HAIR = {"noir": "#26211F", "chatain": "#6A4128", "blond": "#D9B35F", "roux": "#B5502B", "gris": "#B9BAC0", "bleu": "#2F5FA5", "rose": "#E27BA6"}
 
 _mats = {}
+Q = 1.0          # finesse du maillage (rendu des personnages de foule plus léger : 0,55 ; nommés : 0,72)
 
 
 def mat(name, color, rough=0.85):
@@ -51,6 +52,7 @@ def _obj(name, bm, material):
 
 
 def ell(name, c, r, material, seg=16, ring=10, rot=None):
+    seg, ring = max(6, int(seg * Q)), max(4, int(ring * Q))
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=ring, radius=1.0)
     for v in bm.verts:
@@ -65,6 +67,7 @@ def ell(name, c, r, material, seg=16, ring=10, rot=None):
 
 
 def capsule(name, a, b, ra, rb, material, seg=12, caps=3, squash=1.0):
+    seg, caps = max(6, int(seg * Q)), max(1, int(round(caps * max(Q, 0.67))))
     """Tube arrondi aux deux bouts, de rayon ra (en a) à rb (en b). squash : aplatit selon l'axe avant-arrière."""
     a, b = Vector(a), Vector(b)
     d = b - a
@@ -213,6 +216,8 @@ class Rig:
 
 # ------------------------------------------------------------------ personnage
 def build(name, spec):
+    global Q
+    Q = float(spec.get("q", 0.72))
     rig = Rig()
     P = rig
     s = dict(skin="2", hair="court", hair_color="chatain", top="#D77A52", top_style="tshirt", bottom="#2D4170", bottom_style="long", shoe="#F6F2EA",
@@ -428,7 +433,27 @@ PERSOS = {
     # passant : homme corpulent en pull rouge brique, barbe, bonnet
     "art_passant": dict(skin="4", hair="court", hair_color="noir", top="#B9604A", top_style="pull", bottom="#4B5B75", shoe="#6B4630", beard="noir", width=1.12, belly=1.0, hat="bonnet",
                         hat_color="#2D4170", eyes="#2A1E18"),
+    # ---- personnages nommés (mêmes noms de fichiers que assets/characters, préfixés « art_ »)
+    "art_nora": dict(skin="2", hair="chignon", hair_color="roux", top="#E86C95", top_style="tshirt", bottom="#2D4170", shoe="#F6F2EA", cheeks=True, eyes="#3F6B52", width=0.9, lips="#D8576B"),
+    "art_theo": dict(skin="3", hair="boucles", hair_color="noir", top="#2F7F86", top_style="pull", bottom="#2E2F38", shoe="#F6F2EA", glasses="#2E2F38", eyes="#3A2A20", width=1.0),
+    "art_yanis": dict(skin="2", hair="court", hair_color="noir", top="#E6853A", top_style="pull", bottom="#2D4170", shoe="#F6F2EA", hat="casquette", hat_color="#2E2F38", eyes="#3A2A20", width=1.02),
+    "art_ines": dict(skin="1", hair="long", hair_color="chatain", top="#3D6B50", top_style="veste", bottom="#8C3140", shoe="#6B4630", cheeks=True, eyes="#4C6B8A", width=0.88),
+    "art_nino": dict(skin="4", hair="pique", hair_color="blond", top="#F4C93A", top_style="tshirt", bottom="#26272D", shoe="#F6F2EA", eyes="#2A1E18", width=0.98, bottom_style="short"),
+    "art_loic": dict(skin="2", hair="court", hair_color="gris", top="#6B4630", top_style="veste", bottom="#4B5B75", shoe="#3A3A42", beard="gris", hat="bonnet", hat_color="#8C3140", eyes="#4C6B8A", width=1.05, belly=0.6),
+    "art_inconnu": dict(skin="3", hair="court", hair_color="noir", top="#2E2F38", top_style="veste", bottom="#26272D", shoe="#26272D", hat="casquette", hat_color="#2E2F38", beard="noir", eyes="#2A1E18", width=1.0),
+    "art_police_m": dict(skin="2", hair="court", hair_color="chatain", top="#2D4170", top_style="veste", bottom="#26325A", shoe="#26272D", hat="casquette", hat_color="#2D4170", badge=True, eyes="#3A2A20", width=1.05),
+    "art_police_f": dict(skin="3", hair="chignon", hair_color="noir", top="#2D4170", top_style="veste", bottom="#26325A", shoe="#26272D", hat="casquette", hat_color="#2D4170", badge=True, cheeks=True, eyes="#3A2A20", width=0.92),
+    # passants de la foule (maillage plus léger)
+    "art_crowd_0": dict(skin="1", hair="court", hair_color="blond", top="#93BCD9", top_style="tshirt", bottom="#4B5B75", shoe="#F6F2EA", q=0.55),
+    "art_crowd_1": dict(skin="2", hair="long", hair_color="chatain", top="#D77A52", top_style="pull", bottom="#2E2F38", shoe="#6B4630", cheeks=True, q=0.55, width=0.9),
+    "art_crowd_2": dict(skin="5", hair="boucles", hair_color="noir", top="#A3BE9A", top_style="tshirt", bottom="#2D4170", shoe="#F6F2EA", q=0.55),
+    "art_crowd_3": dict(skin="3", hair="chignon", hair_color="noir", top="#8C3140", top_style="veste", bottom="#4B5B75", shoe="#26272D", q=0.55, width=0.9, cheeks=True),
+    "art_crowd_4": dict(skin="1", hair="court", hair_color="roux", top="#F4C93A", top_style="tshirt", bottom="#2E2F38", shoe="#F6F2EA", q=0.55, bottom_style="short"),
+    "art_crowd_5": dict(skin="4", hair="long", hair_color="noir", top="#E5A9A7", top_style="pull", bottom="#2D4170", shoe="#F6F2EA", q=0.55, width=0.9, cheeks=True),
+    "art_crowd_6": dict(skin="2", hair="pique", hair_color="chatain", top="#3D6B50", top_style="veste", bottom="#26272D", shoe="#3A3A42", q=0.55, glasses="#2E2F38"),
+    "art_crowd_7": dict(skin="1", hair="chauve", hair_color="noir", top="#2D4170", top_style="pull", bottom="#6B4630", shoe="#26272D", q=0.55, width=1.1, belly=0.8, beard="gris"),
 }
+
 
 if __name__ == "__main__":
     names = [a for a in sys.argv[1:] if a in PERSOS] or list(PERSOS)

@@ -700,3 +700,11 @@
 - Chaque véhicule fait environ 1 650 faces (les anciens : plusieurs dizaines de milliers de faces et de matériaux).
 - Captures dans `docs/captures/art_lot4/`.
 - Reste : intérieur de la voiture du joueur, jantes et détails vus de près, vélos.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 5 : personnages
+- 20 personnages cartoon (`tools/blender/art/build_perso.py`, tous sur le squelette existant : animations, regards et gestes inchangés) : Malo, Nora, Théo, Yanis, Inès, Nino, Loïc, l'Inconnu, deux policiers (casquette marine, badge) et 8 passants de foule, plus deux passants du lot 1. Grosse tête, mains en moufle, visage dessiné, contour fin.
+- Maillage allégé : 4 400 à 7 000 triangles pour les personnages nommés (avant : 9 500 à 11 700), 2 700 à 5 200 pour la foule.
+- `World.attach_person_model` charge `art_<nom>.glb` s'il existe (sinon l'ancien modèle) ; `Art.toonify_character` donne le contour et l'ombre claire du visage. Léna, Yoann, Sam et Ruben suivent les modèles de foule.
+- Yeux rouges (`High.set_red_eyes`) : fonctionne aussi sur la surface « OeilBlanc » des corps cartoon.
+- Tests : `violence` ajouté aux modes relancés une fois en cas d'échec (dépend de la position des passants).
+- Pas encore fait : le corps du joueur (garde-robe, création de personnage, cabine d'essayage) garde l'ancien modèle, car la garde-robe repose sur ses surfaces nommées ; à refaire en lot à part.
