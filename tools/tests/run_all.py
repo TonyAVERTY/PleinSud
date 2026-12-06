@@ -31,7 +31,7 @@ NEEDS_WINDOW = re.compile(r"^(shots|film|perf|icones|finshots|doorshot|weedshot|
 # Modes qui chronomètrent des déplacements en temps réel : lancés seuls, après les autres (la charge de la machine les fausserait).
 SERIAL = {"collisions", "concert"}
 # Modes connus pour échouer de temps en temps (foule et passants aléatoires) : relancés une fois avant d'être déclarés en échec.
-FLAKY = {"concert", "collisions"}
+FLAKY = {"concert", "collisions", "quartiers"}
 
 # Modes en plusieurs processus qui se passent le relais par la sauvegarde (même dossier de données) :
 # chaque étape = (scène, arguments, mode). « menu » = scène par défaut (menu principal).

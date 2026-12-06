@@ -5,6 +5,7 @@ extends RefCounted
 
 const TOON := preload("res://shaders/toon.gdshader")
 const OUTLINE := preload("res://shaders/outline.gdshader")
+const SOL := preload("res://shaders/sol_toon.gdshader")
 
 # ---------------------------------------------------------------- palette
 # Façades : pastels chauds, jamais blancs purs. Détails (volets, menuiseries) : tons profonds. Rue : gris chauds.
@@ -87,6 +88,21 @@ static func toon(c: Color, opts := {}) -> ShaderMaterial:
 	if bool(opts.get("outline", false)):
 		m.next_pass = outline_material(float(opts.get("outline_width", 0.012)))
 	m.resource_name = "toon_" + c.to_html(false)
+	_cache[key] = m
+	return m
+
+
+static func ground(c: Color, kind := 0, tile := Vector2(0.9, 0.45), joint_dark := 0.16) -> ShaderMaterial:
+	# Sol cartoon partagé : kind 0 dalles décalées, 1 bitume, 2 grandes dalles.
+	var key := "sol|%s|%d|%s|%.2f" % [c.to_html(false), kind, str(tile), joint_dark]
+	if _cache.has(key):
+		return _cache[key]
+	var m := ShaderMaterial.new()
+	m.shader = SOL
+	m.set_shader_parameter("albedo", c)
+	m.set_shader_parameter("kind", kind)
+	m.set_shader_parameter("tile", tile)
+	m.set_shader_parameter("joint_dark", joint_dark)
 	_cache[key] = m
 	return m
 

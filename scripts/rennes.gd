@@ -575,6 +575,10 @@ func _cdg() -> void:
 		var a := TAU * float(i) / 9.0
 		w.cyl(w, Vector3(ox + cos(a) * 3.2, 0.5, sin(a) * 3.2), 0.05, 1.0, Color(0.7, 0.85, 1.0), 0.8, Vector3.ZERO, 0.5)
 	for bx in [-12.0, -6.0, 6.0, 12.0]:
+		if w.art_mode:
+			w.art_prop("banc", Vector3(ox + bx, 0, 7.5), 0.0, {"Mobilier": "mobilier"})
+			w.art_prop("arbre_b", Vector3(ox + bx, 0, 11.0))
+			continue
 		if w.model(w, "res://assets/props/banc.glb", Vector3(ox + bx, 0, 7.5), 0.0, 60.0) == null:
 			w.box(w, Vector3(ox + bx, 0.45, 7.5), Vector3(2.0, 0.1, 0.5), Color(0.4, 0.28, 0.15), false)
 			w.box(w, Vector3(ox + bx, 0.22, 7.5), Vector3(1.8, 0.44, 0.1), Color(0.15, 0.15, 0.17), false)
@@ -891,8 +895,11 @@ func _sainte_anne() -> void:
 	w.shops_plan = []
 	# arbre central et pavage en cercle, lampadaires anciens
 	w.cyl(w, Vector3(ox, 0.04, -2.0), 4.0, 0.08, Color(0.48, 0.44, 0.4), 0.0, Vector3.ZERO, 1.0, 0.8)
-	w.cyl(w, Vector3(ox, 1.4, -2.0), 0.35, 2.8, Color(0.3, 0.2, 0.12))
-	w.ball(w, Vector3(ox, 4.0, -2.0), 2.6, Color(0.25, 0.5, 0.25))
+	if w.art_mode:
+		w.art_prop("arbre_a", Vector3(ox, 0.0, -2.0), 0.0, {}, Vector3(0.5, 3.0, 0.5), 0.4)
+	else:
+		w.cyl(w, Vector3(ox, 1.4, -2.0), 0.35, 2.8, Color(0.3, 0.2, 0.12))
+		w.ball(w, Vector3(ox, 4.0, -2.0), 2.6, Color(0.25, 0.5, 0.25))
 	for lx in [-16.0, -5.0, 5.0, 16.0]:
 		w._lamp(ox + lx, 3.0)
 	_street_plate(w, "PLACE SAINTE-ANNE", Vector3(ox + 5.2, 3.2, -10.47))

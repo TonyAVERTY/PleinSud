@@ -30,6 +30,8 @@ var rain_shelters: Array = []            # [Rect2, hauteur]
 const RAIN_MAX_SHELTERS := 64
 const ArtKit := preload("res://scripts/art_kit.gd")
 const Art := preload("res://scripts/art_style.gd")
+# modèles importés d'extérieur repeints au rendu cartoon (couleurs conservées, éclairage à paliers)
+const ART_TOON_PROPS := ["abribus", "metro", "palmier", "terrasse", "arceau", "velo", "banc", "departs"]
 var art_mode := true               # façades cartoon (modules assets/art) ; false = ancien décor en boîtes
 var _ghost := false                # les boîtes posées sont invisibles (collision seule)
 var _rain_mat: ShaderMaterial
@@ -126,6 +128,8 @@ var _tex_mats := {}
 func tex_mat(name: String, meters := 2.0, tint := Color.WHITE, rough := 1.0) -> Material:
 	# Matériau de sol texturé (assets/textures/sols/<nom>_albedo|_normal|_rough.jpg), projeté à plat en coordonnées monde (shaders/sol.gdshader) :
 	# l'échelle (une image = `meters` mètres) reste la même partout, les dalles coupées en morceaux restent raccord.
+	if art_mode:
+		return _art_ground(name)
 	var key := "%s|%.2f|%s" % [name, meters, tint.to_html()]
 	if _tex_mats.has(key):
 		return _tex_mats[key]
@@ -147,7 +151,23 @@ func tex_mat(name: String, meters := 2.0, tint := Color.WHITE, rough := 1.0) -> 
 	return m
 
 
+func _art_ground(name: String) -> ShaderMaterial:
+	# Sols cartoon : bitume gris-violet, dallage décalé, bordures de granit, grandes dalles pour les esplanades.
+	# Teintes un peu plus profondes que la palette : à plat sous le soleil, un sol clair brûle tout de suite.
+	match name:
+		"asphalte":
+			return Art.ground(Art.color("bitume").darkened(0.3), 1)
+		"granit_dalles":
+			return Art.ground(Art.color("bordure").darkened(0.35), 2, Vector2(1.8, 1.8), 0.3)
+		"esplanade", "calcaire":
+			return Art.ground(Art.color("trottoir").darkened(0.38), 2, Vector2(1.8, 1.8), 0.28)
+		_:
+			return Art.ground(Art.color("trottoir").darkened(0.38), 0, Vector2(0.9, 0.45), 0.3)
+
+
 func surf(kind: int, color: Color, tile := 1.0, rough := 0.9, dirt := 0.35) -> ShaderMaterial:
+	if art_mode and (kind == 2 or kind == 3):
+		return _art_ground("asphalte" if kind == 2 else "dalles")
 	if _shader == null:
 		_shader = load("res://shaders/surface.gdshader")
 	var m := ShaderMaterial.new()
@@ -261,6 +281,8 @@ func model(parent: Node, path: String, pos := Vector3.ZERO, yaw := 0.0, vis_end 
 	n.rotation.y = yaw
 	parent.add_child(n)
 	n.set_meta("prop", path)
+	if art_mode and ART_TOON_PROPS.has(path.get_file().get_basename()):
+		Art.toonify(n, {}, false, 0.012, 0.3 if path.ends_with("palmier.glb") else 0.0)
 	if vis_end > 0.0:
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).visibility_range_end = vis_end
@@ -1235,6 +1257,9 @@ func _backyard() -> void:
 	var wall := surf(0, Color(0.6, 0.58, 0.55), 1.0, 0.95, 0.4)
 	box(self, Vector3(0, 0.9, -10.5), Vector3(16.0, 1.8, 0.3), Color.WHITE, true, 0.0, 1.0, wall)
 	for tx in [-3.4, 3.2]:
+		if art_mode:
+			art_prop("arbre_b", Vector3(tx, 0.0, -9.0), tx)
+			continue
 		cyl(self, Vector3(tx, 1.1, -9.0), 0.12, 2.2, Color(0.32, 0.22, 0.14))
 		ball(self, Vector3(tx, 3.0, -9.0), 1.1, Color(0.22, 0.45, 0.24))
 		ball(self, Vector3(tx + 0.5, 2.5, -9.4), 0.8, Color(0.26, 0.5, 0.28))
@@ -1975,7 +2000,24 @@ func _old_tent(pot_n: Node3D) -> void:
 	box(pot_n, Vector3(0, 1.74, 0), Vector3(0.7, 0.05, 0.7), Color(0.85, 0.3, 0.75), false, 1.2)
 
 
+func art_prop(name: String, pos: Vector3, yaw := 0.0, roles := {}, solid_size := Vector3.ZERO, sway := 0.0, vis_end := 80.0) -> Node3D:
+	# Mobilier urbain cartoon (assets/art/rue_*.glb) : matériaux de la palette, collision basse optionnelle (boîte centrée sur le pied).
+	var n := model(self, "res://assets/art/rue_%s.glb" % name, pos, yaw, vis_end)
+	if n == null:
+		return null
+	Art.toonify(n, roles, false, 0.012, sway)
+	if solid_size != Vector3.ZERO:
+		solid_box(pos + Vector3(0.0, solid_size.y * 0.5, 0.0), solid_size)
+	return n
+
+
 func _lamp(x: float, z: float) -> void:
+	if art_mode:
+		# lampadaire cartoon : bras vers +X (comme l'ancien), lumière chaude, flaque au sol
+		art_prop("lampadaire", Vector3(x, 0.0, z), PI / 2.0, {"Mobilier": "mobilier"})
+		omni(Vector3(x + 0.5, 3.8, z), SODIUM, 1.6, 9.0)
+		cyl(self, Vector3(x + 0.5, 0.045, z), 2.4, 0.004, SODIUM, 0.5, Vector3.ZERO, 0.1)
+		return
 	cyl(self, Vector3(x, 0.15, z), 0.14, 0.3, Color(0.1, 0.1, 0.12))
 	cyl(self, Vector3(x, 2.0, z), 0.05, 4.0, Color(0.1, 0.1, 0.12), 0.0, Vector3.ZERO, 1.0, 0.4)
 	box(self, Vector3(x, 4.05, z), Vector3(0.7, 0.07, 0.07), Color(0.1, 0.1, 0.12), false)
@@ -2010,6 +2052,17 @@ func _street_props() -> void:
 
 func _street_props_rest() -> void:
 	# poubelle, pots de fleurs, bornes
+	if art_mode:
+		art_prop("poubelle", Vector3(2.4, 0.0, 0.4), 0.0, {"Mobilier": "mobilier"})
+		for bx in [-9.0, -2.5, 8.0, 15.0]:
+			art_prop("borne", Vector3(bx, 0.0, 2.3), 0.0, {"Mobilier": "mobilier"})
+		for px in [-2.2, 2.2]:
+			art_prop("pot_fleurs", Vector3(px, 0.0, -0.45), 0.0, {}, Vector3(0.6, 0.9, 0.6))
+		art_prop("boite_lettres", Vector3(-14.4, 0.0, -0.62), 0.0, {}, Vector3(0.5, 1.1, 0.45))
+		art_prop("panneau", Vector3(-12.0, 0.0, 2.35), PI, {}, Vector3(0.12, 2.5, 0.12))
+		art_prop("buisson", Vector3(10.5, 0.0, 8.3), 0.7, {}, Vector3(1.4, 0.8, 1.4), 0.3)
+		art_prop("haie", Vector3(-9.0, 0.0, 8.35), 0.0, {}, Vector3(2.0, 1.1, 0.7), 0.2)
+		return
 	cyl(self, Vector3(2.4, 0.45, 0.4), 0.3, 0.9, Color(0.2, 0.4, 0.25))
 	cyl(self, Vector3(2.4, 0.92, 0.4), 0.32, 0.06, Color(0.15, 0.3, 0.2))
 	for bx in [-9.0, -2.5, 8.0, 15.0]:
@@ -2148,14 +2201,19 @@ func _laverie_rest(teal: Color, fr: Color) -> void:
 	box(self, Vector3(14.4, 2.0, 8.9), Vector3(0.9, 0.34, 0.05), Color(1.0, 0.3, 0.2), false, 1.6)
 	text3d(self, "OUVERT", Vector3(14.4, 2.0, 8.86), 0.0028, Color(1, 0.95, 0.9), true, 2)
 	# banc, pots, lueur de la vitrine sur le trottoir
-	if model(self, "res://assets/props/banc.glb", Vector3(12.8, 0.0, 8.15), 0.0, 60.0) == null:
+	if art_mode:
+		art_prop("banc", Vector3(12.8, 0.0, 8.15), 0.0, {"Mobilier": "mobilier"})
+	elif model(self, "res://assets/props/banc.glb", Vector3(12.8, 0.0, 8.15), 0.0, 60.0) == null:
 		box(self, Vector3(12.8, 0.5, 8.0), Vector3(1.6, 0.1, 0.4), Color(0.4, 0.28, 0.15), false)
 		box(self, Vector3(12.2, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
 		box(self, Vector3(13.4, 0.25, 8.0), Vector3(0.08, 0.5, 0.35), Color(0.15, 0.15, 0.17), false)
 	solid_box(Vector3(12.8, 0.45, 8.15), Vector3(1.7, 0.9, 0.5))             # banc : on ne le traverse plus
 	for px in [6.8, 15.9]:
-		cyl(self, Vector3(px, 0.3, 8.3), 0.25, 0.6, Color(0.5, 0.28, 0.2))
-		ball(self, Vector3(px, 0.75, 8.3), 0.3, Color(0.2, 0.52, 0.28))
+		if art_mode:
+			art_prop("pot_fleurs", Vector3(px, 0.0, 8.3))
+		else:
+			cyl(self, Vector3(px, 0.3, 8.3), 0.25, 0.6, Color(0.5, 0.28, 0.2))
+			ball(self, Vector3(px, 0.75, 8.3), 0.3, Color(0.2, 0.52, 0.28))
 		solid_box(Vector3(px, 0.5, 8.3), Vector3(0.55, 1.0, 0.55))             # pot et arbuste
 	box(self, Vector3(10.2, 0.045, 7.7), Vector3(6.6, 0.004, 2.0), Color(1.0, 0.88, 0.6), false, 0.5, 0.14)
 	omni(Vector3(10.2, 2.2, 7.6), Color(1.0, 0.92, 0.75), 1.2, 7.0)

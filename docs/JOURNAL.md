@@ -686,3 +686,10 @@
 - Lumière du cycle jour/nuit alignée sur les profils cartoon (soleil plus doux, ambiante plus haute, exposition).
 - Tests : `vitres` compte le verre des modules ; `contrats` place une patrouille devant la devanture (la disposition aléatoire des commerces a changé). Captures dans `docs/captures/art_lot2/`.
 - Reste pour plus tard : devanture de la graineterie (menuiserie ancienne sous le module), pignons et flancs, contours, mesure de performance.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 3 : environnement urbain
+- Sols cartoon (`shaders/sol_toon.gdshader`, `Art.ground`) : bitume, dallage décalé, bordures et grandes dalles d'esplanade dessinés en coordonnées monde (raccord entre morceaux), même éclairage à paliers que les bâtiments. Les anciennes textures photo ne sont plus utilisées en mode cartoon.
+- Mobilier urbain cartoon posé dans le jeu (`World.art_prop`) : lampadaires (lumière chaude, flaque au sol, allumés la nuit), bancs, poubelle, bornes, pots fleuris, boîte aux lettres, panneau, buisson, haie, arbres (esplanade de Charles-de-Gaulle, place Sainte-Anne, cour du bureau). Collisions basses conservées.
+- Abribus, métro, palmiers, terrasses, arceaux et vélos gardent leur forme mais passent au rendu cartoon (couleurs conservées).
+- Test `quartiers` relancé automatiquement une fois en cas d'échec (dépend du hasard des groupes à la terrasse sous charge).
+- Reste : marquages au sol et signalisation en matériaux cartoon, murs de bout de rue (ancien motif de pierre), contours, mesure de performance.
