@@ -30,12 +30,13 @@ const PALETTE := {
 	"cheveux_gris": Color("#B9BAC0"),
 	# lumières
 	"lumiere_chaude": Color("#FFD38A"), "verre": Color("#BFE3F2"),
+	"interieur_allume": Color("#FFC27A"), "interieur_eteint": Color("#3A3F55"),
 }
 
 # rôle d'un matériau d'un modèle importé -> couleur de la palette (les modèles de la bibliothèque portent ces noms)
 const ROLE_DEFAULTS := {
 	"Mur": "creme", "Volet": "sarcelle", "Cadre": "blanc_casse", "Toit": "ardoise", "Metal": "metal_noir", "Bois": "bois_clair",
-	"Pierre": "pierre", "Sol": "trottoir",
+	"Pierre": "pierre", "Sol": "trottoir", "Enseigne": "marine", "Terre": "terracotta", "Feuille": "feuille", "Fleur": "fleur_rose",
 }
 
 # ---------------------------------------------------------------- profils de lumière

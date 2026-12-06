@@ -28,6 +28,10 @@ var rain: GPUParticles3D
 # qui traversent un toit y sont masquées (les collisions de particules n'existent pas en rendu Compatibility).
 var rain_shelters: Array = []            # [Rect2, hauteur]
 const RAIN_MAX_SHELTERS := 64
+const ArtKit := preload("res://scripts/art_kit.gd")
+const Art := preload("res://scripts/art_style.gd")
+var art_mode := true               # façades cartoon (modules assets/art) ; false = ancien décor en boîtes
+var _ghost := false                # les boîtes posées sont invisibles (collision seule)
 var _rain_mat: ShaderMaterial
 var _rain_at := Vector3.INF
 const RAIN_SHADER := """
@@ -172,6 +176,8 @@ func box(parent: Node, pos: Vector3, size: Vector3, color: Color, solid := true,
 	mi.mesh = bm
 	mi.material_override = mat if mat != null else _mat(color, glow, alpha)
 	mi.position = pos
+	if _ghost:
+		mi.visible = false          # collision seule : l'habillage visible vient des modules cartoon
 	parent.add_child(mi)
 	if solid:
 		var bs := BoxShape3D.new()
@@ -959,6 +965,13 @@ func set_time(minutes: float) -> void:
 		env.fog_density = lerpf(0.0015, 0.008, n)
 		env.ambient_light_color = Color(0.85, 0.82, 0.78).lerp(Color(0.36, 0.43, 0.62), n)
 		_sky_mat.sky_top_color = Color(0.18, 0.42, 0.85).lerp(Color(0.012, 0.02, 0.06), n)
+	if art_mode:
+		# rendu cartoon : soleil plus doux (les aplats clairs brûlent vite), ambiante plus haute pour garder les couleurs
+		var j: Dictionary = Art.PROFILES["jour"]
+		var nu: Dictionary = Art.PROFILES["nuit"]
+		moon.light_energy = lerpf(float(j["sun_energy"]) * (1.2 if zone == "montpellier" else 1.0), float(nu["sun_energy"]) + 0.15, n)
+		env.ambient_light_energy = lerpf(float(j["ambient_energy"]), float(nu["ambient_energy"]) + 0.1, n)
+		env.tonemap_exposure = lerpf(float(j["exposure"]), float(nu["exposure"]), n)
 	for o in omnis:
 		var day := 1.0 if o.has_meta("day") else 0.3      # néons d'un commerce ouvert : allumés aussi le jour
 		o.light_energy = float(o.get_meta("base")) * lerpf(day, 1.0, n)
@@ -1249,6 +1262,9 @@ func _studio_window(sx: float) -> void:
 
 
 func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color: Color, face_z: float, normal: float, door_slot := 2) -> void:
+	if art_mode:
+		_block_art(cx, cz, w, d, h, face_z, normal, door_slot)
+		return
 	add_rain_shelter(Rect2(cx - w * 0.5, cz - d * 0.5, w, d), h)      # pièces derrière les vitres : pas de pluie dedans
 	var wall := surf(kind, color, 0.9, 0.95, 0.4)
 	var bd := d - SHELL_T
@@ -1341,6 +1357,193 @@ func _block(cx: float, cz: float, w: float, d: float, h: float, kind: int, color
 	box(self, Vector3(cx, h - 0.05, face_z + normal * 0.2), Vector3(w + 0.1, 0.12, 0.14), Color(0.5, 0.52, 0.55), false)
 
 
+# ------------------------------------------------------------------ façades cartoon (modules assets/art/fac_*.glb)
+# Par quartier : couleurs de mur possibles, de volets, de menuiserie, de toit (identifiants de Art.PALETTE).
+const ART_ZONES := {
+	"gares": {"mur": ["creme", "peche", "ciel", "sauge"], "volet": ["marine", "sarcelle", "bordeaux"], "cadre": "blanc_casse", "toit": "ardoise"},
+	"cdg": {"mur": ["ivoire", "ciel", "pierre", "rose_poudre"], "volet": ["anthracite", "marine", "sarcelle"], "cadre": "anthracite", "toit": "zinc"},
+	"republique": {"mur": ["sauge", "creme", "moutarde", "ivoire"], "volet": ["sapin", "marine", "bordeaux"], "cadre": "blanc_casse", "toit": "ardoise"},
+	"sainte_anne": {"mur": ["brique", "terracotta", "moutarde", "peche"], "volet": ["sapin", "bordeaux", "anthracite"], "cadre": "bois_fonce", "toit": "tuile"},
+	"montpellier": {"mur": ["peche", "moutarde", "terracotta", "rose_poudre", "creme"], "volet": ["sarcelle", "sapin", "marine"], "cadre": "blanc_casse", "toit": "tuile"},
+}
+# enseigne, store (palette) selon le métier
+const ART_SHOPS := {
+	"epicerie": ["sapin", "terracotta"], "boulangerie": ["bordeaux", "moutarde"], "cafe": ["marine", "bordeaux"],
+	"librairie": ["sarcelle", "anthracite"], "pharmacie": ["sapin", "blanc_casse"], "graines": ["sapin", "sapin"],
+}
+
+
+func _atf(x: float, y: float, face_z: float, normal: float, s := Vector3.ONE) -> Transform3D:
+	# Module face à la rue : yaw 0 si la rue est du côté +Z, demi-tour sinon.
+	var b := Basis(Vector3.UP, 0.0 if normal > 0.0 else PI) * Basis.from_scale(s)
+	return Transform3D(b, Vector3(x, y, face_z))
+
+
+func _art_fill(batch, x0: float, x1: float, y: float, h: float, face_z: float, normal: float, roles: Dictionary, ground: bool) -> void:
+	# Mur plein entre deux abscisses (bouts de façade que les modules de 3 m ne couvrent pas).
+	if x1 - x0 < 0.02:
+		return
+	var nominal := 3.4 if ground else 3.1
+	batch.add("fac_rdc_plein" if ground else "fac_etage_plein", _atf((x0 + x1) * 0.5, y, face_z, normal, Vector3((x1 - x0) / 3.0, h / nominal, 1.0)), roles)
+
+
+func _block_art(cx: float, cz: float, w: float, d: float, h: float, face_z: float, normal: float, door_slot: int) -> void:
+	add_rain_shelter(Rect2(cx - w * 0.5, cz - d * 0.5, w, d), h)
+	var az: Dictionary = ART_ZONES.get(facade_style, ART_ZONES["gares"])
+	var murs: Array = az["mur"]
+	var mur_id: String = murs[rng.randi() % murs.size()]
+	var volets: Array = az["volet"]
+	var base := {"Mur": mur_id, "Cadre": az["cadre"], "Toit": az["toit"]}
+	var st: Dictionary = STYLES.get(facade_style, STYLES["gares"])
+	var left := cx - w * 0.5
+	var right := cx + w * 0.5
+	# 1. répartition des commerces (même règle que l'ancien décor)
+	var ground_xs: Array = []
+	var upper_xs: Array = []
+	var shops := {}
+	var sx := left + 1.6
+	var sk := 0
+	while sx < right - 1.0:
+		if sk != door_slot:
+			var plan := _planned_shop(sx)
+			if not plan.is_empty():
+				shops[sx] = plan
+			elif rng.randf() < float(st["shop"]) and sx - SHOP_W * 0.5 > left + 0.25 and sx + SHOP_W * 0.5 < right - 0.25 and not shops.has(sx - 3.0):
+				var t: String = SHOP_TYPES[rng.randi() % SHOP_TYPES.size()]
+				var nm: String = SHOP_NAMES[t][rng.randi() % SHOP_NAMES[t].size()]
+				if not _zone_shops.has(nm) and not (t == "pharmacie" and _zone_shops.has("pharmacie")):
+					shops[sx] = [t, nm]
+					_zone_shops.append(nm)
+					_zone_shops.append(t)
+			ground_xs.append([sx, SHOP_W, 0.0, 2.6] if shops.has(sx) else sx)
+		upper_xs.append(sx)
+		sx += 3.0
+		sk += 1
+	for x in shops:
+		if shops[x][0] != "graines":
+			_add_storefront(str(shops[x][0]), str(shops[x][1]), x, face_z, normal)
+	# 2. volume plein (visible sur les flancs, en couleur de façade) et coque de collision invisible côté rue
+	var wall := Art.toon(Art.color(mur_id))
+	_block_core(cx, w, d, h, face_z, normal, wall, shops)
+	_ghost = true
+	_shell_row(cx, w, 0.0, 3.4, 1.05, 2.55, ground_xs, face_z, normal, wall)
+	var floors: Array = []            # [bas, haut] de chaque étage
+	var fy := 3.4
+	while fy + 2.4 < h:
+		var top := fy + 3.1 if fy + 3.1 + 2.4 < h else h
+		_shell_row(cx, w, fy, top, fy + 0.75, fy + 2.25, upper_xs, face_z, normal, wall)
+		floors.append([fy, top])
+		fy = top
+	if fy < h - 0.01:
+		box(self, Vector3(cx, (fy + h) * 0.5, face_z - normal * SHELL_T * 0.5), Vector3(w, h - fy, SHELL_T), Color.WHITE, true, 0.0, 1.0, wall)
+	_ghost = false
+	# 3. habillage : un module par travée, fusionnés par matériau
+	var batch = ArtKit.Batch.new()
+	var chimney_slot := rng.randi() % maxi(1, upper_xs.size())
+	var slot := 0
+	var x := left + 1.6
+	var last_end := left + 0.1
+	_art_fill(batch, left, left + 0.1, 0.0, 3.4, face_z, normal, base, true)
+	for fl in floors:
+		_art_fill(batch, left, left + 0.1, fl[0], fl[1] - fl[0], face_z, normal, base, false)
+	while x < right - 1.0:
+		var roles := base.duplicate()
+		var shut: String = volets[rng.randi() % volets.size()]
+		roles["Volet"] = shut
+		# rez-de-chaussée
+		if slot == door_slot:
+			batch.add("fac_rdc_porte", _atf(x, 0.0, face_z, normal), roles)
+			omni(Vector3(x, 2.5, face_z + normal * 0.7), Color(1.0, 0.85, 0.55), 0.35, 3.0)
+		elif shops.has(x):
+			batch.add("fac_rdc_vitrine_ouverte", _atf(x, 0.0, face_z, normal), roles)
+			_shopfront(x, face_z, normal, shops[x][0], shops[x][1], st)
+		else:
+			var gr := roles.duplicate()
+			gr["Interieur"] = "allume" if rng.randf() < 0.45 else "eteint"
+			batch.add("fac_rdc_fenetre", _atf(x, 0.0, face_z, normal), gr)
+			windows_total += 1
+			windows_glass += 1
+			_ghost = true
+			box(self, Vector3(x, 1.8, face_z - normal * 0.05), Vector3(1.1, 1.5, 0.1), Color.WHITE, true)
+			_ghost = false
+		# étages
+		for k in floors.size():
+			var f0: float = floors[k][0]
+			var f1: float = floors[k][1]
+			var fr := roles.duplicate()
+			fr["Interieur"] = "allume" if rng.randf() < 0.5 else "eteint"
+			var mod := "fac_etage_fenetre"
+			if str(st["rail"]) == "balcon" and k == 0:
+				mod = "fac_etage_balcon"
+			elif rng.randf() < 0.28:
+				mod = "fac_etage_fenetre_nu"
+			elif rng.randf() < 0.15:
+				mod = "fac_etage_fenetre_pot"
+				fr["Fleur"] = ["fleur_rose", "fleur_jaune", "fleur_rouge"][rng.randi() % 3]
+			var span := f1 - f0
+			batch.add(mod, _atf(x, f0, face_z, normal, Vector3(1.0, minf(1.0, span / 3.1), 1.0)), fr)
+			if span > 3.1 + 0.01:
+				_art_fill(batch, x - 1.5, x + 1.5, f0 + 3.1, span - 3.1, face_z, normal, base, false)
+			windows_total += 1
+			windows_glass += 1
+		# corniche et toit
+		var rz := (d + 0.4) / 6.8
+		batch.add("fac_corniche", _atf(x, h - 0.28, face_z, normal), base)
+		var rmod := "fac_toit"
+		if slot == chimney_slot:
+			rmod = "fac_toit_cheminee"
+		elif slot > 0 and (slot + int(absf(cx))) % 4 == 2:
+			rmod = "fac_toit_lucarne"
+		batch.add(rmod, _atf(x, h, face_z, normal, Vector3(1.0, 1.0, rz)), base)
+		last_end = x + 1.5
+		x += 3.0
+		slot += 1
+	# bouts de façade et de toit non couverts
+	if right - last_end > 0.02:
+		_art_fill(batch, last_end, right, 0.0, 3.4, face_z, normal, base, true)
+		for fl in floors:
+			_art_fill(batch, last_end, right, fl[0], fl[1] - fl[0], face_z, normal, base, false)
+	batch.commit(self)
+	# descentes d'eau pluviale aux deux bouts et regard au pied
+	var metal := Art.toon(Art.color("metal_clair"))
+	for ex in [left + 0.22, right - 0.22]:
+		var dz := face_z + normal * 0.09
+		var pipe := cyl(self, Vector3(ex, (h - 0.2) * 0.5, dz), 0.045, h - 0.2, Color.WHITE)
+		pipe.material_override = metal
+		pipe.name = "Descente"
+		box(self, Vector3(ex, 0.026, dz + normal * 0.35), Vector3(0.3, 0.012, 0.3), Color.WHITE, false, 0.0, 1.0, Art.toon(Art.color("anthracite")))
+
+
+func _shopfront_art(x: float, face_z: float, normal: float, type: String, sname: String) -> void:
+	# Devanture cartoon : la menuiserie et le vitrage sont dans le module ; reste l'enseigne, le store et la collision de la vitre.
+	var cols: Array = ART_SHOPS.get(type, ART_SHOPS["epicerie"])
+	var z := face_z - normal * 0.05
+	_ghost = true
+	box(self, Vector3(x, 1.45, z), Vector3(SHOP_W - 0.12, 2.2, 0.06), Color.WHITE, true)
+	_ghost = false
+	var sz := face_z + normal * 0.06
+	box(self, Vector3(x, 2.98, sz), Vector3(SHOP_W + 0.3, 0.46, 0.1), Color.WHITE, false, 0.0, 1.0, Art.toon(Art.color(cols[0])))
+	var px := minf(0.0058, (SHOP_W + 0.1) / (float(sname.length()) * 36.0))
+	var lb := text3d(self, sname.to_upper(), Vector3(x, 2.98, sz + normal * 0.06), px, Art.color("creme"), normal < 0.0, 0)
+	lb.name = "Enseigne"
+	if type in ["cafe", "boulangerie", "epicerie"]:
+		var am := Art.toon(Art.color(cols[1]))
+		var aw := box(self, Vector3(x, 2.5, face_z + normal * 0.55), Vector3(SHOP_W + 0.2, 0.05, 1.05), Color.WHITE, false, 0.0, 1.0, am)
+		add_rain_shelter(Rect2(x - SHOP_W * 0.5 - 0.1, minf(face_z, face_z + normal * 1.05), SHOP_W + 0.2, 1.05), 2.3)
+		aw.rotation.x = -0.32 * normal
+		box(self, Vector3(x, 2.33, face_z + normal * 1.04), Vector3(SHOP_W + 0.2, 0.2, 0.03), Color.WHITE, false, 0.0, 1.0, Art.toon(Art.color(cols[1]).darkened(0.18)))
+	if type == "pharmacie":
+		var cz := face_z + normal * 0.45
+		var green := Art.toon(Art.color("sapin").lightened(0.25), {"emission_color": Color("#59F08A"), "emission_energy": 0.9})
+		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, face_z + normal * 0.2), Vector3(0.05, 0.05, 0.4), Color.WHITE, false, 0.0, 1.0, Art.toon(Art.color("anthracite")))
+		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.1, 0.5, 0.16), Color.WHITE, false, 0.0, 1.0, green)
+		box(self, Vector3(x - SHOP_W * 0.5 - 0.1, 3.3, cz), Vector3(0.1, 0.16, 0.5), Color.WHITE, false, 0.0, 1.0, green)
+	var glow := box(self, Vector3(x, 0.045, face_z + normal * 1.0), Vector3(SHOP_W, 0.004, 1.6), Color(1.0, 0.88, 0.62), false, 0.4, 0.1)
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	front_glows.append(glow)
+
+
+
 const SEED_ROOM_D := 3.0     # profondeur ajoutée derrière la vitrine de la graineterie (boutique visitable)
 
 
@@ -1374,13 +1577,14 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 	var depth := SHELL_T + SEED_ROOM_D
 	var inner := func(dz: float) -> float: return face_z - normal * dz
 	# menuiserie : montants, linteau, vitrine (gauche, avec collision) et porte ouverte (droite)
-	for k in [-1.0, 1.0]:
-		box(self, Vector3(x + k * (SHOP_W * 0.5 - 0.04), 1.3, z), Vector3(0.08, 2.6, 0.14), fr, false)
-	box(self, Vector3(x, 2.56, z), Vector3(SHOP_W, 0.08, 0.14), fr, false)
 	var gl0 := x - SHOP_W * 0.5 + 0.06
 	var gl1 := x - 0.2
-	box(self, Vector3((gl0 + gl1) * 0.5, 0.17, z), Vector3(gl1 - gl0, 0.34, 0.16), fr, false)                 # soubassement de la vitrine
-	box(self, Vector3(gl1, 1.3, z), Vector3(0.06, 2.6, 0.12), fr, false)                                         # montant de la porte
+	if not art_mode:
+		for k in [-1.0, 1.0]:
+			box(self, Vector3(x + k * (SHOP_W * 0.5 - 0.04), 1.3, z), Vector3(0.08, 2.6, 0.14), fr, false)
+		box(self, Vector3(x, 2.56, z), Vector3(SHOP_W, 0.08, 0.14), fr, false)
+		box(self, Vector3((gl0 + gl1) * 0.5, 0.17, z), Vector3(gl1 - gl0, 0.34, 0.16), fr, false)                 # soubassement de la vitrine
+		box(self, Vector3(gl1, 1.3, z), Vector3(0.06, 2.6, 0.12), fr, false)                                         # montant de la porte
 	var pane := box(self, Vector3((gl0 + gl1) * 0.5, 1.45, z), Vector3(gl1 - gl0, 2.2, 0.03), Color.WHITE, true, 0.0, 1.0, glass_material(0.08))
 	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# battant vitré ouvert, rabattu contre le mur intérieur droit (pas de collision)
@@ -1427,7 +1631,7 @@ func _seed_shop_front(x: float, face_z: float, normal: float, sname: String, st:
 		Rect2(x - SHOP_W * 0.5, minf(face_z, face_z - normal * depth), SHOP_W, depth))
 	# enseigne
 	var sz := face_z + normal * 0.06
-	box(self, Vector3(x, 2.98, sz), Vector3(SHOP_W + 0.3, 0.46, 0.08), st["sign"], false)
+	box(self, Vector3(x, 2.98, sz), Vector3(SHOP_W + 0.3, 0.46, 0.08), st["sign"], false, 0.0, 1.0, Art.toon(Art.color("sapin")) if art_mode else null)
 	var px := minf(0.0058, (SHOP_W + 0.1) / (float(sname.length()) * 36.0))
 	var lb := text3d(self, sname.to_upper(), Vector3(x, 2.98, sz + normal * 0.045), px, Color(0.97, 0.93, 0.82), normal < 0.0, 0)
 	lb.name = "Enseigne"
@@ -1559,6 +1763,9 @@ func _shopfront(x: float, face_z: float, normal: float, type: String, sname: Str
 		for c in kit.find_children("*", "MeshInstance3D", true, false):
 			(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # à l'intérieur : pas de soleil
 	_shop_interior(type, x, face_z - normal * 0.1, normal, yaw)
+	if art_mode:
+		_shopfront_art(x, face_z, normal, type, sname)
+		return
 	var fr: Color = st["frame"]
 	var z := face_z - normal * 0.05
 	for k in [-1.0, 1.0]:

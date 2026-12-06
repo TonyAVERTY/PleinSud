@@ -7,7 +7,13 @@ sys.path.insert(0, os.path.join(HERE, "..", "props"))
 import bpy, bmesh
 from mathutils import Vector, Matrix
 import proplib as pl
-from proplib import g, box, cyl, torus, lathe, plane, smooth, bevel, _new_obj
+from proplib import g, cyl, torus, lathe, plane, smooth, bevel, _new_obj
+from proplib import box as _pl_box
+
+
+def box(name, center, size, material, bev=0.004, seg=1, rot=None, uv=None):
+    """Boîte chanfreinée (un seul cran de chanfrein : le décor de façade se compte en centaines d'exemplaires)."""
+    return _pl_box(name, center, size, material, bev=bev, seg=seg, rot=rot, uv=uv)
 
 ROOT = pl.ROOT
 OUT = os.path.join(ROOT, "assets", "art")

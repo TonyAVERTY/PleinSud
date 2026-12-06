@@ -161,16 +161,17 @@ def mod_rdc_porte():
     return "fac_rdc_porte"
 
 
-def mod_rdc_vitrine():
+def mod_rdc_vitrine(ouverte=False):
     m = mats()
     hole = (-1.3, 1.3, 0.5, 2.45)
     h = 3.4
     wall_around(m, 0, h, hole, xmin=-W / 2, xmax=W / 2)
     plinth_and_band(m, h, with_plinth=False)
     box("soubassement", (0, 0.25, -T / 2 + 0.04), (W, 0.5, T + 0.08), m["pierre"], bev=0.02)
-    frame(m, hole, mull_v=2, mull_h=0, inset=0.1)
-    # étagère de présentation dans la vitrine
-    box("etagere", (0, 1.05, -0.2), (2.3, 0.04, 0.2), m["bois"], bev=0.01)
+    frame(m, hole, mull_v=2, mull_h=0, inset=0.1, interior=not ouverte)
+    # étagère de présentation dans la vitrine (absente quand on voit la vraie boutique derrière)
+    if not ouverte:
+        box("etagere", (0, 1.05, -0.2), (2.3, 0.04, 0.2), m["bois"], bev=0.01)
     # panneau d'enseigne (la couleur et le texte viennent du jeu) et deux lampes
     box("enseigne", (0, 2.95, 0.04), (2.7, 0.5, 0.1), m["enseigne"], bev=0.02)
     for sx in (-1.15, 1.15):
@@ -185,7 +186,21 @@ def mod_rdc_vitrine():
         box("store", (x, 2.52, 0.43), (2.7 / n, 0.03, 1.0), mt, bev=0.004, rot=(slope, 0, 0))
         box("store_front", (x, 2.2, 0.9), (2.7 / n, 0.16, 0.025), mt, bev=0.004)
     bar("store_bar", (-1.4, 2.62, 0.0), (1.4, 2.62, 0.0), 0.02, m["metal"], verts=6)
-    return "fac_rdc_vitrine"
+    return "fac_rdc_vitrine_ouverte" if ouverte else "fac_rdc_vitrine"
+
+
+def mod_rdc_plein():
+    m = mats()
+    h = 3.4
+    box("mur", (0, h / 2, -T / 2), (W, h, T), m["mur"], bev=0.012)
+    plinth_and_band(m, h)
+    return "fac_rdc_plein"
+
+
+def mod_etage_plein():
+    m = mats()
+    box("mur", (0, 3.1 / 2, -T / 2), (W, 3.1, T), m["mur"], bev=0.012)
+    return "fac_etage_plein"
 
 
 def mod_corniche():
@@ -251,7 +266,7 @@ def mod_toit(dormer=False, chimney=False):
 
 MODULES = [
     mod_etage_fenetre, lambda: mod_etage_fenetre("nu"), lambda: mod_etage_fenetre("pot"), mod_etage_balcon, mod_rdc_fenetre, mod_rdc_porte,
-    mod_rdc_vitrine, mod_corniche, mod_toit, lambda: mod_toit(dormer=True), lambda: mod_toit(chimney=True),
+    mod_rdc_vitrine, lambda: mod_rdc_vitrine(True), mod_rdc_plein, mod_etage_plein, mod_corniche, mod_toit, lambda: mod_toit(dormer=True), lambda: mod_toit(chimney=True),
 ]
 
 if __name__ == "__main__":

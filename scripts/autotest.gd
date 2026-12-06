@@ -1457,7 +1457,15 @@ func _test_glass(game: Node) -> void:
 			# l'ancienne dalle bleue émissive d'une fenêtre : 1,04 × 1,34 m, opaque
 			if absf(sz.x - 1.04) < 0.01 and absf(sz.y - 1.34) < 0.01 and not (m.material_override is StandardMaterial3D and (m.material_override as StandardMaterial3D).albedo_color.a < 0.5):
 				opaque_panels += 1
-	_check(glass_meshes > 60, "%d vitrages transparents dans la ville" % glass_meshes)
+	var art_glass := 0          # façades cartoon : le verre est fusionné dans les maillages « ArtFacade » (un matériau transparent par bâtiment)
+	for mi in w.find_children("*", "MeshInstance3D", true, false):
+		if mi.has_meta("art_facade"):
+			var am := (mi as MeshInstance3D).material_override
+			if am is StandardMaterial3D and (am as StandardMaterial3D).albedo_color.a < 0.5:
+				art_glass += 1
+	if art_glass > 0:
+		glass_meshes += w.windows_glass
+	_check(glass_meshes > 60, "%d vitrages transparents dans la ville (%d blocs de verre fusionnés)" % [glass_meshes, art_glass])
 	_check(opaque_panels <= w.windows_total, "les fonds de pièce derrière le verre ne sont pas des vitres (%d)" % opaque_panels)
 	_check(w.window_panes.size() >= 2, "les deux fenêtres du studio sont des vitres cassables (%d)" % w.window_panes.size())
 	var sh := 0
@@ -1924,6 +1932,9 @@ func _test_contracts(game: Node) -> void:
 	await _frames(2)
 	_check(str(c.contracts["active"]["phase"]) == "hold" and not game._rob.is_empty(), "braquage lancé : il faut tenir devant la caisse")
 	var susp0: int = int(c.police["suspicion"])
+	var cop1: Node3D = game.world.actor("police_1")      # une patrouille passe devant la devanture (la disposition des commerces change d'un décor à l'autre)
+	if cop1 != null:
+		cop1.global_position = game.player.global_position + Vector3(7.0, 0.0, 0.0)
 	game._rob["t"] = 0.05
 	await _frames(6)
 	_check(str(c.contracts["active"]["phase"]) == "escape", "caisse vidée : l'alarme part, il faut fuir")

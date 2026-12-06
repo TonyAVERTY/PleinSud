@@ -678,3 +678,11 @@
 - Scène de démonstration `scenes/demo_art.tscn` (rue de Gares : 7 bâtiments, mobilier, platanes, voiture, 3 personnages) et captures de référence avant/après dans `docs/captures/art_lot1/`.
 - Quaternius et Kenney autorisés par l'utilisateur, mais leurs fichiers sont hébergés sur Google Drive et itch.io (hôtes non autorisés) et Kenney renvoie 403 : tout a été fait sur mesure.
 - Le jeu lui-même n'est pas encore modifié : les lots suivants remplacent le décor, les personnages et les véhicules du monde réel.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 2 : bâtiments dans le jeu
+- Les façades de toutes les rues (Gares, Charles-de-Gaulle, République, Sainte-Anne, Montpellier) sont maintenant posées avec les modules cartoon (`scripts/art_kit.gd`, `World._block_art`) : une travée = un module (fenêtre à volets, balcon filant, vitrine, porte), corniche et toit à lucarnes/cheminée, fusionnés par matériau (quelques maillages par bâtiment au lieu de centaines de boîtes).
+- Chaque bâtiment tire sa couleur de mur, ses volets et ses menuiseries dans la palette de son quartier (pastels chauds, volets sarcelle/marine/bordeaux/sapin) ; fenêtres allumées ou éteintes, pots fleuris, enseignes et stores colorés par métier.
+- La collision est conservée par une coque invisible (mêmes ouvertures qu'avant) : déplacements, vitrines, graineterie, boutiques visitables et abris de pluie inchangés. L'ancien décor reste disponible (`World.art_mode = false`).
+- Lumière du cycle jour/nuit alignée sur les profils cartoon (soleil plus doux, ambiante plus haute, exposition).
+- Tests : `vitres` compte le verre des modules ; `contrats` place une patrouille devant la devanture (la disposition aléatoire des commerces a changé). Captures dans `docs/captures/art_lot2/`.
+- Reste pour plus tard : devanture de la graineterie (menuiserie ancienne sous le module), pignons et flancs, contours, mesure de performance.
