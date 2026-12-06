@@ -156,7 +156,57 @@ def panneau_rue():
     return "rue_panneau"
 
 
-MODELS = [lampadaire, banc, poubelle, borne, boite_lettres, pot_fleurs, arbre_a, arbre_b, buisson, haie, panneau_rue]
+
+def bac_fleurs():
+    """Bac de fenêtre ou de trottoir : caisse en bois peint, buissons de fleurs."""
+    bois = M("Bois", C("#6B4630"), rough=0.8)
+    terre = M("Terre", rough=1.0)
+    f = M("Feuille", rough=0.8)
+    fl = [M("Fleur", rough=0.8), M("Fleur.jaune", C("#F4C93A"), rough=0.8), M("Fleur.rouge", C("#D8433A"), rough=0.8)]
+    box("caisse", (0, 0.2, 0), (1.2, 0.4, 0.4), bois, bev=0.03)
+    box("liteau", (0, 0.36, 0.205), (1.24, 0.05, 0.02), bois, bev=0.008)
+    box("terre", (0, 0.4, 0), (1.12, 0.03, 0.34), terre, bev=0.0)
+    for i in range(6):
+        x = -0.5 + i * 0.2
+        ball("touffe", (x, 0.55, 0), (0.12, 0.14, 0.14), f, seg=8, ring=6)
+        ball("fleur", (x + (0.04 if i % 2 else -0.04), 0.68, 0.03), (0.07, 0.07, 0.07), fl[i % 3], seg=8, ring=6)
+    return "rue_bac_fleurs"
+
+
+def massif():
+    """Massif de fleurs rond, bordure en pierre (squares et esplanades)."""
+    pierre = M("Pierre", C("#C9BFAE"), rough=0.9)
+    terre = M("Terre", rough=1.0)
+    f = M("Feuille", rough=0.8)
+    fl = [M("Fleur", rough=0.8), M("Fleur.jaune", C("#F4C93A"), rough=0.8), M("Fleur.rouge", C("#D8433A"), rough=0.8)]
+    torus("bordure", (0, 0.12, 0), 0.9, 0.12, pierre, seg=20, ring=8)
+    cyl("terre", (0, 0.14, 0), 0.9, 0.08, terre, verts=20)
+    for i in range(14):
+        a = i * 2.4
+        r = 0.15 + (i % 5) * 0.14
+        x, z = math.cos(a) * r, math.sin(a) * r
+        ball("touffe", (x, 0.28, z), (0.14, 0.14, 0.14), f, seg=8, ring=6)
+        ball("fleur", (x, 0.4, z), (0.085, 0.085, 0.085), fl[i % 3], seg=8, ring=6)
+    return "rue_massif"
+
+
+def colonne_morris():
+    """Colonne d'affichage : fût vert, affiches colorées, coiffe."""
+    mm = mob()
+    aff = [M("Enseigne", C("#2D4170")), M("Fleur", C("#E86C95")), M("Fleur.jaune", C("#F4C93A"))]
+    cyl("socle", (0, 0.1, 0), 0.58, 0.2, mm, verts=18, bev=0.02)
+    cyl("fut", (0, 1.15, 0), 0.5, 1.9, mm, verts=18)
+    for i, m in enumerate(aff):
+        cyl("affiche%d" % i, (0, 1.2, 0), 0.51, 1.1, m, verts=18, r2=0.51) if False else None
+    for i in range(3):
+        a = i * 2.1
+        box("affiche", (math.cos(a) * 0.505, 1.2, math.sin(a) * 0.505), (0.04, 1.0, 0.6), aff[i], bev=0.004, rot=(0, -a, 0))
+    cyl("coiffe", (0, 2.18, 0), 0.52, 0.12, mm, verts=18, r2=0.4, bev=0.01)
+    ball("bouton", (0, 2.3, 0), (0.1, 0.1, 0.1), mm, seg=10, ring=7)
+    return "rue_colonne"
+
+
+MODELS = [lampadaire, banc, poubelle, borne, boite_lettres, pot_fleurs, arbre_a, arbre_b, buisson, haie, panneau_rue, bac_fleurs, massif, colonne_morris]
 
 if __name__ == "__main__":
     for fn in MODELS:

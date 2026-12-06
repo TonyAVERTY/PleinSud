@@ -587,6 +587,11 @@ func _cdg() -> void:
 	for lx in [-18.0, -8.0, 8.0, 18.0]:
 		w._lamp(ox + lx, -12.0)
 		w._lamp(ox + lx, 12.5)
+	if w.art_mode:
+		for mx in [-8.5, 8.5]:
+			for mz in [-4.5, 4.5]:
+				w.art_prop("massif", Vector3(ox + mx, 0.0, mz))
+		w.art_prop("colonne", Vector3(ox - 9.0, 0.0, 4.0), 0.0, {}, Vector3(1.1, 2.3, 1.1))
 	var sign_p := Node3D.new()
 	w.add_child(sign_p)
 	_street_plate(sign_p, "ESPLANADE CHARLES-DE-GAULLE", Vector3(ox - 4.0, 3.6, -15.93))
@@ -732,6 +737,11 @@ func _republique() -> void:
 		w._lamp(ox + lx, -6.0)
 		w._lamp(ox + lx, 6.0)
 	_street_plate(w, "QUAIS · RÉPUBLIQUE", Vector3(ox + 2.0, 3.6, -15.93))
+	if w.art_mode:
+		for tx in [-12.0, 14.5]:
+			for tz in [-4.8, 4.8]:
+				w.art_prop("arbre_b", Vector3(ox + tx, 0.0, tz), tx + tz, {}, Vector3(0.4, 3.0, 0.4), 0.3)
+		w.art_prop("colonne", Vector3(ox + 10.5, 0.0, -9.5), 0.0, {}, Vector3(1.1, 2.3, 1.1))
 	_bus_stop("republique", ox, -14.0, -9.0, 0.0)
 	_bus_stop("republique", ox, 10.0, 9.0, PI)
 	_van("republique", ox, 8.0, -9.5, 0.0)
@@ -900,6 +910,10 @@ func _sainte_anne() -> void:
 	else:
 		w.cyl(w, Vector3(ox, 1.4, -2.0), 0.35, 2.8, Color(0.3, 0.2, 0.12))
 		w.ball(w, Vector3(ox, 4.0, -2.0), 2.6, Color(0.25, 0.5, 0.25))
+	if w.art_mode:
+		for mx in [-6.5, 6.5]:
+			w.art_prop("massif", Vector3(ox + mx, 0.0, -2.0))
+		w.art_prop("colonne", Vector3(ox + 10.0, 0.0, -4.0), 0.0, {}, Vector3(1.1, 2.3, 1.1))
 	for lx in [-16.0, -5.0, 5.0, 16.0]:
 		w._lamp(ox + lx, 3.0)
 	_street_plate(w, "PLACE SAINTE-ANNE", Vector3(ox + 5.2, 3.2, -10.47))

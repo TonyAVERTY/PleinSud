@@ -714,3 +714,10 @@
 - Tout le décor en formes simples (mobilier, objets de la graineterie, appartement de République, comptoirs, étagères) utilise des matériaux cartoon partagés aux couleurs ravivées (`World._mat`) ; les surfaces lumineuses et transparentes gardent leur matériau d'origine (lumières, vitres, halos).
 - Nouveau mode de captures `shots_studio` (le studio jour et nuit) ; captures dans `docs/captures/art_lot6/`.
 - Pas refait : les modèles eux-mêmes (le mobilier du studio, de la laverie et des boutiques reste réaliste de forme, seulement rendu en cartoon), le corps du joueur, les objets tenus en main.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 7 : végétation et détails
+- Trois nouveaux objets de rue cartoon (`tools/blender/art/build_rue_kit.py`) : bac de fleurs, massif de fleurs rond à bordure de pierre, colonne d'affichage.
+- Pose dans le jeu : arbres d'alignement et bacs fleuris rue de Gares, arbres le long des quais de République, massifs de fleurs et colonne d'affichage à Charles-de-Gaulle, massifs et colonne à Sainte-Anne. Le feuillage balance légèrement (`sway`), les troncs et colonnes ont une collision basse.
+- Les arbres de République sont écartés des personnages à rencontrer (Inès, Nora) : un tronc trop proche faisait échouer les tests de rencontre.
+- Captures dans `docs/captures/art_lot7/`.
+- Reste : signalisation et marquages dédiés, feuillage plus sombre la nuit, vie végétale du Sud.

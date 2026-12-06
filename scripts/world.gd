@@ -2086,6 +2086,11 @@ func _street_props_rest() -> void:
 		art_prop("panneau", Vector3(-12.0, 0.0, 2.35), PI, {}, Vector3(0.12, 2.5, 0.12))
 		art_prop("buisson", Vector3(10.5, 0.0, 8.3), 0.7, {}, Vector3(1.4, 0.8, 1.4), 0.3)
 		art_prop("haie", Vector3(-9.0, 0.0, 8.35), 0.0, {}, Vector3(2.0, 1.1, 0.7), 0.2)
+		# arbres d'alignement sur le trottoir sud et bacs fleuris devant les façades nord
+		for tx in [-12.5, 14.0]:
+			art_prop("arbre_b", Vector3(tx, 0.0, 6.95), tx * 0.9, {}, Vector3(0.4, 3.0, 0.4), 0.3)
+		for bx in [-9.5, 7.0]:
+			art_prop("bac_fleurs", Vector3(bx, 0.0, -0.55), 0.0, {}, Vector3(1.2, 0.5, 0.4))
 		return
 	cyl(self, Vector3(2.4, 0.45, 0.4), 0.3, 0.9, Color(0.2, 0.4, 0.25))
 	cyl(self, Vector3(2.4, 0.92, 0.4), 0.32, 0.06, Color(0.15, 0.3, 0.2))
