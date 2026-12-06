@@ -67,3 +67,8 @@ python3 tools/tests/run_all.py demo_art                 # vérifie que tout se c
 - Les pignons des bâtiments et les côtés sont des volumes simples (le lot 2 les traite).
 - Les personnages gardent 9 500 à 11 700 triangles : à alléger au lot 5 (variantes de morphologie, un maillage de base).
 - Performance non mesurée sur la carte cible (voir le lot 8) ; le rendu des captures est logiciel.
+
+## Bilan de la refonte (lot 8)
+- Performance : 689 appels de rendu rue de Gares contre 1 346 avec l'ancien décor (`--autotest=perf --art=0|1`).
+- Nuit : les matériaux lumineux (`Art.glow_mats`) montent de 0,12 à 1,6 avec la nuit.
+- Reste à faire : corps du joueur, mobilier d'intérieur remodélisé, contours de façade, marquages au sol, feuillage de nuit.

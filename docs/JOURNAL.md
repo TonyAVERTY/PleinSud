@@ -721,3 +721,9 @@
 - Les arbres de République sont écartés des personnages à rencontrer (Inès, Nora) : un tronc trop proche faisait échouer les tests de rencontre.
 - Captures dans `docs/captures/art_lot7/`.
 - Reste : signalisation et marquages dédiés, feuillage plus sombre la nuit, vie végétale du Sud.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 8 : harmonisation et optimisation
+- Nuit : les fenêtres des façades s'allument progressivement au coucher du soleil (émission de 0,12 le jour à 1,6 la nuit sur les matériaux lumineux partagés).
+- Comparaison avec l'ancien décor : option `--art=0` (avec `--autotest=perf`) qui rebascule le monde en boîtes. Mesure sur rue de Gares (rendu logiciel llvmpipe, 1084×610) : **689 appels de rendu contre 1 346** (−49 %) grâce à la fusion des modules de façade en un maillage par matériau ; le nombre de triangles est plus élevé (370 000 contre 245 000) car les façades sont réellement modélisées. En rendu logiciel les temps par image (397 ms contre 521 ms) sont donc meilleurs aussi. Vue studio : 1 234 appels de rendu, 655 000 primitives.
+- Suite de tests complète relancée sur l'ensemble du décor cartoon.
+- Reste connu : corps du joueur (garde-robe) à l'ancien modèle ; mobilier du studio/laverie/boutiques seulement rendu en cartoon ; pas de contours sur les façades ; signalisation et marquages dédiés ; feuillage un peu clair la nuit ; végétation du Sud.

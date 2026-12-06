@@ -437,6 +437,8 @@ func _pick(arr: Array) -> Color:
 # ---------- construction ----------
 
 func build() -> void:
+	if OS.get_cmdline_user_args().has("--art=0"):
+		art_mode = false          # ancien décor en boîtes : comparaison de performance (--autotest=perf --art=0)
 	for step in build_steps():
 		step.call()
 
@@ -1018,6 +1020,11 @@ func set_time(minutes: float) -> void:
 		moon.light_energy = lerpf(float(j["sun_energy"]) * (1.2 if zone == "montpellier" else 1.0), float(nu["sun_energy"]) + 0.15, n)
 		env.ambient_light_energy = lerpf(float(j["ambient_energy"]), float(nu["ambient_energy"]) + 0.1, n)
 		env.tonemap_exposure = lerpf(float(j["exposure"]), float(nu["exposure"]), n)
+		# fenêtres allumées (« Interieur ») : elles brillent la nuit
+		var wg := lerpf(0.12, 1.6, n)
+		for gm in Art.glow_mats:
+			if is_instance_valid(gm):
+				(gm as ShaderMaterial).set_shader_parameter("emission_energy", wg)
 	for o in omnis:
 		var day := 1.0 if o.has_meta("day") else 0.3      # néons d'un commerce ouvert : allumés aussi le jour
 		o.light_energy = float(o.get_meta("base")) * lerpf(day, 1.0, n)
