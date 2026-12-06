@@ -29,7 +29,9 @@ func setup(g: Node) -> void:
 	game = g
 	_rng.randomize()
 	# chargé en tâche de fond dès le départ : la première voiture ne fait pas saccader le jeu
-	ResourceLoader.load_threaded_request("res://assets/props/voiture.glb")
+	ResourceLoader.load_threaded_request("res://assets/art/veh_voiture.glb" if game.world.art_mode else "res://assets/props/voiture.glb")
+	if game.world.art_mode:
+		ResourceLoader.load_threaded_request("res://assets/art/veh_citadine.glb")
 
 
 static func blocked(car_x: float, dir_x: float, others: Array) -> bool:
@@ -88,7 +90,13 @@ func _spawn() -> void:
 	dir = 1.0 if _rng.randf() < 0.5 else -1.0
 	var x := X_MIN if dir > 0.0 else X_MAX
 	var paint: Color = PAINTS[_rng.randi_range(0, PAINTS.size() - 1)]
-	car = game.world.vehicle(self, "res://assets/props/voiture.glb", Vector3(x, 0.0, LANE_Z), 0.0 if dir > 0.0 else PI, paint)
+	if game.world.art_mode:
+		var ids := ["terracotta", "ciel", "moutarde", "sauge", "rose_poudre", "sarcelle", "blanc_casse", "bordeaux"]
+		paint = game.world.Art.color(ids[_rng.randi_range(0, ids.size() - 1)])
+	var model_path := "res://assets/props/voiture.glb"
+	if game.world.art_mode and _rng.randf() < 0.45:
+		model_path = "res://assets/art/veh_citadine.glb"          # deux silhouettes de voiture en circulation
+	car = game.world.vehicle(self, model_path, Vector3(x, 0.0, LANE_Z), 0.0 if dir > 0.0 else PI, paint)
 	speed = CRUISE * 0.6
 	_stopped_t = 0.0
 	_honked = false

@@ -693,3 +693,10 @@
 - Abribus, métro, palmiers, terrasses, arceaux et vélos gardent leur forme mais passent au rendu cartoon (couleurs conservées).
 - Test `quartiers` relancé automatiquement une fois en cas d'échec (dépend du hasard des groupes à la terrasse sous charge).
 - Reste : marquages au sol et signalisation en matériaux cartoon, murs de bout de rue (ancien motif de pierre), contours, mesure de performance.
+
+## 2026-12-06 — Refonte artistique cartoon, lot 4 : véhicules
+- Trois véhicules cartoon modélisés sur mesure (`tools/blender/art/build_vehicules.py`) : berline arrondie, citadine, fourgon de police (gyrophares rouge et bleu conservés). Matériaux nommés comme les anciens modèles (Peinture, Pneu, Jante, Phare, Feu_arriere…) : repeinture, gyrophares et collisions inchangés.
+- `World.vehicle` pose ces modèles en rendu cartoon avec contour ; les couleurs de carrosserie d'origine, ternes, sont ravivées. La circulation alterne deux silhouettes de voiture, avec des peintures de la palette (terracotta, ciel, moutarde, sauge…). Voiture garée, voiture du joueur, fourgon de la police et voiture de la scène de Malo suivent.
+- Chaque véhicule fait environ 1 650 faces (les anciens : plusieurs dizaines de milliers de faces et de matériaux).
+- Captures dans `docs/captures/art_lot4/`.
+- Reste : intérieur de la voiture du joueur, jantes et détails vus de près, vélos.

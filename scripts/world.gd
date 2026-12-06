@@ -32,6 +32,8 @@ const ArtKit := preload("res://scripts/art_kit.gd")
 const Art := preload("res://scripts/art_style.gd")
 # modèles importés d'extérieur repeints au rendu cartoon (couleurs conservées, éclairage à paliers)
 const ART_TOON_PROPS := ["abribus", "metro", "palmier", "terrasse", "arceau", "velo", "banc", "departs"]
+# anciens modèles de véhicules -> modèles cartoon
+const ART_VEHICLES := {"voiture": "veh_voiture", "fourgon": "veh_fourgon"}
 var art_mode := true               # façades cartoon (modules assets/art) ; false = ancien décor en boîtes
 var _ghost := false                # les boîtes posées sont invisibles (collision seule)
 var _rain_mat: ShaderMaterial
@@ -346,8 +348,21 @@ func vehicle(parent: Node, path: String, pos: Vector3, yaw := 0.0, paint := Colo
 	v.position = pos
 	v.rotation.y = yaw
 	parent.add_child(v)
+	var cartoon := art_mode and (ART_VEHICLES.has(path.get_file().get_basename()) or path.contains("/art/veh_"))
+	if cartoon and ART_VEHICLES.has(path.get_file().get_basename()):
+		path = "res://assets/art/%s.glb" % ART_VEHICLES[path.get_file().get_basename()]
 	var m := model(v, path, Vector3.ZERO, 0.0, 90.0)
-	if paint.r >= 0.0:
+	if cartoon:
+		# rendu cartoon avec contour ; la carrosserie prend la couleur demandée ; les gyrophares gardent leurs matériaux (le jeu les fait clignoter)
+		var cp := paint
+		if cp.r >= 0.0:
+			cp = Color.from_hsv(paint.h, clampf(paint.s * 0.85 + 0.12, 0.0, 1.0), clampf(paint.v * 0.55 + 0.4, 0.0, 1.0))      # teintes d'origine ternes -> couleurs de dessin animé
+		Art.toonify(m, {"Peinture": cp} if cp.r >= 0.0 else {}, true, 0.014)
+		for gy in ["Gyro_rouge", "Gyro_bleu"]:
+			var gn := m.find_child(gy, true, false) as MeshInstance3D
+			if gn != null:
+				gn.set_surface_override_material(0, null)
+	elif paint.r >= 0.0:
 		repaint(m, paint)
 	var aabb := AABB()
 	for c in m.find_children("*", "MeshInstance3D", true, false):
